@@ -64,4 +64,4 @@ uv run --locked pytest -q
 
 设置 DL_TEST_DATABASE_URL 指向独立的 PostgreSQL 16 管理库，可运行真实 HTTP、两天轨迹、记忆撤回、分渠道递送与备份恢复集成测试。测试使用随机临时数据库。备份工具验收还需要 PATH 中的 PostgreSQL 16 客户端工具。
 
-本仓库采用 [MIT License](LICENSE)。
+代码与文档采用 [MIT License](LICENSE)。随桌面客户端分发的 Makotsu 图集有独立的[素材说明](clients/desktop/room/assets/makotsu/README.md)。
