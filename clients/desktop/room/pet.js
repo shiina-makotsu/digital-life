@@ -1,10 +1,5 @@
 const firstEditionPet = 'Makotsu'
 
-const storedClips = {
-  idle: { asset: 'makotsu_idle.png', grid: [4, 2], frames: 8 },
-  walk: { asset: 'makotsu_walk.png', grid: [4, 3], frames: 12 },
-}
-
 const activityClips = new Map([
   ['read', 'reading'], ['draft', 'writing'], ['craft', 'crafting'], ['use_computer', 'computer'],
   ['brew_tea', 'pouring'], ['boil_water', 'pouring'], ['cook', 'cooking'], ['prepare_noodles', 'cooking'],
@@ -18,9 +13,16 @@ const atlasRows = {
   rest: ['sleeping', 'phone', 'cleaning', 'delivery'],
 }
 
-const petClips = new Map(Object.entries(storedClips).map(([name, clip]) => [name, {
-  ...clip, first: 0, stepMs: 90, fill: 1, anchor: 210.5 / 256,
-}]))
+const petClips = new Map([
+  ['idle', {
+    asset: 'makotsu_idle_front.png', grid: [4, 2], first: 0, frames: 8,
+    frameDurations: [1600, 500, 500, 700, 65, 85, 70, 580], fill: 0.66, anchor: 0.977,
+  }],
+  ['walk', {
+    asset: 'makotsu_walk.png', grid: [4, 3], first: 0, frames: 12,
+    stepMs: 90, fill: 1, anchor: 210.5 / 256,
+  }],
+])
 for (const [sheet, names] of Object.entries(atlasRows)) {
   names.forEach((name, row) => petClips.set(name, {
     asset: `${sheet}.png`, grid: [4, 4], first: row * 4, frames: 4,
@@ -83,7 +85,7 @@ function startPetPlayer(canvas) {
       cursor = (cursor + 1) % current.clip.frames
       draw()
       schedule()
-    }, current.clip.stepMs)
+    }, current.clip.frameDurations?.[cursor] ?? current.clip.stepMs)
   }
 
   async function select(name) {
