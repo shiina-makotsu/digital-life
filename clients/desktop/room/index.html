@@ -3,9 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
   <title>数字生命 · 房间</title>
   <link rel="stylesheet" href="room.css">
+  <script src="pet.js" defer></script>
   <script src="room.js" defer></script>
 </head>
 <body>
@@ -15,6 +16,7 @@
       <div class="window" aria-hidden="true"></div>
       <div class="desk" aria-hidden="true"></div>
       <div class="resident" aria-hidden="true"><span class="expression"></span></div>
+      <canvas id="pet-avatar" class="pet-avatar" width="256" height="256" role="img" aria-label="Makotsu" hidden></canvas>
       <div class="activity">
         <p id="activity">等角色状态</p>
         <small id="world-time"></small>

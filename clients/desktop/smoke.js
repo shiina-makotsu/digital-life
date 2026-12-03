@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
@@ -11,6 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 const token = 'synthetic-desktop-fixture-token-0000'
 const temporary = await mkdtemp(join(tmpdir(), 'dl-desktop-smoke-'))
 const evidenceDirectory = join('dist', 'acceptance')
+const makotsuAssetsInstalled = existsSync(new URL('./room/assets/makotsu/makotsu_idle.png', import.meta.url))
 const screenshots = []
 const streams = new Set()
 let revision = 1
@@ -124,21 +126,30 @@ try {
   child.stderr.on('data', capture)
   const pet = await eventually('the pet window', () => surface('pet'))
   const activity = `document.querySelector('#activity')?.textContent`
+  const clip = `document.querySelector('#pet-avatar')?.dataset.clip`
   await eventually('the initial activity and active stream', async () => streams.size > 0 && await evaluate(pet, activity) === '看书')
+  assert.equal(await evaluate(pet, `document.querySelector('#room-title')?.textContent`), 'Makotsu')
   assert.equal(await evaluate(pet, 'typeof process'), 'undefined')
   await evaluate(pet, `document.querySelector('#open-room').click()`)
   const room = await eventually('the normal room window', () => surface('room'))
   await eventually('the same activity in the room', async () => await evaluate(room, activity) === '看书')
+  if (makotsuAssetsInstalled) {
+    await eventually('Makotsu reading in both windows', async () => await evaluate(pet, clip) === 'reading' && await evaluate(room, clip) === 'reading')
+  }
   await screenshot(pet, '01-pet-reading.png', 1, '看书')
   await screenshot(room, '02-room-reading.png', 1, '看书')
   revision = 2
   for (const stream of streams) stream.write('id: cursor-2\ndata: {"state_revision":2}\n\n')
   await eventually('the updated activity in both windows', async () => await evaluate(pet, activity) === '泡茶' && await evaluate(room, activity) === '泡茶')
+  if (makotsuAssetsInstalled) {
+    await eventually('Makotsu making tea in both windows', async () => await evaluate(pet, clip) === 'pouring' && await evaluate(room, clip) === 'pouring')
+  }
   await screenshot(pet, '03-pet-tea.png', 2, '泡茶')
   await screenshot(room, '04-room-tea.png', 2, '泡茶')
   await writeFile(join(evidenceDirectory, 'acceptance.json'), JSON.stringify({
     phase: 'W8.1', source: 'Electron window contents', fixture: 'desktop smoke SSE',
     platform: process.platform, architecture: process.arch,
+    avatar: makotsuAssetsInstalled ? 'Makotsu atlas' : 'placeholder',
     commit: process.env.GITHUB_SHA || null, run_id: process.env.GITHUB_RUN_ID || null, screenshots,
   }, null, 2) + '\n')
   console.log('Two Electron windows displayed the same initial and updated activities. Saved four real window screenshots.')

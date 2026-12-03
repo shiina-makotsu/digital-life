@@ -34,12 +34,12 @@ function showSurface(surface) {
   }
   const pet = surface === 'pet'
   const width = pet ? 260 : 730
-  const height = pet ? 172 : 552
+  const height = pet ? 209 : 552
   const window = new BrowserWindow({
     width,
     height,
     ...(pet ? petOrigin(width, height) : { minWidth: 370, minHeight: 460 }),
-    title: pet ? '数字生命桌宠' : '数字生命 · 房间',
+    title: pet ? 'Makotsu · 数字生命' : '数字生命 · 房间',
     show: false,
     frame: !pet,
     transparent: pet,

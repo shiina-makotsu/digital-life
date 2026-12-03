@@ -3,6 +3,9 @@ const element = (id) => document.getElementById(id)
 const root = document.documentElement
 const query = new URLSearchParams(location.search)
 root.dataset.surface = query.get('surface') === 'pet' ? 'pet' : 'room'
+const pet = startPetPlayer(element('pet-avatar'))
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+if (root.dataset.surface === 'pet') element('room-title').textContent = firstEditionPet
 
 const labels = {
   unconfigured: '等待配置', connecting: '正在连接', connected: '已连接',
@@ -34,14 +37,17 @@ function worldTime(snapshot) {
 }
 
 function updateMotion() {
-  root.dataset.paused = String(document.hidden || projection?.connection !== 'connected'
-    || projection.snapshot?.runtime_status !== 'running')
+  const paused = document.hidden || reducedMotion.matches || projection?.connection !== 'connected'
+    || projection.snapshot?.runtime_status !== 'running'
+  root.dataset.paused = String(paused)
+  pet.setPaused(paused)
 }
 
 function show(value) {
   projection = value?.protocol_version === 1 ? value : null
   const status = projection?.connection || 'unconfigured'
   const snapshot = projection?.snapshot
+  void pet.select(petClipFor(snapshot))
   root.dataset.phase = snapshot?.sleep_phase || 'unknown'
   const kind = snapshot?.activity?.status === 'running' ? snapshot.activity.kind : null
   root.dataset.place = snapshot && ['sleeping', 'forced_sleep'].includes(snapshot.sleep_phase)
@@ -71,6 +77,7 @@ function show(value) {
 }
 
 if (bridge) {
+  show(null)
   let receivedUpdate = false
   bridge.onProjection((value) => { receivedUpdate = true; show(value) })
   void bridge.getProjection().then((value) => { if (!receivedUpdate) show(value) })
@@ -82,3 +89,4 @@ if (bridge) {
   element('pet-controls').hidden = true
 }
 document.addEventListener('visibilitychange', updateMotion)
+reducedMotion.addEventListener('change', updateMotion)
