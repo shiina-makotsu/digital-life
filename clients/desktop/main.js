@@ -87,7 +87,7 @@ function icon() {
       pixels.writeUInt32LE(0xff000000 + color, offset)
     }
   }
-  return nativeImage.createFromBitmap(pixels, { width, height })
+  return nativeImage.createFromBitmap(pixels, { width, height: width })
 }
 
 function trayMenu() {
@@ -148,5 +148,8 @@ if (!app.requestSingleInstanceLock()) {
     } catch {
       pushProjection(latest)
     }
+  }).catch(() => {
+    console.error('The desktop window or tray could not start.')
+    app.quit()
   })
 }

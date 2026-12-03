@@ -33,5 +33,11 @@ jobs:
           cache-dependency-path: clients/desktop/package-lock.json
       - run: npm ci
       - run: npm test
+      - name: Prepare the Linux sandbox helper
+        if: runner.os == 'Linux'
+        run: |
+          ELECTRON_RUN_AS_NODE=1 npm exec -- electron --version
+          sudo chown root:root node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
       - run: ${{ matrix.display }}npm exec -- electron --version
       - run: ${{ matrix.display }}node smoke.js
