@@ -41,3 +41,10 @@ jobs:
           sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
       - run: ${{ matrix.display }}npm exec -- electron --version
       - run: ${{ matrix.display }}node smoke.js
+      - name: Attach actual Electron screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-acceptance-${{ matrix.runner }}
+          path: clients/desktop/dist/acceptance/
+          if-no-files-found: error
+          retention-days: 30

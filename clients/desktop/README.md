@@ -30,3 +30,5 @@ npm test
 ```
 
 测试覆盖状态裁剪、事件流、重连和撤销访问后的清理。W8.1 试用切片先交付只读桌宠与普通窗口。桌面聊天写入、动态壁纸和本机工作区各走后续阶段验收。Windows、macOS、Linux 上的焦点、屏幕和桌面整合行为按各自环境验证。 [W8 设计与开工验收](../../docs/desktop-room-review.md)
+
+桌面 CI 会在 Windows 和 Linux 上启动真实的 Electron 窗口。合成角色通过 SSE 从看书切换到泡茶，两次状态都核对桌宠和房间窗，再分别截图。每个平台工作流附件有四张 PNG 和一份 `acceptance.json`，记录提交、运行编号和状态修订。可在 [桌面验收工作流](https://github.com/shiina-makotsu/digital-life/actions/workflows/desktop-check.yml) 下载。

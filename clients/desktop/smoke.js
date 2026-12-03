@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -10,6 +10,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 const token = 'synthetic-desktop-fixture-token-0000'
 const temporary = await mkdtemp(join(tmpdir(), 'dl-desktop-smoke-'))
+const evidenceDirectory = join('dist', 'acceptance')
+const screenshots = []
 const streams = new Set()
 let revision = 1
 const fixture = createServer((request, response) => {
@@ -63,21 +65,24 @@ async function surface(name) {
   return (await response.json()).find((item) => item.type === 'page' && item.url.endsWith(`?surface=${name}`))
 }
 
-async function evaluate(target, expression) {
-  if (!target) return
+async function devtoolsCommand(target, method, params) {
+  if (!target) throw new Error(`DevTools target is missing for ${method}`)
   const socket = new WebSocket(target.webSocketDebuggerUrl)
-  const timer = setTimeout(() => socket.close(), 3000)
+  let timer
   try {
-    return await new Promise((resolve) => {
+    return await new Promise((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error(`${method} timed out`)), 5000)
       socket.addEventListener('open', () => {
-        socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true } }))
+        socket.send(JSON.stringify({ id: 1, method, params }))
       })
       socket.addEventListener('message', (message) => {
         const result = JSON.parse(message.data)
-        if (result.id === 1) resolve(result.result?.result?.value)
+        if (result.id !== 1) return
+        if (result.error) reject(new Error(`${method}: ${result.error.message}`))
+        else resolve(result.result)
       })
-      socket.addEventListener('error', () => resolve(undefined))
-      socket.addEventListener('close', () => resolve(undefined))
+      socket.addEventListener('error', () => reject(new Error(`DevTools connection failed for ${method}`)))
+      socket.addEventListener('close', () => reject(new Error(`DevTools disconnected during ${method}`)))
     })
   } finally {
     clearTimeout(timer)
@@ -85,7 +90,21 @@ async function evaluate(target, expression) {
   }
 }
 
+async function evaluate(target, expression) {
+  const result = await devtoolsCommand(target, 'Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+  return result?.result?.value
+}
+
+async function screenshot(target, file, stateRevision, activity) {
+  const { data } = await devtoolsCommand(target, 'Page.captureScreenshot', { format: 'png', fromSurface: true })
+  const image = Buffer.from(data, 'base64')
+  assert.equal(image.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'Electron returned an invalid PNG')
+  await writeFile(join(evidenceDirectory, file), image)
+  screenshots.push({ file, state_revision: stateRevision, activity, width: image.readUInt32BE(16), height: image.readUInt32BE(20) })
+}
+
 try {
+  await mkdir(evidenceDirectory, { recursive: true })
   fixture.listen(0, '127.0.0.1')
   await once(fixture, 'listening')
   const electron = createRequire(import.meta.url)('electron')
@@ -102,10 +121,19 @@ try {
   await evaluate(pet, `document.querySelector('#open-room').click()`)
   const room = await eventually('the normal room window', () => surface('room'))
   await eventually('the same activity in the room', async () => await evaluate(room, activity) === '看书')
+  await screenshot(pet, '01-pet-reading.png', 1, '看书')
+  await screenshot(room, '02-room-reading.png', 1, '看书')
   revision = 2
   for (const stream of streams) stream.write('id: cursor-2\ndata: {"state_revision":2}\n\n')
   await eventually('the updated activity in both windows', async () => await evaluate(pet, activity) === '泡茶' && await evaluate(room, activity) === '泡茶')
-  console.log('Two Electron windows displayed the same initial and updated activities.')
+  await screenshot(pet, '03-pet-tea.png', 2, '泡茶')
+  await screenshot(room, '04-room-tea.png', 2, '泡茶')
+  await writeFile(join(evidenceDirectory, 'acceptance.json'), JSON.stringify({
+    phase: 'W8.1', source: 'Electron window contents', fixture: 'desktop smoke SSE',
+    platform: process.platform, architecture: process.arch,
+    commit: process.env.GITHUB_SHA || null, run_id: process.env.GITHUB_RUN_ID || null, screenshots,
+  }, null, 2) + '\n')
+  console.log('Two Electron windows displayed the same initial and updated activities. Saved four real window screenshots.')
 } finally {
   if (child && child.exitCode === null) {
     child.kill()
