@@ -77,8 +77,6 @@ async function checkReplies() {
     if (result.error) return report(result.error)
     if (!result.value) return
     record(result.value, 'makotsu')
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-    if (document.hidden || denied) return
     const receipt = await bridge.acknowledge(result.value.id)
     if (receipt.error) return report(receipt.error)
     if (!sending && !denied) status.textContent = '已收到 Makotsu 的回复。'

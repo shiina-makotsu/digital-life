@@ -47,7 +47,7 @@ function showSurface(surface) {
     height,
     ...(pet ? petOrigin(width, height) : { minWidth: 370, minHeight: 460 }),
     title: chat ? 'Makotsu · 聊天演练' : pet ? 'Makotsu · 数字生命' : '数字生命 · 房间',
-    show: false,
+    show: chat,
     frame: !pet,
     transparent: pet,
     backgroundColor: pet ? '#00000000' : '#f2eefb',
@@ -69,7 +69,7 @@ function showSurface(surface) {
   window.on('closed', () => windows.delete(surface))
   window.once('ready-to-show', () => {
     if (pet) window.showInactive()
-    else window.show()
+    else if (!chat) window.show()
   })
   void window.loadFile(chat ? chatPath : roomPath, { query: { surface } }).catch(() => {
     if (!window.isDestroyed()) window.close()

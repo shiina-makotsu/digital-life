@@ -189,12 +189,14 @@ try {
   await eventually('the opt-in chat action', () => evaluate(room, `!document.querySelector('#open-chat').hidden`))
   await evaluate(room, `document.querySelector('#open-chat').click()`)
   const chat = await eventually('the independent chat window', () => surface('chat'))
+  await devtoolsCommand(chat, 'Page.bringToFront')
   await eventually('the chat UI', () => evaluate(chat, `typeof window.desktopChat === 'object' && !document.hidden`))
   assert.equal(await evaluate(chat, 'typeof window.roomDesktop'), 'undefined')
   assert.equal(await evaluate(chat, 'typeof process'), 'undefined')
   await evaluate(chat, `document.querySelector('#draft').value = '今天泡的是什么茶？'; document.querySelector('#composer').requestSubmit()`)
-  await eventually('the submitted chat and displayed reply receipt', async () => delivered && await evaluate(chat, `
-    document.querySelector('[data-sender="self"]')?.textContent.includes('今天泡的是什么茶？') &&
+  await eventually('the submitted chat', async () => receivedMessage && await evaluate(chat, `
+    document.querySelector('[data-sender="self"]')?.textContent.includes('今天泡的是什么茶？')`))
+  await eventually('the displayed reply with a delivery receipt', async () => delivered && await evaluate(chat, `
     document.querySelector('[data-sender="makotsu"]')?.textContent.includes('手头这件做完')`))
   await screenshot(chat, '05-chat-rehearsal.png', null, '合成会话')
   await writeFile(join(evidenceDirectory, 'acceptance.json'), JSON.stringify({
