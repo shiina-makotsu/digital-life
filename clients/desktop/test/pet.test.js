@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import vm from 'node:vm'
 
 const source = readFileSync(new URL('../room/pet.js', import.meta.url), 'utf8')
-const pet = vm.runInNewContext(`${source}\n;({ firstEditionPet, petClipFor, petClips })`)
+const pet = vm.runInNewContext(`${source}\n;({ firstEditionPet, petClipFor, petClips, everydayMotions, everydayMotionAt, canUseEverydayMotion })`)
 
 test('Makotsu defaults to the front-facing eight-frame idle', () => {
   assert.equal(pet.firstEditionPet, 'Makotsu')
@@ -25,4 +25,21 @@ test('active tasks select distinct animations, with sleep taking precedence', ()
   assert.equal(pet.petClipFor({ activity: { status: 'running', kind: 'bathroom' } }), 'walk')
   assert.equal(pet.petClipFor({ activity: { status: 'paused', kind: 'brew_tea' } }), 'idle')
   assert.equal(pet.petClipFor({ activity: { status: 'running', kind: 'future_action' } }), 'idle')
+})
+
+test('ambient poses preserve front idle and use a single deterministic sequence for both surfaces', () => {
+  const windowStart = 26000 * 14
+  assert.equal(pet.everydayMotionAt(windowStart).clip, 'idle')
+  assert.equal(pet.everydayMotionAt(windowStart + 10500).clip, 'sit_down')
+  assert.equal(pet.everydayMotionAt(windowStart + 11330).clip, 'chair_rest')
+  assert.equal(pet.everydayMotionAt(windowStart + 20730).clip, 'rise_from_chair')
+  assert.equal(pet.everydayMotionAt(windowStart + 25800).clip, 'idle')
+  assert.equal(pet.everydayMotionAt(windowStart + 26000 * 4 + 11000).clip, 'prone_rest')
+  assert.equal(pet.canUseEverydayMotion({ sleep_phase: 'awake', activity: null }), true)
+  assert.equal(pet.canUseEverydayMotion({ sleep_phase: 'awake', activity: { status: 'running' } }), false)
+  assert.equal(pet.canUseEverydayMotion({ sleep_phase: 'sleeping', activity: null }), false)
+  assert.equal(pet.canUseEverydayMotion(null), false)
+  assert.equal(pet.everydayMotions.size, 22)
+  assert.equal(pet.petClips.get('rise_from_squat').reverse, true)
+  assert.ok(readFileSync(new URL('../room/assets/makotsu/postures.png', import.meta.url)).length > 8)
 })

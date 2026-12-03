@@ -17,10 +17,10 @@ let clickThrough = false
 let fixtureChat
 
 function pushProjection(value) {
-  latest = value
+  latest = { ...value, sampled_at_ms: Date.now() }
   for (const window of windows.values()) {
     if (!window.isDestroyed() && window.webContents.getURL().startsWith(roomUrl + '?')) {
-      window.webContents.send('room:state', value)
+      window.webContents.send('room:state', latest)
     }
   }
 }

@@ -17,6 +17,7 @@
       <div class="desk" aria-hidden="true"></div>
       <div class="resident" aria-hidden="true"><span class="expression"></span></div>
       <canvas id="pet-avatar" class="pet-avatar" width="256" height="256" role="img" aria-label="Makotsu" hidden></canvas>
+      <span id="preview-label" role="status" hidden></span>
       <div class="activity">
         <p id="activity">等角色状态</p>
         <small id="world-time"></small>
@@ -28,6 +29,14 @@
       <div id="pet-controls"><button id="open-chat" type="button" hidden>聊天演练</button><button id="show-pet" type="button">显示桌宠</button><button id="hide-pet" type="button">隐藏桌宠</button></div>
     </footer>
     <p id="notice" hidden></p>
+    <details id="motion-preview">
+      <summary>动作预览</summary>
+      <div class="preview-controls">
+        <label for="preview-motion">动作</label>
+        <select id="preview-motion"><option value="">跟随房间</option></select>
+        <button id="replay-motion" type="button" disabled>重播</button>
+      </div>
+    </details>
   </main>
 </body>
 </html>

@@ -30,10 +30,86 @@ for (const [sheet, names] of Object.entries(atlasRows)) {
   }))
 }
 
+// Rows with different silhouettes use the actual sheet gutters and a shared floor anchor.
+const everydayAtlases = [
+  { asset: 'postures.png', edges: [0, 357, 805, 1086], rows: [
+    ['crouched_rest', '蹲坐', 0.52, 0.96], ['chair_rest', '坐椅子', 0.62, 0.92], ['prone_rest', '趴着', 0.75, 0.88],
+  ] },
+  { asset: 'relaxed-postures.png', edges: [0, 313, 640, 849, 1254], rows: [
+    ['cross_legged', '盘腿坐', 0.54, 0.96], ['side_seated', '侧坐', 0.56, 0.92],
+    ['side_lying', '侧躺', 0.72, 0.93], ['leaning', '斜倚休息', 0.66, 0.995],
+  ] },
+  { asset: 'fidgets.png', edges: [0, 313, 627, 940, 1254], once: true, rows: [
+    ['stretch', '伸懒腰', 0.66, 0.988], ['yawn', '打哈欠', 0.66, 0.99],
+    ['rub_eye', '揉眼', 0.66, 0.988], ['brush_hair', '拨头发', 0.66, 0.994],
+  ] },
+  { asset: 'gestures.png', edges: [0, 313, 627, 940, 1254], once: true, rows: [
+    ['nod', '点头', 0.66, 0.974], ['shake_head', '摇头', 0.66, 0.976],
+    ['think', '歪头托腮', 0.66, 0.98], ['wave', '挥手', 0.66, 0.99],
+  ] },
+  { asset: 'movement.png', edges: [0, 318, 624, 939, 1254], once: true, rows: [
+    ['sit_down', '坐下', 0.66, 0.99], ['squat_down', '蹲下', 0.66, 0.95],
+    ['pick_up', '弯腰捡东西', 0.66, 0.985], ['adjust_coat', '整理袖口和衣服', 0.66, 0.98],
+  ] },
+]
+
+const poseFrameDurations = [2050, 760, 110, 850]
+const gestureFrameDurations = [170, 255, 385, 270]
+const turnFrameDurations = [200, 180, 180, 270]
+const everydayMotions = new Map()
+for (const { asset, edges, once = false, rows } of everydayAtlases) {
+  rows.forEach(([key, label, fill, anchor], row) => {
+    const frameDurations = ['sit_down', 'squat_down'].includes(key) ? turnFrameDurations
+      : once ? gestureFrameDurations : poseFrameDurations
+    petClips.set(key, {
+      asset, grid: [4, rows.length], first: row * 4, frames: 4, edges,
+      frameDurations, fill, anchor, once, stillFrame: once ? 2 : 0,
+    })
+    everydayMotions.set(key, label)
+  })
+}
+for (const [key, label, forward] of [
+  ['rise_from_chair', '从椅子起身', 'sit_down'], ['rise_from_squat', '从蹲姿起身', 'squat_down'],
+]) {
+  const clip = petClips.get(forward)
+  petClips.set(key, { ...clip, reverse: true, frameDurations: [...clip.frameDurations].reverse() })
+  everydayMotions.set(key, label)
+}
+petClips.set('look_around', { ...petClips.get('shake_head'), frameDurations: [160, 560, 570, 230] })
+everydayMotions.set('look_around', '左看看右看看')
+
+const quietInterval = 26000
+const quietStillTime = 10500
+const quietMotions = [
+  ['sit_down', 'chair_rest', 'rise_from_chair'], ['stretch'],
+  ['squat_down', 'crouched_rest', 'rise_from_squat'], ['brush_hair'],
+  ['prone_rest'], ['yawn'], ['cross_legged'], ['think'], ['side_seated'], ['look_around'],
+  ['adjust_coat'], ['side_lying'], ['rub_eye'], ['leaning'],
+]
+
+function everydayMotionAt(worldTimeMs) {
+  const slot = Math.floor(worldTimeMs / quietInterval)
+  const motionIndex = (slot % quietMotions.length + quietMotions.length) % quietMotions.length
+  let offset = worldTimeMs - slot * quietInterval
+  if (offset < quietStillTime) return { clip: 'idle', until: quietStillTime - offset }
+  offset -= quietStillTime
+  for (const clip of quietMotions[motionIndex]) {
+    const animation = petClips.get(clip)
+    const duration = animation.once ? animation.frameDurations.reduce((total, ms) => total + ms, 0) : 9400
+    if (offset < duration) return { clip, until: duration - offset }
+    offset -= duration
+  }
+  return { clip: 'idle', until: (slot + 1) * quietInterval - worldTimeMs }
+}
+
 function petClipFor(snapshot) {
   if (['sleeping', 'forced_sleep'].includes(snapshot?.sleep_phase)) return 'sleeping'
   if (snapshot?.activity?.status === 'running') return activityClips.get(snapshot.activity.kind) || 'idle'
   return 'idle'
+}
+
+function canUseEverydayMotion(snapshot) {
+  return snapshot?.sleep_phase === 'awake' && snapshot.activity?.status !== 'running'
 }
 
 function startPetPlayer(canvas) {
@@ -57,13 +133,13 @@ function startPetPlayer(canvas) {
   function draw() {
     const { sprite, clip } = current
     const [columns, rows] = clip.grid
-    const index = clip.first + cursor
+    const index = clip.first + (clip.reverse ? clip.frames - cursor - 1 : cursor)
     const column = index % columns
     const row = Math.floor(index / columns)
     const x = Math.round(column * sprite.naturalWidth / columns)
-    const y = Math.round(row * sprite.naturalHeight / rows)
+    const y = clip.edges?.[row] ?? Math.round(row * sprite.naturalHeight / rows)
     const width = Math.round((column + 1) * sprite.naturalWidth / columns) - x
-    const height = Math.round((row + 1) * sprite.naturalHeight / rows) - y
+    const height = (clip.edges?.[row + 1] ?? Math.round((row + 1) * sprite.naturalHeight / rows)) - y
     const scale = clip.fill * Math.min(canvas.width / width, canvas.height / height)
     const drawnW = width * scale
     const drawnH = height * scale
@@ -80,6 +156,7 @@ function startPetPlayer(canvas) {
 
   function schedule() {
     if (paused || !current || timer !== undefined) return
+    if (current.clip.once && cursor === current.clip.frames - 1) return
     timer = setTimeout(() => {
       timer = undefined
       cursor = (cursor + 1) % current.clip.frames
@@ -88,9 +165,10 @@ function startPetPlayer(canvas) {
     }, current.clip.frameDurations?.[cursor] ?? current.clip.stepMs)
   }
 
-  async function select(name) {
-    if (!ctx || selected === name) return
-    selected = name
+  async function select(name, { restart = false, still = false } = {}) {
+    if (!ctx || (!restart && selected?.name === name && selected.still === still)) return
+    const selection = { name, still }
+    selected = selection
     stop()
     let active = petClips.has(name) ? name : 'idle'
     let clip = petClips.get(active)
@@ -100,11 +178,11 @@ function startPetPlayer(canvas) {
       clip = petClips.get(active)
       sprite = await load(clip.asset)
     }
-    if (selected !== name) return
+    if (selected !== selection) return
     stop()
     if (!sprite) return
     current = { sprite, clip }
-    cursor = 0
+    cursor = still ? clip.stillFrame ?? 0 : 0
     draw()
     canvas.dataset.clip = active
     canvas.hidden = false

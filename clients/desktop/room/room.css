@@ -99,6 +99,15 @@ h1 { margin: 0 0 10px; font-size: 25px; }
 
 .activity p { margin: 0; font-weight: 650; }
 .activity small { color: #4d4767; font-size: 11px; }
+#preview-label {
+  position: absolute;
+  inset: 13px 13px auto auto;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: #fffd;
+  color: #544677;
+  font-size: 12px;
+}
 footer { margin-top: 13px; }
 #runtime, #notice { color: #585270; font-size: 12px; }
 #pet-controls { display: flex; gap: 8px; }
@@ -115,6 +124,18 @@ button {
 }
 
 button:focus-visible { outline: 2px solid #554299; outline-offset: 2px; }
+#motion-preview { margin-top: 14px; color: #4d4767; font-size: 12px; }
+#motion-preview summary { width: max-content; cursor: pointer; padding-block: 4px; }
+.preview-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 6px; }
+.preview-controls select {
+  color: #352459;
+  background: #fff;
+  border: 1px solid #6750a03b;
+  border-radius: 8px;
+  font: inherit;
+  padding: 6px 9px;
+}
+.preview-controls button:disabled { opacity: 0.5; cursor: default; }
 #open-room { display: none; }
 
 :root[data-surface='pet'] { background: transparent; }
@@ -131,6 +152,7 @@ button:focus-visible { outline: 2px solid #554299; outline-offset: 2px; }
 [data-surface='pet'] header { margin-bottom: 6px; }
 [data-surface='pet'] .view { min-height: 110px; border-radius: 10px; }
 [data-surface='pet'] .window, [data-surface='pet'] #world-time, [data-surface='pet'] #pet-controls, [data-surface='pet'] #notice { display: none; }
+[data-surface='pet'] #motion-preview { display: none; }
 [data-surface='pet'] .resident { width: 41px; height: 42px; right: 12px; bottom: 8px; }
 [data-surface='pet'] .pet-avatar { width: 124px; right: 4px; bottom: -8px; }
 [data-surface='pet'] .expression { width: 3px; height: 4px; margin: 19px 0 0 11px; box-shadow: 10px 0 #fff7ec; }

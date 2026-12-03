@@ -185,6 +185,24 @@ try {
   await eventually('Makotsu making tea in both windows', async () => await evaluate(pet, clip) === 'pouring' && await evaluate(room, clip) === 'pouring')
   await screenshot(pet, '03-pet-tea.png', 2, '泡茶')
   await screenshot(room, '04-room-tea.png', 2, '泡茶')
+  await evaluate(room, `document.querySelector('#motion-preview').open = true`)
+  assert.equal(await evaluate(room, `document.querySelector('#preview-motion').options.length`), 23)
+  for (const [pose, file, label] of [
+    ['crouched_rest', '06-motion-crouched.png', '蹲坐'],
+    ['chair_rest', '07-motion-chair.png', '坐椅子'],
+    ['prone_rest', '08-motion-prone.png', '趴着'],
+  ]) {
+    await evaluate(room, `
+      document.querySelector('#preview-motion').value = ${JSON.stringify(pose)};
+      document.querySelector('#preview-motion').dispatchEvent(new Event('change'))`)
+    await eventually(`previewing ${pose} while the pet still shows the activity`, async () =>
+      await evaluate(room, clip) === pose && await evaluate(pet, clip) === 'pouring')
+    assert.equal(await evaluate(room, activity), '泡茶')
+    assert.equal(await evaluate(room, `document.querySelector('#preview-label:not([hidden])')?.textContent`), `预览 · ${label}`)
+    await screenshot(room, file, 2, `动作预览 · ${label}`)
+  }
+  await evaluate(room, `document.querySelector('#motion-preview').open = false`)
+  await eventually('the room leaves preview and returns to the active task', async () => await evaluate(room, clip) === 'pouring')
   assert.equal(await evaluate(room, 'typeof window.desktopChat'), 'undefined')
   await eventually('the opt-in chat action', () => evaluate(room, `!document.querySelector('#open-chat').hidden`))
   await evaluate(room, `document.querySelector('#open-chat').click()`)
@@ -205,7 +223,7 @@ try {
     avatar: 'Makotsu atlas', chat_fixture: 'desktop synthetic channel HTTP and delivery receipt',
     commit: process.env.GITHUB_SHA || null, run_id: process.env.GITHUB_RUN_ID || null, screenshots,
   }, null, 2) + '\n')
-  console.log('Verified default Makotsu, synchronized activities, and independent chat. Saved six real window screenshots.')
+  console.log('Verified default Makotsu, synchronized activities, three motion previews, and independent chat. Saved nine real window screenshots.')
 } finally {
   sceneGate.resolve()
   if (child && child.exitCode === null) {
