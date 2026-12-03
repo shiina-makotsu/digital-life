@@ -8,6 +8,8 @@ from digital_life.adapters.storage.database import make_engine, verify_database
 from digital_life.config import (
     FIXTURE_CHANNEL,
     FIXTURE_CHARACTER,
+    FIXTURE_DESKTOP,
+    FIXTURE_DESKTOP_PRIVATE,
     FIXTURE_GROUP,
     FIXTURE_PRIVATE,
     FIXTURE_TELEGRAM,
@@ -19,7 +21,9 @@ from digital_life.config import (
 )
 
 
-def seed_fixture(connection: Connection, *, integrations: bool = False) -> None:
+def seed_fixture(
+    connection: Connection, *, integrations: bool = False, desktop_chat: bool = False
+) -> None:
     connection.execute(
         text("""
         INSERT INTO characters (
@@ -69,6 +73,16 @@ def seed_fixture(connection: Connection, *, integrations: bool = False) -> None:
                 ("fixture-sensor", ["sensor.write"], False, None, []),
             ]
         )
+        if desktop_chat:
+            grants.append(
+                (
+                    "fixture-desktop",
+                    channel_capabilities,
+                    False,
+                    FIXTURE_DESKTOP,
+                    [FIXTURE_DESKTOP_PRIVATE],
+                )
+            )
     connection.execute(
         text("""
         INSERT INTO actor_grants (
@@ -103,7 +117,11 @@ def main() -> None:
     try:
         verify_database(engine)
         with engine.begin() as connection:
-            seed_fixture(connection, integrations=os.getenv("DL_INTEGRATIONS_ENABLED", "1") == "1")
+            seed_fixture(
+                connection,
+                integrations=os.getenv("DL_INTEGRATIONS_ENABLED", "1") == "1",
+                desktop_chat=bool(os.getenv("DL_FIXTURE_DESKTOP_TOKEN")),
+            )
             if args.upgrade_fixture_channel:
                 connection.execute(
                     text("""

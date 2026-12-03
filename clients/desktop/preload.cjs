@@ -10,4 +10,6 @@ contextBridge.exposeInMainWorld('roomDesktop', Object.freeze({
   openRoom: () => ipcRenderer.invoke('room:show'),
   hidePet: () => ipcRenderer.invoke('room:hide-pet'),
   showPet: () => ipcRenderer.invoke('room:show-pet'),
+  chatAvailable: () => ipcRenderer.invoke('room:chat-available'),
+  openChat: () => ipcRenderer.invoke('room:open-chat'),
 }))

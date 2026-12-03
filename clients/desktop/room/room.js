@@ -84,6 +84,10 @@ if (bridge) {
   element('open-room').addEventListener('click', () => bridge.openRoom())
   element('show-pet').addEventListener('click', () => bridge.showPet())
   element('hide-pet').addEventListener('click', () => bridge.hidePet())
+  if (bridge.chatAvailable) {
+    void bridge.chatAvailable().then((available) => { element('open-chat').hidden = !available })
+    element('open-chat').addEventListener('click', () => bridge.openChat())
+  }
 } else {
   show(null)
   element('pet-controls').hidden = true

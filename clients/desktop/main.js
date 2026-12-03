@@ -1,15 +1,20 @@
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, Tray } from 'electron'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { connectionConfig, followRoom, projectionVersion } from './session.js'
+import { createFixtureChat } from './chat-session.js'
 
 const roomPath = fileURLToPath(new URL('./room/index.html', import.meta.url))
 const roomUrl = pathToFileURL(roomPath).href
 const preload = fileURLToPath(new URL('./preload.cjs', import.meta.url))
+const chatPath = fileURLToPath(new URL('./chat/index.html', import.meta.url))
+const chatUrl = pathToFileURL(chatPath).href
+const chatPreload = fileURLToPath(new URL('./chat/preload.cjs', import.meta.url))
 const windows = new Map()
 const stop = new AbortController()
 let latest = { protocol_version: projectionVersion, connection: 'unconfigured', snapshot: null }
 let tray
 let clickThrough = false
+let fixtureChat
 
 function pushProjection(value) {
   latest = value
@@ -26,6 +31,7 @@ function petOrigin(width, height) {
 }
 
 function showSurface(surface) {
+  if (surface === 'chat' && !fixtureChat) return
   const existing = windows.get(surface)
   if (existing) {
     if (surface === 'pet') existing.showInactive()
@@ -33,13 +39,14 @@ function showSurface(surface) {
     return
   }
   const pet = surface === 'pet'
-  const width = pet ? 260 : 730
-  const height = pet ? 209 : 552
+  const chat = surface === 'chat'
+  const width = chat ? 450 : pet ? 260 : 730
+  const height = chat ? 560 : pet ? 209 : 552
   const window = new BrowserWindow({
     width,
     height,
     ...(pet ? petOrigin(width, height) : { minWidth: 370, minHeight: 460 }),
-    title: pet ? 'Makotsu · 数字生命' : '数字生命 · 房间',
+    title: chat ? 'Makotsu · 聊天演练' : pet ? 'Makotsu · 数字生命' : '数字生命 · 房间',
     show: false,
     frame: !pet,
     transparent: pet,
@@ -47,32 +54,49 @@ function showSurface(surface) {
     skipTaskbar: pet,
     alwaysOnTop: pet,
     resizable: !pet,
-    webPreferences: { preload, sandbox: true, contextIsolation: true, nodeIntegration: false },
+    webPreferences: { preload: chat ? chatPreload : preload, sandbox: true, contextIsolation: true, nodeIntegration: false },
   })
   windows.set(surface, window)
   if (pet) window.setIgnoreMouseEvents(clickThrough)
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', (event) => event.preventDefault())
   window.webContents.on('will-attach-webview', (event) => event.preventDefault())
+  if (chat) window.on('close', (event) => {
+    if (stop.signal.aborted) return
+    event.preventDefault()
+    window.hide()
+  })
   window.on('closed', () => windows.delete(surface))
   window.once('ready-to-show', () => {
     if (pet) window.showInactive()
     else window.show()
   })
-  void window.loadFile(roomPath, { query: { surface } }).catch(() => {
+  void window.loadFile(chat ? chatPath : roomPath, { query: { surface } }).catch(() => {
     if (!window.isDestroyed()) window.close()
   })
 }
 
-function action(name, handler) {
-  ipcMain.handle(name, (event) => {
+function action(name, handler, chat = false) {
+  ipcMain.handle(name, (event, input) => {
     const frame = event.senderFrame
-    const surface = [...windows].find(([, window]) => event.sender === window.webContents)?.[0]
-    if (!surface || !frame || frame.parent !== null || frame.url !== `${roomUrl}?surface=${surface}`) {
+    const [surface, source] = [...windows].find(([, window]) => event.sender === window.webContents) || []
+    const url = chat ? chatUrl : roomUrl
+    if (!surface || !frame || frame.parent !== null || frame.url !== `${url}?surface=${surface}`
+      || (chat ? surface !== 'chat' || !source.isVisible() || source.isMinimized() : surface === 'chat')) {
       throw new Error('invalid_window')
     }
-    return handler()
+    return handler(input)
   })
+}
+
+function chatAction(name, handler) {
+  action(name, async (input) => {
+    try { return { value: await handler(input) } }
+    catch (error) {
+      const codes = ['invalid', 'denied', 'conflict']
+      return { error: codes.includes(error.message) ? error.message : 'unavailable' }
+    }
+  }, true)
 }
 
 function icon() {
@@ -95,6 +119,7 @@ function trayMenu() {
     { label: '显示桌宠', click: () => showSurface('pet') },
     { label: '隐藏桌宠', click: () => windows.get('pet')?.hide() },
     { label: '打开房间', click: () => showSurface('room') },
+    ...(fixtureChat ? [{ label: '聊天演练', click: () => showSurface('chat') }] : []),
     {
       label: '桌宠点击穿透',
       type: 'checkbox',
@@ -118,6 +143,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', () => { if (app.isReady()) showSurface('room') })
 
   void app.whenReady().then(() => {
+    try { fixtureChat = createFixtureChat(process.env, stop.signal) } catch { /* Keep the room usable. */ }
     tray = new Tray(icon())
     tray.setToolTip('数字生命')
     trayMenu()
@@ -126,6 +152,13 @@ if (!app.requestSingleInstanceLock()) {
     action('room:show', () => showSurface('room'))
     action('room:hide-pet', () => windows.get('pet')?.hide())
     action('room:show-pet', () => showSurface('pet'))
+    action('room:chat-available', () => Boolean(fixtureChat))
+    action('room:open-chat', () => showSurface('chat'))
+    if (fixtureChat) {
+      chatAction('chat:send', fixtureChat.send)
+      chatAction('chat:receive', fixtureChat.receive)
+      chatAction('chat:acknowledge', fixtureChat.acknowledge)
+    }
     screen.on('display-removed', () => {
       const pet = windows.get('pet')
       if (pet && !screen.getAllDisplays().some((display) => {

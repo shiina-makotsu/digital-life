@@ -14,6 +14,8 @@ FIXTURE_PRIVATE = "sim-private"
 FIXTURE_TELEGRAM = "sim-telegram-account"
 FIXTURE_TELEGRAM_GROUP = "sim-telegram-group"
 FIXTURE_TELEGRAM_PRIVATE = "sim-telegram-private"
+FIXTURE_DESKTOP = "sim-desktop-account"
+FIXTURE_DESKTOP_PRIVATE = "sim-desktop-private"
 SUBJECTS = (
     ("fixture-owner", "DL_FIXTURE_OWNER_TOKEN"),
     ("fixture-reader", "DL_FIXTURE_READER_TOKEN"),
@@ -22,6 +24,7 @@ SUBJECTS = (
 OPTIONAL_SUBJECTS = (
     ("fixture-telegram", "DL_FIXTURE_TELEGRAM_TOKEN"),
     ("fixture-sensor", "DL_FIXTURE_SENSOR_TOKEN"),
+    ("fixture-desktop", "DL_FIXTURE_DESKTOP_TOKEN"),
 )
 
 

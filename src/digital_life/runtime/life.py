@@ -8,6 +8,7 @@ from digital_life.adapters.models.mock import BudgetedMockModel
 from digital_life.adapters.storage.outbox import Outbox
 from digital_life.cognition.policy import SocialTarget
 from digital_life.cognition.runtime import advance_cognition
+from digital_life.config import FIXTURE_DESKTOP, FIXTURE_DESKTOP_PRIVATE
 from digital_life.errors import ApplicationError
 from digital_life.runtime.store import RuntimeTransaction
 from digital_life.world.room import advance_room
@@ -25,8 +26,11 @@ def fixture_targets(tx: RuntimeTransaction) -> tuple[SocialTarget, ...]:
                 AND d.created_at >= :last_day) AS daily_attempts
         FROM events e
         WHERE e.character_id = :character AND e.type = 'message.received'
-          AND e.channel_id IN ('sim-chat-account','sim-telegram-account')
-          AND e.conversation_id IN ('sim-private','sim-group','sim-telegram-private','sim-telegram-group')
+          AND (
+            (e.channel_id IN ('sim-chat-account','sim-telegram-account')
+              AND e.conversation_id IN ('sim-private','sim-group','sim-telegram-private','sim-telegram-group'))
+            OR (e.channel_id = :desktop AND e.conversation_id = :desktop_conversation)
+          )
           AND e.recorded_at BETWEEN :recent AND :now
           AND EXISTS (
               SELECT 1 FROM actor_grants g WHERE g.character_id = e.character_id
@@ -40,6 +44,8 @@ def fixture_targets(tx: RuntimeTransaction) -> tuple[SocialTarget, ...]:
             "now": tx.now,
             "recent": tx.now - timedelta(hours=3),
             "last_day": tx.now - timedelta(days=1),
+            "desktop": FIXTURE_DESKTOP,
+            "desktop_conversation": FIXTURE_DESKTOP_PRIVATE,
         },
     ).mappings()
     return tuple(

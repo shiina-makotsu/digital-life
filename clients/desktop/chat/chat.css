@@ -1,0 +1,17 @@
+body { padding: 22px; }
+.chat { min-height: calc(100vh - 44px); display: flex; flex-direction: column; gap: 12px; }
+.chat header { padding: 14px 16px; border-radius: 16px; background: linear-gradient(120deg, #dce7fc, #eddfff 58%, #fae1e8); }
+.chat h1 { margin: 0; }
+.chat header span, #chat-status { color: #574676; font-size: 12px; }
+#messages { flex: 1; min-height: 145px; height: 40vh; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
+.message { max-width: 86%; margin: 0; padding: 9px 12px; border-radius: 14px; background: #fff; white-space: pre-wrap; overflow-wrap: anywhere; }
+.message[data-sender='self'] { align-self: flex-end; background: #dfe7fd; }
+.message[data-sender='makotsu'] { align-self: flex-start; }
+.message small { display: block; margin-bottom: 4px; font-size: 11px; color: #574676; }
+#chat-status { margin: 0; min-height: 1.3em; }
+#composer { display: grid; grid-template-columns: 1fr auto; gap: 6px 8px; align-items: end; }
+#composer label { grid-column: 1 / -1; font-size: 13px; }
+#draft { width: 100%; padding: 9px; border: 1px solid #a89cc4; border-radius: 10px; resize: vertical; font: inherit; }
+#draft:focus-visible { outline: 2px solid #554299; }
+#submit { min-height: 36px; }
+#submit:disabled { opacity: 0.55; cursor: default; }

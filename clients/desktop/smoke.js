@@ -9,13 +9,50 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const token = 'synthetic-desktop-fixture-token-0000'
+const chatToken = 'synthetic-desktop-chat-token-000000'
+const characterPath = '/v1/characters/test-roommate'
+const chatChannel = 'sim-desktop-account'
+const chatConversation = 'sim-desktop-private'
+const delivery = 'rehearsal-reply-1'
+const lease = 'rehearsal-lease-1'
 const temporary = await mkdtemp(join(tmpdir(), 'dl-desktop-smoke-'))
 const evidenceDirectory = join('dist', 'acceptance')
 const screenshots = []
 const streams = new Set()
 let revision = 1
+let receivedMessage
+let delivered = false
 const sceneGate = Promise.withResolvers()
 const fixture = createServer(async (request, response) => {
+  if (request.method === 'POST') {
+    if (request.headers.authorization !== `Bearer ${chatToken}`) return response.writeHead(403).end()
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const body = JSON.parse(Buffer.concat(chunks).toString())
+    function json(status, value) {
+      response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value))
+    }
+    if (request.url === `${characterPath}/messages/inbound` && body.channel_id === chatChannel
+      && body.conversation_id === chatConversation && body.content?.text === '今天泡的是什么茶？') {
+      receivedMessage = body.source_event_id
+      return json(202, { event_id: 'rehearsal-event-1', duplicate: false })
+    }
+    if (request.url === `${characterPath}/deliveries/claim` && body.channel_id === chatChannel) {
+      return json(200, { deliveries: receivedMessage && !delivered ? [{
+        delivery_id: delivery, channel_id: chatChannel, conversation_id: chatConversation, lease_id: lease,
+        content: { text: '我看到了。手头这件做完，我再回来聊。' },
+      }] : [] })
+    }
+    if (request.url === `${characterPath}/deliveries/${delivery}/begin` && body.lease_id === lease) {
+      return json(200, { delivery_id: delivery, status: 'in_flight', dispatch_by_at: new Date(Date.now() + 5000).toISOString() })
+    }
+    if (request.url === `${characterPath}/deliveries/${delivery}/receipts` && body.lease_id === lease
+      && body.platform_message_id === delivery && body.status === 'delivered') {
+      delivered = true
+      return json(200, { status: 'delivered' })
+    }
+    return response.writeHead(404).end()
+  }
   if (request.headers.authorization !== `Bearer ${token}`) {
     response.writeHead(403).end()
     return
@@ -119,7 +156,10 @@ try {
   const electron = createRequire(import.meta.url)('electron')
   const launchFlags = process.platform === 'linux' ? ['--disable-gpu'] : []
   child = spawn(electron, [...launchFlags, '--remote-debugging-port=0', '--user-data-dir=' + temporary, '.'], {
-    env: { ...process.env, DL_DESKTOP_URL: `http://127.0.0.1:${fixture.address().port}`, DL_DESKTOP_TOKEN: token },
+    env: {
+      ...process.env, DL_DESKTOP_URL: `http://127.0.0.1:${fixture.address().port}`,
+      DL_DESKTOP_TOKEN: token, DL_FIXTURE_DESKTOP_TOKEN: chatToken, DL_DESKTOP_CHARACTER_ID: 'test-roommate',
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   child.stdout.on('data', capture)
@@ -145,13 +185,25 @@ try {
   await eventually('Makotsu making tea in both windows', async () => await evaluate(pet, clip) === 'pouring' && await evaluate(room, clip) === 'pouring')
   await screenshot(pet, '03-pet-tea.png', 2, '泡茶')
   await screenshot(room, '04-room-tea.png', 2, '泡茶')
+  assert.equal(await evaluate(room, 'typeof window.desktopChat'), 'undefined')
+  await eventually('the opt-in chat action', () => evaluate(room, `!document.querySelector('#open-chat').hidden`))
+  await evaluate(room, `document.querySelector('#open-chat').click()`)
+  const chat = await eventually('the independent chat window', () => surface('chat'))
+  await eventually('the chat UI', () => evaluate(chat, `typeof window.desktopChat === 'object' && !document.hidden`))
+  assert.equal(await evaluate(chat, 'typeof window.roomDesktop'), 'undefined')
+  assert.equal(await evaluate(chat, 'typeof process'), 'undefined')
+  await evaluate(chat, `document.querySelector('#draft').value = '今天泡的是什么茶？'; document.querySelector('#composer').requestSubmit()`)
+  await eventually('the submitted chat and displayed reply receipt', async () => delivered && await evaluate(chat, `
+    document.querySelector('[data-sender="self"]')?.textContent.includes('今天泡的是什么茶？') &&
+    document.querySelector('[data-sender="makotsu"]')?.textContent.includes('手头这件做完')`))
+  await screenshot(chat, '05-chat-rehearsal.png', null, '合成会话')
   await writeFile(join(evidenceDirectory, 'acceptance.json'), JSON.stringify({
     phase: 'W8.1', source: 'Electron window contents', fixture: 'desktop smoke SSE',
     platform: process.platform, architecture: process.arch,
-    avatar: 'Makotsu atlas',
+    avatar: 'Makotsu atlas', chat_fixture: 'desktop synthetic channel HTTP and delivery receipt',
     commit: process.env.GITHUB_SHA || null, run_id: process.env.GITHUB_RUN_ID || null, screenshots,
   }, null, 2) + '\n')
-  console.log('Makotsu appeared before the first snapshot and animated the same activities in both windows. Saved five real window screenshots.')
+  console.log('Verified default Makotsu, synchronized activities, and independent chat. Saved six real window screenshots.')
 } finally {
   sceneGate.resolve()
   if (child && child.exitCode === null) {
