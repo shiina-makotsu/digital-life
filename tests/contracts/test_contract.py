@@ -1,0 +1,31 @@
+from datetime import timedelta
+
+from cryptography.fernet import Fernet
+
+from digital_life.api.app import create_app
+from digital_life.config import SYNTHETIC_ANCHOR, Settings
+from digital_life.contracts import BASELINE, OPENAPI, PROFILE, accepts_schema
+from digital_life.cursors import CursorCodec, CursorScope
+
+
+def test_registered_operations_match_w1_contract():
+    app = create_app(Settings("postgresql+psycopg:///unused", Fernet.generate_key(), ()))
+    implemented = {route.operation_id for route in app.routes}
+    assert implemented == set(PROFILE["operation_ids"]) == set(BASELINE["w1"]["operations"])
+    assert OPENAPI["info"]["version"] == BASELINE["public_api"]["version"]
+
+
+def test_cursor_rejects_other_subjects_revisions_and_expiration():
+    codec = CursorCodec(Fernet.generate_key())
+    scope = CursorScope("reader", "role", 4)
+    token = codec.encode(scope, 8, SYNTHETIC_ANCHOR)
+    assert codec.decode(token, scope, SYNTHETIC_ANCHOR) == 8
+    assert codec.decode(token, CursorScope("other", "role", 4), SYNTHETIC_ANCHOR) is None
+    assert codec.decode(token, CursorScope("reader", "role", 5), SYNTHETIC_ANCHOR) is None
+    assert codec.decode(token, scope, SYNTHETIC_ANCHOR + timedelta(days=2)) is None
+    assert codec.decode(token + "?", scope, SYNTHETIC_ANCHOR) is None
+
+
+def test_empty_event_page_has_an_opaque_next_cursor():
+    assert accepts_schema("EventPage", {"events": [], "next_cursor": "new", "has_more": False})
+    assert not accepts_schema("EventPage", {"events": [], "next_cursor": "new", "has_more": True})

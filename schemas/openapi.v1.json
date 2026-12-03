@@ -1,0 +1,4161 @@
+{
+  "openapi": "3.1.2",
+  "info": {
+    "title": "数字生命 API",
+    "version": "0.4.1",
+    "description": "对应 API 对接规范 v0.4 的 /v1 草案。包含管理员唤醒、发件开始与撤回、角色进度和用量。 独立项目开工基线补充闹钟查询、递送查询及复核接口。"
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "服务地址由部署配置提供。"
+    }
+  ],
+  "paths": {
+    "/v1/capabilities": {
+      "get": {
+        "summary": "读取调用方可用功能",
+        "operationId": "getCapabilities",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "API 版本与功能。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Capabilities"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求错误或未完成，HTTP 401。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求错误或未完成，HTTP 403。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求错误或未完成，HTTP 429。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "503": {
+            "description": "请求错误或未完成，HTTP 503。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/characters/{character_id}/state": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "description": "角色稳定标识。",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "get": {
+        "summary": "读取角色快照",
+        "operationId": "getCharacterState",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "当前快照与游标。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CharacterState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求错误或未完成，HTTP 401。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求错误或未完成，HTTP 403。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求错误或未完成，HTTP 429。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "503": {
+            "description": "请求错误或未完成，HTTP 503。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "404": {
+            "description": "请求错误或未完成，HTTP 404。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-required-capability": "character.read"
+      }
+    },
+    "/v1/characters/{character_id}/events": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "description": "角色稳定标识。",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "get": {
+        "summary": "读取可见历史事件",
+        "operationId": "getCharacterEvents",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "已裁剪的事件分页。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求错误或未完成，HTTP 401。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求错误或未完成，HTTP 403。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求错误或未完成，HTTP 429。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "503": {
+            "description": "请求错误或未完成，HTTP 503。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "400": {
+            "description": "请求错误或未完成，HTTP 400。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求错误或未完成，HTTP 404。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "请求错误或未完成，HTTP 410。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "x-problem-codes": [
+              "cursor_expired"
+            ]
+          }
+        },
+        "x-required-capability": "character.read",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "公开快照或事件返回的续读游标。",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "返回事件数。",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 100
+            }
+          }
+        ],
+        "description": "按提交顺序返回可见事件。has_more 为 true 时，以已返回的最后一条续读。可见项耗尽时推进到该查询快照的高水位，即使 events 为空。授权版本变化时使用 410 重新取快照。"
+      }
+    },
+    "/v1/characters/{character_id}/event-stream": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "description": "角色稳定标识。",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "get": {
+        "summary": "订阅可见角色事件",
+        "operationId": "streamCharacterEvents",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SSE。event 为 character-event，data 是 CharacterEvent JSON，id 为续读游标。",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求错误或未完成，HTTP 401。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求错误或未完成，HTTP 403。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求错误或未完成，HTTP 429。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "503": {
+            "description": "请求错误或未完成，HTTP 503。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "400": {
+            "description": "请求错误或未完成，HTTP 400。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求错误或未完成，HTTP 404。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "请求错误或未完成，HTTP 410。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-required-capability": "character.read",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "公开快照或事件返回的续读游标。",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "required": false,
+            "description": "重连时优先使用的游标。",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      }
+    },
+    "/v1/characters/{character_id}/commands": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "description": "角色稳定标识。",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "post": {
+        "summary": "提交休眠、恢复、模式或管理员唤醒计划",
+        "operationId": "submitCharacterCommand",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "browserSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "命令已受理。使用 Location 或 status_url 查询最终结果。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationAccepted"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求错误或未完成，HTTP 401。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求错误或未完成，HTTP 403。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求错误或未完成，HTTP 429。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "503": {
+            "description": "请求错误或未完成，HTTP 503。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            },
+            "x-problem-codes": [
+              "feature_unavailable"
+            ]
+          },
+          "400": {
+            "description": "请求错误或未完成，HTTP 400。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求错误或未完成，HTTP 404。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求错误或未完成，HTTP 409。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "x-problem-codes": [
+              "idempotency_conflict"
+            ]
+          },
+          "422": {
+            "description": "请求错误或未完成，HTTP 422。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-required-capability": "character.control 或 character.admin，按命令检查",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "同一角色与调用方内的幂等键。",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Command"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/characters/{character_id}/operations/{operation_id}": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "description": "角色稳定标识。",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "operation_id",
+          "in": "path",
+          "required": true,
+          "description": "原控制请求的操作 ID。",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "get": {
+        "summary": "查询异步控制操作",
+        "operationId": "getOperation",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "当前操作状态。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operation"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求错误或未完成，HTTP 401。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求错误或未完成，HTTP 403。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求错误或未完成，HTTP 429。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "503": {
+            "description": "请求错误或未完成，HTTP 503。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "404": {
+            "description": "请求错误或未完成，HTTP 404。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-required-capability": "original-submitter"
+      }
+    },
+    "/v1/characters/{character_id}/messages/inbound": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "description": "角色稳定标识。",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "post": {
+        "summary": "登记归一化聊天入站事件",
+        "operationId": "receiveMessage",
+        "security": [
+          {
+            "serviceBearer": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "已登记事件，可为重复。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventAccepted"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求错误或未完成，HTTP 401。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求错误或未完成，HTTP 403。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求错误或未完成，HTTP 429。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "503": {
+            "description": "请求错误或未完成，HTTP 503。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            },
+            "x-problem-codes": [
+              "feature_unavailable"
+            ]
+          },
+          "400": {
+            "description": "请求错误或未完成，HTTP 400。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求错误或未完成，HTTP 404。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求错误或未完成，HTTP 409。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "x-problem-codes": [
+              "idempotency_conflict"
+            ]
+          },
+          "422": {
+            "description": "请求错误或未完成，HTTP 422。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-required-capability": "channel.inbound",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InboundMessage"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/characters/{character_id}/deliveries/claim": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "description": "角色稳定标识。",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "post": {
+        "summary": "领取渠道发件任务",
+        "operationId": "claimDeliveries",
+        "security": [
+          {
+            "serviceBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "有效任务列表，可为空。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求错误或未完成，HTTP 401。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求错误或未完成，HTTP 403。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求错误或未完成，HTTP 429。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "503": {
+            "description": "请求错误或未完成，HTTP 503。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "400": {
+            "description": "请求错误或未完成，HTTP 400。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求错误或未完成，HTTP 404。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求错误或未完成，HTTP 409。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "请求错误或未完成，HTTP 422。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-required-capability": "channel.outbound",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/characters/{character_id}/deliveries/{delivery_id}/begin": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "description": "角色稳定标识。",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "delivery_id",
+          "in": "path",
+          "required": true,
+          "description": "原发件任务 ID。",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "post": {
+        "summary": "取得一次性短效发送许可",
+        "description": "G04-A：校验当前租约、目标会话授权和草稿绑定的记忆来源版本；引用失效时不授予许可。",
+        "operationId": "beginDelivery",
+        "security": [
+          {
+            "serviceBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "已获准开始，重复调用返回冲突。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispatchPermission"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求错误或未完成，HTTP 401。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求错误或未完成，HTTP 403。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求错误或未完成，HTTP 429。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "503": {
+            "description": "请求错误或未完成，HTTP 503。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "400": {
+            "description": "请求错误或未完成，HTTP 400。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求错误或未完成，HTTP 404。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求错误或未完成，HTTP 409。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "请求错误或未完成，HTTP 422。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-required-capability": "channel.outbound",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BeginDelivery"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/characters/{character_id}/deliveries/{delivery_id}/revoke": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "description": "角色稳定标识。",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "delivery_id",
+          "in": "path",
+          "required": true,
+          "description": "原发件任务 ID。",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "post": {
+        "summary": "撤回尚未开始的递送任务",
+        "operationId": "revokeDelivery",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "browserSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "任务已撤回，重复撤回返回相同状态。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求错误或未完成，HTTP 401。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求错误或未完成，HTTP 403。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求错误或未完成，HTTP 429。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "503": {
+            "description": "请求错误或未完成，HTTP 503。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "404": {
+            "description": "请求错误或未完成，HTTP 404。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求错误或未完成，HTTP 409。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-required-capability": "character.control"
+      }
+    },
+    "/v1/characters/{character_id}/deliveries/{delivery_id}/receipts": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "description": "角色稳定标识。",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "delivery_id",
+          "in": "path",
+          "required": true,
+          "description": "原发件任务 ID。",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "post": {
+        "summary": "登记平台递送回执",
+        "description": "G01-A：按原递送、来源和回执编号去重。缺少可靠证据的观测不会覆盖已确认受理或送达，保留原任务待核实。",
+        "operationId": "recordDeliveryReceipt",
+        "security": [
+          {
+            "serviceBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "保存后的递送结果。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求错误或未完成，HTTP 401。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求错误或未完成，HTTP 403。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求错误或未完成，HTTP 429。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "503": {
+            "description": "请求错误或未完成，HTTP 503。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "400": {
+            "description": "请求错误或未完成，HTTP 400。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求错误或未完成，HTTP 404。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求错误或未完成，HTTP 409。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "请求错误或未完成，HTTP 422。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-required-capability": "channel.outbound",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryReceipt"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/characters/{character_id}/observations": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "description": "角色稳定标识。",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "post": {
+        "summary": "提交结构化或媒体观察",
+        "operationId": "recordObservation",
+        "security": [
+          {
+            "serviceBearer": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "已登记观察事件，可为重复。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventAccepted"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求错误或未完成，HTTP 401。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求错误或未完成，HTTP 403。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求错误或未完成，HTTP 429。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "503": {
+            "description": "请求错误或未完成，HTTP 503。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "400": {
+            "description": "请求错误或未完成，HTTP 400。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求错误或未完成，HTTP 404。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求错误或未完成，HTTP 409。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "请求错误或未完成，HTTP 422。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-required-capability": "sensor.write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Observation"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/characters/{character_id}/usage": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "description": "角色稳定标识。",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "get": {
+        "summary": "读取角色当日用量",
+        "operationId": "getDailyUsage",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "按角色时区汇总，未报告用量计入条数。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyUsage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求错误或未完成，HTTP 401。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求错误或未完成，HTTP 403。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求错误或未完成，HTTP 429。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "503": {
+            "description": "请求错误或未完成，HTTP 503。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "400": {
+            "description": "请求错误或未完成，HTTP 400。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求错误或未完成，HTTP 404。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "请求错误或未完成，HTTP 422。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-required-capability": "character.read",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "query",
+            "required": false,
+            "description": "角色时区的自然日，缺省为今日。",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/characters/{character_id}/deliveries": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "description": "角色稳定标识。",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "get": {
+        "summary": "读取发件状态与待核实列表",
+        "operationId": "listDeliveryViews",
+        "description": "仅返回调用者有权读取的递送元数据。游标绑定调用方、角色、过滤条件和授权修订，按创建序号分页，待核实列表可以按状态过滤。",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "browserSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-capability": "character.read",
+        "responses": {
+          "200": {
+            "description": "当前可读的发件列表。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求错误或未完成，HTTP 400。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求错误或未完成，HTTP 401。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求错误或未完成，HTTP 403。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求错误或未完成，HTTP 404。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求错误或未完成，HTTP 409。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "x-problem-codes": [
+              "delivery_cursor_scope_changed"
+            ]
+          },
+          "429": {
+            "description": "请求错误或未完成，HTTP 429。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "503": {
+            "description": "请求错误或未完成，HTTP 503。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "reconciliation_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "none",
+                "pending",
+                "operator_review"
+              ]
+            },
+            "description": "可选的核对状态过滤条件。"
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "上一页返回的游标。"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            },
+            "description": "每页返回数。"
+          }
+        ]
+      }
+    },
+    "/v1/characters/{character_id}/deliveries/{delivery_id}": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "description": "角色稳定标识。",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "delivery_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "get": {
+        "summary": "读取单笔发件的证据状态",
+        "operationId": "getDeliveryView",
+        "description": "只读授权会话的递送投影。平台已受理仍可送达待证。原会话的管理员可读已核验证据引用；正文和原始证据留在存储侧。",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "browserSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-capability": "character.read",
+        "responses": {
+          "200": {
+            "description": "当前递送投影。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求错误或未完成，HTTP 401。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求错误或未完成，HTTP 403。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求错误或未完成，HTTP 404。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求错误或未完成，HTTP 429。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "503": {
+            "description": "请求错误或未完成，HTTP 503。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/characters/{character_id}/deliveries/{delivery_id}/reconciliation": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "description": "角色稳定标识。",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "delivery_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "post": {
+        "summary": "登记人工复核结果",
+        "operationId": "recordDeliveryReconciliation",
+        "description": "同时校验原会话授权与递送修订。确认未发给平台并满足时效、来源版本和当下授权时，安排同一任务重新进入领取流程；旧许可不可复用。已证实受理或送达不自动重发。本端点不调用聊天平台。",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "browserSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-capability": "character.admin",
+        "responses": {
+          "200": {
+            "description": "已提交的核对结果和递送投影。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求错误或未完成，HTTP 400。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求错误或未完成，HTTP 401。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求错误或未完成，HTTP 403。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求错误或未完成，HTTP 404。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求错误或未完成，HTTP 409。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "x-problem-codes": [
+              "idempotency_key_conflict",
+              "delivery_revision_conflict",
+              "delivery_requeue_unavailable"
+            ]
+          },
+          "422": {
+            "description": "请求错误或未完成，HTTP 422。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "x-problem-codes": [
+              "delivery_evidence_unverified"
+            ]
+          },
+          "429": {
+            "description": "请求错误或未完成，HTTP 429。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "503": {
+            "description": "请求错误或未完成，HTTP 503。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "同一角色与调用方内的幂等键。",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryReconciliation"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/characters/{character_id}/wake-alarms/{alarm_id}": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "description": "角色稳定标识。",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "alarm_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "get": {
+        "summary": "查询闹钟最终状态",
+        "operationId": "getWakeAlarm",
+        "description": "依据已知闹钟标识读取有效、取消、触发或错过状态，包括已从快照被下一条替换的闹钟。触发与取消按存储提交先后判定。",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "browserSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-capability": "character.admin",
+        "responses": {
+          "200": {
+            "description": "对管理员可见的持久化闹钟结果。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WakeAlarm"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求错误或未完成，HTTP 401。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求错误或未完成，HTTP 403。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求错误或未完成，HTTP 404。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求错误或未完成，HTTP 429。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          },
+          "503": {
+            "description": "请求错误或未完成，HTTP 503。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "serviceBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "部署分配的受限服务凭证。"
+      },
+      "browserSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "dl_session",
+        "description": "同源已登录会话的建议 Cookie 名。"
+      },
+      "csrfHeader": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-CSRF-Token",
+        "description": "浏览器写请求的防跨站令牌。"
+      }
+    },
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 400,
+            "maximum": 599
+          },
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "detail": {
+            "type": "string",
+            "minLength": 1
+          },
+          "instance": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "request_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code"
+        ]
+      },
+      "Capabilities": {
+        "type": "object",
+        "properties": {
+          "api_version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "adapter_protocol": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "enabled_features": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "uniqueItems": true
+          },
+          "enabled_commands": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "force_sleep",
+                "resume",
+                "set_mode",
+                "prepare_shutdown",
+                "wake",
+                "set_wake_alarm",
+                "cancel_wake_alarm"
+              ]
+            },
+            "description": "分期或受限环境返回当前调用方可受理的命令。缺省时保留原能力查询兼容。"
+          }
+        },
+        "required": [
+          "api_version",
+          "adapter_protocol",
+          "enabled_features"
+        ]
+      },
+      "Activity": {
+        "type": "object",
+        "properties": {
+          "activity_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "enum": [
+              "running",
+              "paused",
+              "completed",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "progress": {
+            "type": "object",
+            "properties": {
+              "current": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "total": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "current",
+              "total",
+              "unit"
+            ]
+          },
+          "result_summary": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "activity_id",
+          "kind",
+          "status"
+        ]
+      },
+      "Sleep": {
+        "type": "object",
+        "properties": {
+          "phase": {
+            "enum": [
+              "awake",
+              "sleeping",
+              "forced_sleep"
+            ]
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cause": {
+            "anyOf": [
+              {
+                "enum": [
+                  "manual",
+                  "planned_stop",
+                  "unexpected_stop"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "phase",
+          "since",
+          "cause"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "phase": {
+                  "const": "awake"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "since": {
+                  "type": "null"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "since": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "phase": {
+                  "const": "forced_sleep"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "cause": {
+                  "enum": [
+                    "manual",
+                    "planned_stop",
+                    "unexpected_stop"
+                  ]
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "cause": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "WakeAlarm": {
+        "type": "object",
+        "properties": {
+          "alarm_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "wake_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "enum": [
+              "armed",
+              "fired",
+              "cancelled",
+              "missed"
+            ]
+          },
+          "resolved_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "alarm_id",
+          "wake_at",
+          "status"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "missed"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "resolved_at"
+              ]
+            }
+          }
+        ],
+        "description": "missed 为宿主复核时已错过补唤醒宽限期。fired 表示发出启动请求，实际醒来以角色状态和对应操作结果为准。"
+      },
+      "CharacterState": {
+        "type": "object",
+        "properties": {
+          "character_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "state_revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "event_cursor": {
+            "type": "string",
+            "minLength": 1
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "world_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "world_timezone": {
+            "type": "string",
+            "minLength": 1
+          },
+          "runtime_status": {
+            "enum": [
+              "running",
+              "stopping",
+              "offline",
+              "starting",
+              "recovering",
+              "unknown"
+            ]
+          },
+          "mode": {
+            "enum": [
+              "brain_only",
+              "on_demand",
+              "normal",
+              "eco"
+            ]
+          },
+          "sleep": {
+            "$ref": "#/components/schemas/Sleep"
+          },
+          "activity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Activity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_state_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "wake_alarm": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WakeAlarm"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "character_id",
+          "state_revision",
+          "event_cursor",
+          "observed_at",
+          "world_time",
+          "world_timezone",
+          "runtime_status",
+          "mode",
+          "sleep",
+          "activity"
+        ]
+      },
+      "CharacterEvent": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "character_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "schema_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object"
+          },
+          "state_revision": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "event_id",
+          "character_id",
+          "schema_version",
+          "type",
+          "source",
+          "occurred_at",
+          "recorded_at",
+          "data"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "sleep.changed"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "properties": {
+                    "phase": {
+                      "enum": [
+                        "awake",
+                        "sleeping",
+                        "forced_sleep"
+                      ]
+                    },
+                    "cause": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "manual",
+                            "planned_stop",
+                            "unexpected_stop"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "start_estimated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "phase",
+                    "cause",
+                    "start_estimated"
+                  ],
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "phase": {
+                            "const": "forced_sleep"
+                          }
+                        }
+                      },
+                      "then": {
+                        "properties": {
+                          "cause": {
+                            "enum": [
+                              "manual",
+                              "planned_stop",
+                              "unexpected_stop"
+                            ]
+                          }
+                        }
+                      },
+                      "else": {
+                        "properties": {
+                          "cause": {
+                            "type": "null"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "activity.changed"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "data": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "mode.changed"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "enum": [
+                        "brain_only",
+                        "on_demand",
+                        "normal",
+                        "eco"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "mode"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "message.delivery_changed"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "properties": {
+                    "delivery_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "conversation_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "status": {
+                      "enum": [
+                        "submitted",
+                        "delivered",
+                        "failed",
+                        "unknown",
+                        "queued",
+                        "leased",
+                        "in_flight",
+                        "revoked",
+                        "expired"
+                      ]
+                    },
+                    "reconciliation_status": {
+                      "enum": [
+                        "none",
+                        "pending",
+                        "operator_review"
+                      ]
+                    },
+                    "delivery_revision": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "required": [
+                    "delivery_id",
+                    "conversation_id",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "wake_alarm.changed"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "data": {
+                  "$ref": "#/components/schemas/WakeAlarm"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "sleep.changed",
+                    "activity.changed",
+                    "mode.changed"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "state_revision"
+              ]
+            }
+          }
+        ]
+      },
+      "EventPage": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CharacterEvent"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "events",
+          "next_cursor",
+          "has_more"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "has_more": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "events": {
+                  "minItems": 1
+                }
+              }
+            }
+          }
+        ]
+      },
+      "Command": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "force_sleep"
+              },
+              "args": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              },
+              "if_revision": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "type",
+              "args"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "resume"
+              },
+              "args": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              },
+              "if_revision": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "type",
+              "args"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "set_mode"
+              },
+              "args": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "enum": [
+                      "brain_only",
+                      "on_demand",
+                      "normal",
+                      "eco"
+                    ]
+                  }
+                },
+                "required": [
+                  "mode"
+                ],
+                "additionalProperties": false
+              },
+              "if_revision": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "type",
+              "args"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "prepare_shutdown"
+              },
+              "args": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              },
+              "if_revision": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "type",
+              "args"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "wake"
+              },
+              "args": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              },
+              "if_revision": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "type",
+              "args"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "set_wake_alarm"
+              },
+              "args": {
+                "type": "object",
+                "properties": {
+                  "wake_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "wake_at"
+                ],
+                "additionalProperties": false
+              },
+              "if_revision": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "type",
+              "args"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "cancel_wake_alarm"
+              },
+              "args": {
+                "type": "object",
+                "properties": {
+                  "alarm_id": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "alarm_id"
+                ],
+                "additionalProperties": false
+              },
+              "if_revision": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "type",
+              "args"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "OperationAccepted": {
+        "type": "object",
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status_url": {
+            "type": "string",
+            "format": "uri-reference"
+          }
+        },
+        "required": [
+          "operation_id",
+          "status_url"
+        ]
+      },
+      "Operation": {
+        "type": "object",
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ]
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "state_revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "state_revision"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "alarm": {
+                    "$ref": "#/components/schemas/WakeAlarm"
+                  }
+                },
+                "required": [
+                  "alarm"
+                ]
+              }
+            ]
+          },
+          "error": {
+            "$ref": "#/components/schemas/Problem"
+          }
+        },
+        "required": [
+          "operation_id",
+          "status"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "succeeded"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "result"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "failed"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "error"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "succeeded"
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "error"
+                ]
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "failed"
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "result"
+                ]
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "enum": [
+                    "queued",
+                    "running"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "result"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "error"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "MessageContent": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "media_refs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "text",
+          "media_refs"
+        ]
+      },
+      "InboundMessage": {
+        "type": "object",
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "conversation_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source_event_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "enum": [
+              "created",
+              "edited",
+              "deleted"
+            ]
+          },
+          "platform_message_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sender_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "content": {
+            "$ref": "#/components/schemas/MessageContent"
+          },
+          "reply_to_platform_message_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "channel_id",
+          "conversation_id",
+          "source_event_id",
+          "kind",
+          "platform_message_id",
+          "sender_id",
+          "occurred_at",
+          "content"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "created"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "sender_id": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "deleted"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "content": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "null"
+                    },
+                    "media_refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "maxItems": 0
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "media_refs"
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      "EventAccepted": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "duplicate": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "event_id",
+          "duplicate"
+        ]
+      },
+      "ClaimRequest": {
+        "type": "object",
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "required": [
+          "channel_id",
+          "limit"
+        ]
+      },
+      "Delivery": {
+        "type": "object",
+        "properties": {
+          "delivery_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "channel_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "conversation_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "content": {
+            "$ref": "#/components/schemas/MessageContent"
+          },
+          "lease_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "lease_until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reply_to_platform_message_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "delivery_id",
+          "channel_id",
+          "conversation_id",
+          "content",
+          "lease_id",
+          "lease_until",
+          "expires_at",
+          "idempotency_key"
+        ]
+      },
+      "ClaimResult": {
+        "type": "object",
+        "properties": {
+          "deliveries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Delivery"
+            },
+            "maxItems": 20
+          }
+        },
+        "required": [
+          "deliveries"
+        ]
+      },
+      "BeginDelivery": {
+        "type": "object",
+        "properties": {
+          "lease_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "lease_id"
+        ],
+        "additionalProperties": false
+      },
+      "DispatchPermission": {
+        "type": "object",
+        "properties": {
+          "delivery_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "const": "in_flight"
+          },
+          "dispatch_by_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "delivery_id",
+          "status",
+          "dispatch_by_at"
+        ]
+      },
+      "RevokeResult": {
+        "type": "object",
+        "properties": {
+          "delivery_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "const": "revoked"
+          }
+        },
+        "required": [
+          "delivery_id",
+          "status"
+        ]
+      },
+      "DailyUsage": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "timezone": {
+            "type": "string",
+            "minLength": 1
+          },
+          "call_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "input_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "output_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cached_input_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unreported_call_count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "day",
+          "timezone",
+          "call_count",
+          "input_tokens",
+          "output_tokens",
+          "cached_input_tokens",
+          "unreported_call_count"
+        ]
+      },
+      "DeliveryReceipt": {
+        "type": "object",
+        "properties": {
+          "receipt_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "在原递送及原渠道账号内稳定。同号跨递送可独立入账。"
+          },
+          "lease_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "enum": [
+              "submitted",
+              "delivered",
+              "failed",
+              "unknown"
+            ]
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "platform_message_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "error_code": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "receipt_id",
+          "lease_id",
+          "status",
+          "occurred_at"
+        ]
+      },
+      "ReceiptResult": {
+        "type": "object",
+        "properties": {
+          "delivery_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "enum": [
+              "submitted",
+              "delivered",
+              "failed",
+              "unknown",
+              "queued",
+              "leased",
+              "in_flight",
+              "revoked",
+              "expired"
+            ]
+          },
+          "duplicate": {
+            "type": "boolean"
+          },
+          "reconciliation_status": {
+            "enum": [
+              "none",
+              "pending",
+              "operator_review"
+            ]
+          },
+          "delivery_revision": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "delivery_id",
+          "status",
+          "duplicate"
+        ]
+      },
+      "Observation": {
+        "type": "object",
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source_event_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "observation_revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "kind": {
+            "enum": [
+              "structured",
+              "media"
+            ]
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "source_id",
+          "source_event_id",
+          "observation_revision",
+          "kind",
+          "occurred_at",
+          "data"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "media"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "properties": {
+                    "media_ref": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "media_ref"
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      "DeliveryView": {
+        "type": "object",
+        "properties": {
+          "delivery_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "channel_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "conversation_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "enum": [
+              "submitted",
+              "delivered",
+              "failed",
+              "unknown",
+              "queued",
+              "leased",
+              "in_flight",
+              "revoked",
+              "expired"
+            ]
+          },
+          "reconciliation_status": {
+            "enum": [
+              "none",
+              "pending",
+              "operator_review"
+            ]
+          },
+          "delivery_revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "delivery_id",
+          "channel_id",
+          "conversation_id",
+          "status",
+          "reconciliation_status",
+          "delivery_revision",
+          "created_at",
+          "updated_at"
+        ],
+        "additionalProperties": false
+      },
+      "DeliveryDetail": {
+        "type": "object",
+        "properties": {
+          "delivery_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "channel_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "conversation_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "enum": [
+              "submitted",
+              "delivered",
+              "failed",
+              "unknown",
+              "queued",
+              "leased",
+              "in_flight",
+              "revoked",
+              "expired"
+            ]
+          },
+          "reconciliation_status": {
+            "enum": [
+              "none",
+              "pending",
+              "operator_review"
+            ]
+          },
+          "delivery_revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "verified_evidence_refs": {
+            "description": "只向当前有原会话操作权限的 character.admin 提供可用引用。仅含 ID。普通读者省略该字段。",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "delivery_id",
+          "channel_id",
+          "conversation_id",
+          "status",
+          "reconciliation_status",
+          "delivery_revision",
+          "created_at",
+          "updated_at"
+        ],
+        "additionalProperties": false
+      },
+      "DeliveryPage": {
+        "type": "object",
+        "properties": {
+          "deliveries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeliveryView"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "deliveries",
+          "next_cursor",
+          "has_more"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "has_more": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "next_cursor": {
+                  "type": "string"
+                },
+                "deliveries": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "next_cursor": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "DeliveryReconciliation": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "enum": [
+              "confirm_not_dispatched",
+              "keep_under_review"
+            ]
+          },
+          "expected_delivery_revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "evidence_ref": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "action",
+          "expected_delivery_revision"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "const": "confirm_not_dispatched"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "evidence_ref"
+              ]
+            }
+          }
+        ],
+        "description": "evidence_ref 引用已登记且可由核心独立核验的证据。仅凭人工声明不能放行发送。"
+      }
+    }
+  },
+  "x-w1-profile": {
+    "name": "local_fixture",
+    "operation_ids": [
+      "getCapabilities",
+      "getCharacterState",
+      "getCharacterEvents",
+      "getDailyUsage",
+      "submitCharacterCommand",
+      "getOperation",
+      "receiveMessage"
+    ],
+    "enabled_commands": [
+      "set_mode"
+    ],
+    "inbound_kinds": [
+      "created"
+    ]
+  }
+}

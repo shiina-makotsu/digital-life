@@ -1,0 +1,54 @@
+{
+  "revision": 2,
+  "document_version": "0.3",
+  "published_on": "2026-12-03",
+  "decision": {
+    "id": "D-01 C",
+    "status": "confirmed",
+    "scope": "独立新项目",
+    "migration": "已有 Bot 的组件只在有明确需求时逐项评估和迁入。"
+  },
+  "architecture": {
+    "option": 2,
+    "label": "双入口架构",
+    "entry_points": [
+      "接入服务",
+      "角色运行器"
+    ],
+    "characters": 1,
+    "rooms": 1
+  },
+  "implementation": {
+    "runtime": "Python 3.12",
+    "database": "PostgreSQL 16",
+    "offline_work_packages": "W1–W3",
+    "channel_integration_package": "W5"
+  },
+  "w1": {
+    "profile": "local_fixture",
+    "operations": {
+      "getCapabilities": "返回已启用的功能与可受理命令。",
+      "getCharacterState": "读合成角色和同一提交边界的续读游标。",
+      "getCharacterEvents": "查询当前授权可见的已提交历史。",
+      "getDailyUsage": "按测试角色时区查询零调用的日计量。",
+      "submitCharacterCommand": "受理 set_mode 并持久化排队状态。",
+      "getOperation": "仅原提交方可读取可见角色下的排队记录。",
+      "receiveMessage": "受理合成 created 消息并去重。"
+    },
+    "enabled_commands": [
+      "set_mode"
+    ],
+    "inbound_kinds": [
+      "created"
+    ]
+  },
+  "channels": {
+    "QQ": "OneBot v11",
+    "Telegram": "Telegram Bot API"
+  },
+  "public_api": {
+    "version": "0.4.1",
+    "operations": 17,
+    "contract": "schemas/openapi.v1.json"
+  }
+}
