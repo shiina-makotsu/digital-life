@@ -16,6 +16,10 @@
 
 [项目基线](schemas/project-baseline.v1.json) · [公开契约](schemas/openapi.v1.json) · [聊天适配](docs/channel-connectors.md) · [备份与恢复](docs/operations.md) · [博客草稿](docs/blog.md) · [实验包参考审阅](docs/experimental-reference.md) · [发布包](https://github.com/shiina-makotsu/digital-life/releases)
 
+## 后续开发目标
+
+**W8 电脑作为房间**已列入开发计划。桌宠和动态壁纸呈现同一角色的房间、作息和活动。先做 Windows 桌宠，再验证 Windows 壁纸宿主和可授权的桌面工作区。其他平台按实际能力交付桌面客户端。 [设计、选型与验收](docs/desktop-room.md)
+
 ## 本地启动
 
 需要 Python 3.12、PostgreSQL 16 和 uv。先创建独立的数据库，复制配置样例并填入连接字符串、三个不同的合成 Bearer 值和 Fernet 密钥。保留同一把 Fernet 密钥可在重启后续读已有游标。
