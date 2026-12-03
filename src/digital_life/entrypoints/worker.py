@@ -1,2 +1,65 @@
+import argparse
+import logging
+import signal
+from datetime import UTC, datetime, timedelta
+from threading import Event
+
+from sqlalchemy.exc import DBAPIError
+
+from digital_life.adapters.storage.database import make_engine, verify_database
+from digital_life.config import FIXTURE_CHARACTER, Settings
+from digital_life.runtime.life import advance_life
+from digital_life.runtime.store import RuntimeTransaction
+from digital_life.runtime.worker import RuntimeWorker
+
+LOGGER = logging.getLogger(__name__)
+
+
 def main() -> None:
-    raise SystemExit("The role worker becomes active in W2. W1 operations remain queued.")
+    parser = argparse.ArgumentParser(description="Run a Digital Life character.")
+    parser.add_argument("--character-id", default=FIXTURE_CHARACTER)
+    args = parser.parse_args()
+    settings = Settings.from_environment()
+    engine = make_engine(settings.database_url)
+    stop = Event()
+
+    def request_stop(*_args):
+        stop.set()
+
+    signal.signal(signal.SIGINT, request_stop)
+    signal.signal(signal.SIGTERM, request_stop)
+
+    def life_tick(tx: RuntimeTransaction) -> None:
+        advance_life(tx, simulated_social=settings.simulated_social_enabled)
+
+    worker = RuntimeWorker(
+        engine,
+        args.character_id,
+        lease_time=timedelta(seconds=settings.lease_seconds),
+        advance=life_tick if settings.life_enabled else None,
+    )
+    lease = None
+    try:
+        verify_database(engine)
+        lease = worker.acquire(datetime.now(UTC))
+        if lease is None:
+            return
+        while not stop.is_set():
+            try:
+                if not worker.tick(lease, datetime.now(UTC)):
+                    break
+            except DBAPIError:
+                LOGGER.warning("Role worker temporarily lost its database connection")
+            stop.wait(settings.poll_seconds)
+    finally:
+        try:
+            if lease is not None:
+                worker.release(lease, datetime.now(UTC))
+        except DBAPIError:
+            LOGGER.warning("Role worker will expire its lease through the control service")
+        finally:
+            engine.dispose()
+
+
+if __name__ == "__main__":
+    main()

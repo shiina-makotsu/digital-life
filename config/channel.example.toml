@@ -1,0 +1,64 @@
+# Copy this file to a local deployment directory and bind your own account IDs.
+# The sample is disabled and uses the core service fixture channel names.
+# Use the core's known channel authorization and an HTTPS reverse proxy for incoming webhooks.
+state_file = "channel-state.sqlite"
+
+[[channels]]
+enabled = false
+platform = "onebot"
+character_id = "test-roommate"
+channel_id = "sim-chat-account"
+bot_account_id = "11"
+core_url = "http://127.0.0.1:8765"
+core_token_env = "DL_FIXTURE_CHANNEL_TOKEN"
+transport = "reverse_ws"
+access_token_env = "DL_ONEBOT_ACCESS_TOKEN"
+# The OneBot Universal client connects to /channels/onebot/sim-chat-account/reverse.
+# For OneBot HTTP, use transport="http", define platform_url and post_secret_env.
+# HTTP reports then use /channels/onebot/sim-chat-account/events.
+
+[[channels.routes]]
+conversation_id = "sim-private"
+kind = "private"
+platform_chat_id = "255"
+allow_outbound = false
+allow_proactive = false
+private_established = false
+
+[[channels.routes]]
+conversation_id = "sim-group"
+kind = "group"
+platform_chat_id = "288"
+allow_outbound = false
+allow_proactive = false
+
+[[channels]]
+enabled = false
+platform = "telegram"
+character_id = "test-roommate"
+channel_id = "sim-telegram-account"
+bot_account_id = "22"
+core_url = "http://127.0.0.1:8765"
+core_token_env = "DL_FIXTURE_TELEGRAM_TOKEN"
+bot_token_env = "DL_TELEGRAM_BOT_TOKEN"
+ingress = "webhook"
+webhook_secret_env = "DL_TELEGRAM_WEBHOOK_SECRET"
+# Configure your Bot's webhook with the same secret.
+# Callback path is /channels/telegram/sim-telegram-account/webhook.
+# For polling, first remove your Bot's webhook and set ingress="polling".
+
+[[channels.routes]]
+conversation_id = "sim-telegram-private"
+kind = "private"
+platform_chat_id = "255"
+allow_outbound = false
+allow_proactive = false
+private_established = false
+
+[[channels.routes]]
+conversation_id = "sim-telegram-group"
+kind = "group"
+platform_chat_id = "-1001234567890"
+# topic_id = "72" # set for a forum topic; there is no fallback to the parent group
+allow_outbound = false
+allow_proactive = false

@@ -1,0 +1,145 @@
+from dataclasses import dataclass
+from datetime import datetime
+
+
+@dataclass(frozen=True)
+class ActivitySpec:
+    duration: int
+    resources: tuple[str, ...]
+    materials: tuple[tuple[str, int], ...] = ()
+    lane: str = "primary"
+
+
+DRAFT_NOTES = (
+    "选定记录对象，建立书目与阅读状态字段。",
+    "为每天的阅读量设计日期、页数与简要感想字段。",
+    "补写零进度、续读和跨日记录的例子。",
+    "从昨日样例继续，补写章节进度与待办条目。",
+    "核对示例字段并保存最后一版进度记录。",
+)
+
+ACTIVITIES = {
+    "draft": ActivitySpec(8 * 60, ("desk", "hands")),
+    "boil_water": ActivitySpec(2 * 60, ("kettle",), (("water_units", 1),), lane="background"),
+    "prepare_noodles": ActivitySpec(
+        3 * 60, ("counter", "hands"), (("hot_water", 1), ("instant_noodles", 1))
+    ),
+    "eat_noodles": ActivitySpec(5 * 60, ("table", "hands"), (("ready_noodles", 1),)),
+    "brew_tea": ActivitySpec(3 * 60, ("counter", "hands"), (("hot_water", 1), ("tea_leaves", 1))),
+    "drink_tea": ActivitySpec(4 * 60, ("table", "hands"), (("tea", 1),)),
+    "read": ActivitySpec(12 * 60, ("desk",)),
+    "clean": ActivitySpec(6 * 60, ("hands",)),
+    "craft": ActivitySpec(12 * 60, ("desk", "hands"), (("craft_kits", 1),)),
+    "use_phone": ActivitySpec(5 * 60, ("phone", "hands")),
+    "use_computer": ActivitySpec(10 * 60, ("desk", "computer")),
+    "bathroom": ActivitySpec(5 * 60, ("bathroom",)),
+    "cook": ActivitySpec(20 * 60, ("stove", "hands"), (("meal_ingredients", 1),)),
+    "order_food": ActivitySpec(
+        25 * 60, ("delivery_slot",), (("meal_vouchers", 1),), lane="background"
+    ),
+    "eat_meal": ActivitySpec(10 * 60, ("table", "hands"), (("ready_meals", 1),)),
+}
+
+INITIAL_INVENTORY = {
+    "instant_noodles": 2,
+    "water_units": 4,
+    "hot_water": 0,
+    "ready_noodles": 0,
+    "tea_leaves": 1,
+    "tea": 0,
+    "craft_kits": 2,
+    "meal_ingredients": 1,
+    "meal_vouchers": 1,
+    "ready_meals": 0,
+}
+
+INITIAL_BODY = {"hunger": 28, "energy": 85, "bathroom_need": 0}
+INITIAL_PROJECT = {
+    "id": "test-project-1",
+    "title": "制作书籍进度记录",
+    "version": 1,
+    "checkpoints": [],
+}
+INITIAL_OBJECTS = {
+    "read_page": 1,
+    "room_tidy": False,
+    "craft_steps": 0,
+    "meal_day": None,
+    "clean_day": None,
+    "tea_day": None,
+    "leisure_slot": None,
+    "phone": None,
+    "computer": None,
+}
+
+
+def has_materials(inventory: dict, activity: str) -> bool:
+    return all(inventory.get(item, 0) >= count for item, count in ACTIVITIES[activity].materials)
+
+
+def sleep_period(local: datetime) -> bool:
+    return local.hour >= 23 or local.hour < 7
+
+
+def draft_due(project: dict, day: str) -> bool:
+    checkpoints = project["checkpoints"]
+    return len(checkpoints) < len(DRAFT_NOTES) and (
+        sum(note["day"] == day for note in checkpoints) < 3
+    )
+
+
+def choose_primary(room, local: datetime, *, boiling: bool) -> str | None:
+    day = local.date().isoformat()
+    inventory, body, objects = room.inventory, room.body, room.objects
+    if body["bathroom_need"] >= 85:
+        return "bathroom"
+    if inventory["ready_noodles"]:
+        return "eat_noodles"
+    if inventory["ready_meals"]:
+        return "eat_meal"
+    if inventory["tea"]:
+        return "drink_tea"
+    if (local.hour >= 11 or body["hunger"] >= 65) and objects["meal_day"] != day:
+        if has_materials(inventory, "prepare_noodles"):
+            return "prepare_noodles"
+        if (
+            not boiling
+            and has_materials(inventory, "cook")
+            and (not inventory["instant_noodles"] or not inventory["water_units"])
+        ):
+            return "cook"
+    if draft_due(room.project, day):
+        return "draft"
+    if objects["clean_day"] != day and local.hour >= 14:
+        return "clean"
+    if local.hour >= 15 and objects["tea_day"] != day and has_materials(inventory, "brew_tea"):
+        return "brew_tea"
+    if local.hour < 10:
+        return None
+    slot = f"{day}:{local.hour // 2}"
+    if objects["leisure_slot"] == slot:
+        return None
+    return ("read", "use_phone", "craft", "use_computer")[local.hour // 2 % 4]
+
+
+def choose_background(room, local: datetime) -> str | None:
+    day = local.date().isoformat()
+    inventory, body, objects = room.inventory, room.body, room.objects
+    if (local.hour >= 11 or body["hunger"] >= 65) and objects["meal_day"] != day:
+        if inventory["ready_noodles"] or inventory["ready_meals"] or inventory["hot_water"]:
+            return None
+        if inventory["instant_noodles"] and has_materials(inventory, "boil_water"):
+            return "boil_water"
+        if not has_materials(inventory, "cook") and has_materials(inventory, "order_food"):
+            return "order_food"
+    if (
+        local.hour >= 15
+        and objects["meal_day"] == day
+        and objects["tea_day"] != day
+        and inventory["tea_leaves"]
+        and not inventory["tea"]
+        and not inventory["hot_water"]
+        and has_materials(inventory, "boil_water")
+    ):
+        return "boil_water"
+    return None

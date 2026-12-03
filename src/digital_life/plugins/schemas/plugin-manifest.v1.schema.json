@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "数字生命外部插件接入声明 v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["manifest_version", "plugin_id", "name", "plugin_version", "protocol", "capabilities", "permissions", "connection"],
+  "properties": {
+    "manifest_version": {"const": 1},
+    "plugin_id": {"type": "string", "maxLength": 100, "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"},
+    "name": {"type": "string", "minLength": 1, "maxLength": 120},
+    "plugin_version": {"type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"},
+    "description": {"type": "string", "maxLength": 1000},
+    "protocol": {
+      "type": "object", "additionalProperties": false,
+      "required": ["major", "min_core_minor"],
+      "properties": {"major": {"const": 1}, "min_core_minor": {"type": "integer", "minimum": 0}}
+    },
+    "capabilities": {
+      "type": "array", "uniqueItems": true, "minItems": 1,
+      "items": {"enum": ["brain.decide", "brain.react", "vision.perceive", "audio.transcribe", "audio.synthesize", "hand.execute", "world.activity", "game.observe", "channel.inbound", "channel.delivery", "memory.search"]}
+    },
+    "permissions": {
+      "type": "array", "uniqueItems": true,
+      "items": {"enum": ["channel.receive", "channel.deliver", "observation.read", "observation.write", "media.read_scoped", "model.invoke", "action.execute", "history.read_scoped"]}
+    },
+    "connection": {
+      "oneOf": [
+        {"type": "object", "additionalProperties": false, "required": ["mode"], "properties": {"mode": {"const": "core_api"}}},
+        {
+          "type": "object", "additionalProperties": false, "required": ["mode", "url"],
+          "properties": {"mode": {"const": "callback"}, "url": {"type": "string", "format": "uri", "pattern": "^https://[^/?#]+(/[^#]*)?$"}}
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"connection": {"properties": {"mode": {"const": "core_api"}}}}},
+      "then": {"properties": {"capabilities": {"items": {"enum": ["channel.inbound", "channel.delivery", "game.observe"]}}}},
+      "else": {"properties": {"capabilities": {"items": {"enum": ["brain.decide", "brain.react", "vision.perceive", "audio.transcribe", "audio.synthesize", "hand.execute", "world.activity", "memory.search"]}}}}
+    },
+    {
+      "if": {"properties": {"capabilities": {"contains": {"const": "channel.inbound"}}}},
+      "then": {"properties": {"permissions": {"contains": {"const": "channel.receive"}}}}
+    },
+    {
+      "if": {"properties": {"capabilities": {"contains": {"const": "channel.delivery"}}}},
+      "then": {"properties": {"permissions": {"contains": {"const": "channel.deliver"}}}}
+    },
+    {
+      "if": {"properties": {"capabilities": {"contains": {"const": "game.observe"}}}},
+      "then": {"properties": {"permissions": {"contains": {"const": "observation.write"}}}}
+    },
+    {
+      "if": {"properties": {"capabilities": {"contains": {"const": "hand.execute"}}}},
+      "then": {"properties": {"permissions": {"contains": {"const": "action.execute"}}}}
+    }
+  ]
+}

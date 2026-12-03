@@ -3756,6 +3756,11 @@
           "unreported_call_count": {
             "type": "integer",
             "minimum": 0
+          },
+          "cost_microunits": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "当前预算配置的整数成本单位。未启用付费模型的本地测试环境为 0。"
           }
         },
         "required": [
@@ -4156,6 +4161,67 @@
     ],
     "inbound_kinds": [
       "created"
+    ]
+  },
+  "x-w2-profile": {
+    "name": "local_runtime",
+    "operation_ids": [
+      "getCapabilities",
+      "getCharacterState",
+      "getCharacterEvents",
+      "getDailyUsage",
+      "submitCharacterCommand",
+      "getOperation",
+      "receiveMessage",
+      "getWakeAlarm"
+    ],
+    "enabled_commands": [
+      "force_sleep",
+      "resume",
+      "set_mode",
+      "prepare_shutdown",
+      "wake",
+      "set_wake_alarm",
+      "cancel_wake_alarm"
+    ],
+    "inbound_kinds": [
+      "created"
+    ]
+  },
+  "x-w5-profile": {
+    "name": "local_integrated_fixture",
+    "operation_ids": [
+      "getCapabilities",
+      "getCharacterState",
+      "getCharacterEvents",
+      "streamCharacterEvents",
+      "submitCharacterCommand",
+      "getOperation",
+      "receiveMessage",
+      "claimDeliveries",
+      "beginDelivery",
+      "revokeDelivery",
+      "recordDeliveryReceipt",
+      "recordObservation",
+      "getDailyUsage",
+      "listDeliveryViews",
+      "getDeliveryView",
+      "recordDeliveryReconciliation",
+      "getWakeAlarm"
+    ],
+    "enabled_commands": [
+      "force_sleep",
+      "resume",
+      "set_mode",
+      "prepare_shutdown",
+      "wake",
+      "set_wake_alarm",
+      "cancel_wake_alarm"
+    ],
+    "inbound_kinds": [
+      "created",
+      "edited",
+      "deleted"
     ]
   }
 }

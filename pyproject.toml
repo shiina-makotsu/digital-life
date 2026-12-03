@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "digital-life"
-version = "0.1.0"
+version = "0.2.0"
 description = "A persistent virtual-character runtime"
 requires-python = ">=3.12,<3.13"
 license = "MIT"
@@ -17,12 +17,17 @@ dependencies = [
     "psycopg[binary]>=3.2,<4",
     "sqlalchemy>=2.0,<3",
     "uvicorn>=0.32,<1",
+    "wsproto>=1.2,<2",
 ]
 
 [project.scripts]
 digital-life-api = "digital_life.entrypoints.api:main"
 digital-life-seed = "digital_life.entrypoints.seed:main"
 digital-life-worker = "digital_life.entrypoints.worker:main"
+digital-life-blog = "digital_life.adapters.blog.__main__:main"
+digital-life-game-replay = "digital_life.entrypoints.replay:main"
+digital-life-channel = "digital_life.entrypoints.channel:main"
+digital-life-maintenance = "digital_life.entrypoints.maintenance:main"
 
 [dependency-groups]
 dev = ["httpx>=0.27,<1", "pytest>=8,<10", "ruff>=0.11,<1"]

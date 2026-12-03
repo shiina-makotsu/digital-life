@@ -1,7 +1,7 @@
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
-W1_REVISION = "0001_w1"
+SCHEMA_REVISION = "0007_observations"
 
 
 def make_engine(url: str) -> Engine:
@@ -18,9 +18,11 @@ def verify_database(engine: Engine) -> None:
     with engine.connect() as connection:
         version = int(connection.execute(text("SHOW server_version_num")).scalar_one())
         if not 160000 <= version < 170000:
-            raise RuntimeError("W1 requires PostgreSQL 16.")
+            raise RuntimeError("Digital Life requires PostgreSQL 16.")
         current = (
             connection.execute(text("SELECT version_num FROM alembic_version")).scalars().all()
         )
-        if current != [W1_REVISION]:
-            raise RuntimeError(f"Run the migration to {W1_REVISION} before starting W1.")
+        if current != [SCHEMA_REVISION]:
+            raise RuntimeError(
+                f"Run the migration to {SCHEMA_REVISION} before starting Digital Life."
+            )

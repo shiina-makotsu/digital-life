@@ -1,0 +1,128 @@
+name: Release packages
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - 'src/**'
+      - 'migrations/**'
+      - 'schemas/**'
+      - 'config/**'
+      - 'docs/**'
+      - 'packaging/**'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - 'alembic.ini'
+      - 'LICENSE'
+      - '.github/workflows/release.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'migrations/**'
+      - 'schemas/**'
+      - 'config/**'
+      - 'docs/**'
+      - 'packaging/**'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - 'alembic.ini'
+      - 'LICENSE'
+      - '.github/workflows/release.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Package and smoke test ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: windows-x86_64
+            pg-user: postgres
+            pg-version: '17'
+          - runner: ubuntu-24.04
+            target: linux-x86_64
+            pg-user: runner
+            pg-version: '16'
+          - runner: macos-15
+            target: macos-arm64
+            pg-user: runner
+            pg-version: '16'
+          - runner: macos-15-intel
+            target: macos-x86_64
+            pg-user: runner
+            pg-version: '16'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      DL_RELEASE_TEST_DATABASE_URL: postgresql+psycopg://${{ matrix.pg-user }}@127.0.0.1:5432/digital_life_release_smoke
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: ankane/setup-postgres@v1
+        with:
+          postgres-version: ${{ matrix.pg-version }}
+      - run: createdb --host 127.0.0.1 digital_life_release_smoke
+        env:
+          PGUSER: ${{ matrix.pg-user }}
+      - run: uv sync --locked
+        if: matrix.target == 'linux-x86_64'
+      - run: uv run --locked pytest -q
+        if: matrix.target == 'linux-x86_64'
+        env:
+          DL_TEST_DATABASE_URL: ${{ env.DL_RELEASE_TEST_DATABASE_URL }}
+      - run: python packaging/build_release.py --expected-target ${{ matrix.target }}
+      - run: python packaging/smoke_release.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digital-life-${{ matrix.target }}
+          path: dist/releases/
+          if-no-files-found: error
+
+  publish-preview:
+    name: Publish tested preview
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: digital-life-preview-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digital-life-*
+          path: dist/releases
+          merge-multiple: true
+      - name: Attach all verified archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')
+          tag="v$version"
+          for platform in windows-x86_64 linux-x86_64 macos-arm64 macos-x86_64; do
+            test -f "dist/releases/digital-life-$version-$platform.zip"
+            test -f "dist/releases/digital-life-$version-$platform.zip.sha256"
+          done
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag already exists."
+            exit 0
+          fi
+          gh release create "$tag" dist/releases/* --target "$GITHUB_SHA" \
+            --title "Digital Life $tag Preview" --prerelease \
+            --notes "Cross-platform W2–W7 preview. These packages use a fixture profile and PostgreSQL 16."

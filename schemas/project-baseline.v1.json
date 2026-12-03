@@ -1,5 +1,5 @@
 {
-  "revision": 2,
+  "revision": 3,
   "document_version": "0.3",
   "published_on": "2026-12-03",
   "decision": {
@@ -50,5 +50,20 @@
     "version": "0.4.1",
     "operations": 17,
     "contract": "schemas/openapi.v1.json"
-  }
+  },
+  "profiles": {
+    "w2": "local_runtime",
+    "w5": "local_integrated_fixture"
+  },
+  "prototype_choices": {
+    "D-07": "A: 合成角色，无真实人设",
+    "D-08": "B: 短期原文和长期可溯源摘要",
+    "model_validation": "本地规则与模拟模型，无真人渠道或计费模型调用"
+  },
+  "release_targets": [
+    "windows-x86_64",
+    "linux-x86_64",
+    "macos-arm64",
+    "macos-x86_64"
+  ]
 }

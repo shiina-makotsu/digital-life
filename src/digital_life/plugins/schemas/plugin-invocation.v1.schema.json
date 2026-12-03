@@ -1,0 +1,1065 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "数字生命插件调用与回执信封 v1",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/response"
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "invocation_id",
+        "capability",
+        "character_id",
+        "deadline_at",
+        "input"
+      ],
+      "properties": {
+        "invocation_id": {
+          "$ref": "#/$defs/id"
+        },
+        "capability": {
+          "enum": [
+            "brain.decide",
+            "brain.react",
+            "vision.perceive",
+            "audio.transcribe",
+            "audio.synthesize",
+            "hand.execute",
+            "world.activity",
+            "memory.search"
+          ]
+        },
+        "character_id": {
+          "$ref": "#/$defs/id"
+        },
+        "deadline_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "state_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "action_id": {
+          "$ref": "#/$defs/id"
+        },
+        "conversation_id": {
+          "$ref": "#/$defs/id"
+        },
+        "input": {
+          "type": "object"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "capability": {
+                "const": "brain.decide"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "state_revision"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "capability": {
+                "const": "hand.execute"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "action_id"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "capability"
+            ],
+            "properties": {
+              "capability": {
+                "const": "brain.decide"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "input": {
+                "type": "object",
+                "required": [
+                  "trigger_event_id",
+                  "candidate_ids",
+                  "memory_refs",
+                  "max_output_tokens"
+                ],
+                "properties": {
+                  "trigger_event_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "candidate_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "memory_refs": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "max_output_tokens": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "capability"
+            ],
+            "properties": {
+              "capability": {
+                "const": "brain.react"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "input": {
+                "type": "object",
+                "required": [
+                  "game_session_id",
+                  "strategy_revision",
+                  "observation"
+                ],
+                "properties": {
+                  "game_session_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "strategy_revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "observation": {
+                    "$ref": "#/$defs/observation"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "capability"
+            ],
+            "properties": {
+              "capability": {
+                "const": "vision.perceive"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "input": {
+                "type": "object",
+                "required": [
+                  "media_ref",
+                  "observation_revision",
+                  "target"
+                ],
+                "properties": {
+                  "media_ref": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "observation_revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "target": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "capability"
+            ],
+            "properties": {
+              "capability": {
+                "const": "audio.transcribe"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "input": {
+                "type": "object",
+                "required": [
+                  "media_ref"
+                ],
+                "properties": {
+                  "media_ref": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "language_tag": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "capability"
+            ],
+            "properties": {
+              "capability": {
+                "const": "audio.synthesize"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "input": {
+                "type": "object",
+                "required": [
+                  "text",
+                  "voice_id"
+                ],
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "voice_id": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "capability"
+            ],
+            "properties": {
+              "capability": {
+                "const": "hand.execute"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "input": {
+                "$ref": "#/$defs/hand_input"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "capability"
+            ],
+            "properties": {
+              "capability": {
+                "const": "world.activity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "input": {
+                "type": "object",
+                "required": [
+                  "world_id",
+                  "world_revision",
+                  "activity_id",
+                  "action"
+                ],
+                "properties": {
+                  "world_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "world_revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "activity_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "action": {
+                    "$ref": "#/$defs/action_intent"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "capability"
+            ],
+            "properties": {
+              "capability": {
+                "const": "memory.search"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "input": {
+                "type": "object",
+                "required": [
+                  "scope_key",
+                  "query",
+                  "limit"
+                ],
+                "properties": {
+                  "scope_key": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "query": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "invocation_id",
+        "status",
+        "capability"
+      ],
+      "properties": {
+        "invocation_id": {
+          "$ref": "#/$defs/id"
+        },
+        "status": {
+          "enum": [
+            "succeeded",
+            "failed",
+            "expired",
+            "unknown"
+          ]
+        },
+        "output": {
+          "type": "object"
+        },
+        "error": {
+          "type": "object",
+          "required": [
+            "code",
+            "retryable"
+          ],
+          "properties": {
+            "code": {
+              "$ref": "#/$defs/id"
+            },
+            "retryable": {
+              "type": "boolean"
+            },
+            "detail": {
+              "type": "string"
+            }
+          }
+        },
+        "capability": {
+          "enum": [
+            "brain.decide",
+            "brain.react",
+            "vision.perceive",
+            "audio.transcribe",
+            "audio.synthesize",
+            "hand.execute",
+            "world.activity",
+            "memory.search"
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "status": {
+            "const": "succeeded"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "output"
+        ],
+        "not": {
+          "required": [
+            "error"
+          ]
+        }
+      },
+      "else": {
+        "required": [
+          "error"
+        ],
+        "not": {
+          "required": [
+            "output"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "capability"
+            ],
+            "properties": {
+              "capability": {
+                "const": "brain.decide"
+              },
+              "status": {
+                "const": "succeeded"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "output": {
+                "type": "object",
+                "required": [
+                  "decision",
+                  "reason"
+                ],
+                "properties": {
+                  "decision": {
+                    "enum": [
+                      "select",
+                      "wait"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "candidate_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "review_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "allOf": [
+                  {
+                    "if": {
+                      "required": [
+                        "decision"
+                      ],
+                      "properties": {
+                        "decision": {
+                          "const": "select"
+                        }
+                      }
+                    },
+                    "then": {
+                      "required": [
+                        "candidate_id"
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "capability"
+            ],
+            "properties": {
+              "capability": {
+                "const": "brain.react"
+              },
+              "status": {
+                "const": "succeeded"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "output": {
+                "type": "object",
+                "required": [
+                  "decision",
+                  "observation_revision"
+                ],
+                "properties": {
+                  "decision": {
+                    "enum": [
+                      "execute",
+                      "wait"
+                    ]
+                  },
+                  "observation_revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "action": {
+                    "$ref": "#/$defs/action_intent"
+                  }
+                },
+                "allOf": [
+                  {
+                    "if": {
+                      "required": [
+                        "decision"
+                      ],
+                      "properties": {
+                        "decision": {
+                          "const": "execute"
+                        }
+                      }
+                    },
+                    "then": {
+                      "required": [
+                        "action"
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "capability"
+            ],
+            "properties": {
+              "capability": {
+                "const": "vision.perceive"
+              },
+              "status": {
+                "const": "succeeded"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "output": {
+                "type": "object",
+                "required": [
+                  "observation_revision",
+                  "confidence",
+                  "observations"
+                ],
+                "properties": {
+                  "observation_revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "confidence": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "observations": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "kind",
+                        "summary"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "summary": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "capability"
+            ],
+            "properties": {
+              "capability": {
+                "const": "audio.transcribe"
+              },
+              "status": {
+                "const": "succeeded"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "output": {
+                "type": "object",
+                "required": [
+                  "text",
+                  "source_media_ref"
+                ],
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "source_media_ref": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "confidence": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "capability"
+            ],
+            "properties": {
+              "capability": {
+                "const": "audio.synthesize"
+              },
+              "status": {
+                "const": "succeeded"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "output": {
+                "type": "object",
+                "required": [
+                  "audio_ref"
+                ],
+                "properties": {
+                  "audio_ref": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "duration_ms": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "capability"
+            ],
+            "properties": {
+              "capability": {
+                "const": "hand.execute"
+              },
+              "status": {
+                "const": "succeeded"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "output": {
+                "type": "object",
+                "required": [
+                  "action_id",
+                  "executed_at",
+                  "applied"
+                ],
+                "properties": {
+                  "action_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "executed_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "applied": {
+                    "const": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "capability"
+            ],
+            "properties": {
+              "capability": {
+                "const": "world.activity"
+              },
+              "status": {
+                "const": "succeeded"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "output": {
+                "type": "object",
+                "required": [
+                  "activity_id",
+                  "world_revision",
+                  "effects"
+                ],
+                "properties": {
+                  "activity_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "world_revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "effects": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "kind",
+                        "data"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "data": {
+                          "type": "object"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "capability"
+            ],
+            "properties": {
+              "capability": {
+                "const": "memory.search"
+              },
+              "status": {
+                "const": "succeeded"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "output": {
+                "type": "object",
+                "required": [
+                  "matches"
+                ],
+                "properties": {
+                  "matches": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "memory_id",
+                        "source_event_id",
+                        "score"
+                      ],
+                      "properties": {
+                        "memory_id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "source_event_id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "score": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "action_intent": {
+      "type": "object",
+      "required": [
+        "operation",
+        "parameters"
+      ],
+      "properties": {
+        "operation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "parameters": {
+          "type": "object"
+        }
+      }
+    },
+    "observation": {
+      "type": "object",
+      "required": [
+        "observation_revision",
+        "observed_at",
+        "data"
+      ],
+      "properties": {
+        "observation_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "data": {
+          "type": "object"
+        }
+      }
+    },
+    "hand_input": {
+      "type": "object",
+      "required": [
+        "environment_id",
+        "observation_revision",
+        "operation",
+        "parameters",
+        "preconditions"
+      ],
+      "properties": {
+        "environment_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "observation_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "operation": {
+          "enum": [
+            "press_key",
+            "release_key",
+            "click",
+            "wait"
+          ]
+        },
+        "parameters": {
+          "type": "object"
+        },
+        "preconditions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "expected_value"
+            ],
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
+              "expected_value": {}
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "operation"
+            ],
+            "properties": {
+              "operation": {
+                "enum": [
+                  "press_key",
+                  "release_key"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "parameters": {
+                "type": "object",
+                "required": [
+                  "key"
+                ],
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "hold_ms": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "operation"
+            ],
+            "properties": {
+              "operation": {
+                "const": "click"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "parameters": {
+                "type": "object",
+                "required": [
+                  "x_px",
+                  "y_px"
+                ],
+                "properties": {
+                  "x_px": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "y_px": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "button": {
+                    "enum": [
+                      "left",
+                      "right",
+                      "middle"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "operation"
+            ],
+            "properties": {
+              "operation": {
+                "const": "wait"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "parameters": {
+                "type": "object",
+                "required": [
+                  "duration_ms"
+                ],
+                "properties": {
+                  "duration_ms": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

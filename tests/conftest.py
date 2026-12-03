@@ -63,11 +63,11 @@ def database(monkeypatch):
 
 
 @contextmanager
-def start_http(settings):
+def start_http(settings, *, clock=lambda: START, launch_worker=None):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         address, port = listener.getsockname()
-        app = create_app(settings, clock=lambda: START)
+        app = create_app(settings, clock=clock, launch_worker=launch_worker)
         server = uvicorn.Server(
             uvicorn.Config(app, log_level="critical", timeout_graceful_shutdown=2)
         )

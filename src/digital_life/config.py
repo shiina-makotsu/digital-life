@@ -1,6 +1,7 @@
 import os
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from math import isfinite
 from secrets import compare_digest
 
 from sqlalchemy.engine import make_url
@@ -10,10 +11,17 @@ FIXTURE_CHARACTER = "test-roommate"
 FIXTURE_CHANNEL = "sim-chat-account"
 FIXTURE_GROUP = "sim-group"
 FIXTURE_PRIVATE = "sim-private"
+FIXTURE_TELEGRAM = "sim-telegram-account"
+FIXTURE_TELEGRAM_GROUP = "sim-telegram-group"
+FIXTURE_TELEGRAM_PRIVATE = "sim-telegram-private"
 SUBJECTS = (
     ("fixture-owner", "DL_FIXTURE_OWNER_TOKEN"),
     ("fixture-reader", "DL_FIXTURE_READER_TOKEN"),
     ("fixture-channel", "DL_FIXTURE_CHANNEL_TOKEN"),
+)
+OPTIONAL_SUBJECTS = (
+    ("fixture-telegram", "DL_FIXTURE_TELEGRAM_TOKEN"),
+    ("fixture-sensor", "DL_FIXTURE_SENSOR_TOKEN"),
 )
 
 
@@ -34,21 +42,51 @@ class Settings:
     database_url: str = field(repr=False)
     cursor_key: bytes = field(repr=False)
     tokens: tuple[tuple[str, bytes], ...] = field(repr=False)
+    runtime_enabled: bool = False
+    life_enabled: bool = False
+    integrations_enabled: bool = False
+    simulated_social_enabled: bool = False
+    poll_seconds: float = 0.4
+    lease_seconds: float = 8
+    alarm_grace_seconds: float = 1800
 
     @classmethod
     def from_environment(cls) -> "Settings":
         require_fixture_profile()
         tokens = tuple((subject, os.getenv(key, "").encode()) for subject, key in SUBJECTS)
+        tokens += tuple(
+            (subject, value.encode())
+            for subject, key in OPTIONAL_SUBJECTS
+            if (value := os.getenv(key, ""))
+        )
         if any(len(value) < 32 for _, value in tokens) or len({v for _, v in tokens}) != len(
             tokens
         ):
             raise RuntimeError(
-                "Set three distinct synthetic fixture tokens, each at least 32 bytes."
+                "Set the three fixture tokens. All configured tokens must be distinct and at least 32 bytes."
             )
         cursor_key = os.getenv("DL_CURSOR_KEY", "").encode()
         if not cursor_key:
             raise RuntimeError("Set DL_CURSOR_KEY to a generated Fernet key.")
-        return cls(database_url(), cursor_key, tokens)
+        poll = float(os.getenv("DL_RUNTIME_POLL_SECONDS", "0.4"))
+        lease = float(os.getenv("DL_RUNTIME_LEASE_SECONDS", "8"))
+        grace = float(os.getenv("DL_WAKE_GRACE_SECONDS", "1800"))
+        if not all(isfinite(value) for value in (poll, lease, grace)) or not (
+            0 < poll <= 30 and 2 * poll < lease <= 300 and 0 <= grace <= 86400
+        ):
+            raise RuntimeError("Invalid worker polling, lease or alarm grace setting.")
+        return cls(
+            database_url(),
+            cursor_key,
+            tokens,
+            runtime_enabled=os.getenv("DL_RUNTIME_ENABLED", "1") == "1",
+            life_enabled=os.getenv("DL_LIFE_ENABLED", "1") == "1",
+            integrations_enabled=os.getenv("DL_INTEGRATIONS_ENABLED", "1") == "1",
+            simulated_social_enabled=os.getenv("DL_SIMULATED_SOCIAL", "0") == "1",
+            poll_seconds=poll,
+            lease_seconds=lease,
+            alarm_grace_seconds=grace,
+        )
 
     def authenticate(self, credential: str) -> str | None:
         encoded = credential.encode()

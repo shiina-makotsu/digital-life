@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>房间观测台 · 数字生命</title>
+  <link rel="stylesheet" href="/monitor/assets/monitor.css">
+  <script defer src="/monitor/assets/monitor.js"></script>
+</head>
+<body>
+  <main class="workspace">
+    <header class="masthead">
+      <div>
+        <p class="brand">数字生命</p>
+        <h1>房间观测台</h1>
+      </div>
+      <p class="live-status" id="connection-status" role="status">未连接</p>
+    </header>
+
+    <section class="panel connection" aria-labelledby="connection-title">
+      <div>
+        <h2 id="connection-title">连接本地角色</h2>
+        <p class="muted">令牌仅保留在当前标签页的内存中。</p>
+      </div>
+      <form id="connection-form" method="post" autocomplete="off">
+        <label for="character-id">角色 ID</label>
+        <input id="character-id" type="text" value="test-roommate" maxlength="128" spellcheck="false" required>
+        <label for="access-token">访问令牌</label>
+        <input id="access-token" type="password" maxlength="512" autocomplete="off" required>
+        <button class="primary" id="connect" type="submit">连接</button>
+      </form>
+      <div id="connected-session" hidden>
+        <p>当前角色 <strong id="connected-character"></strong></p>
+        <button id="disconnect" type="button">断开</button>
+      </div>
+    </section>
+
+    <section class="snapshot" aria-label="角色快照" id="snapshot" hidden>
+      <article class="panel clock">
+        <h2>世界时间</h2>
+        <p id="world-clock" class="clock-face">—</p>
+        <p id="world-date" class="muted">—</p>
+      </article>
+      <article class="panel state-panel">
+        <h2>角色状态</h2>
+        <p id="sleep-phase" class="headline">—</p>
+        <dl class="details-row">
+          <div><dt>运行器</dt><dd id="runtime-state">—</dd></div>
+          <div><dt>模式</dt><dd id="current-mode">—</dd></div>
+        </dl>
+        <p id="sleep-reason" class="muted"></p>
+      </article>
+      <article class="panel">
+        <h2>当前活动</h2>
+        <p id="activity-name" class="headline">—</p>
+        <p id="activity-description" class="muted">—</p>
+        <div id="activity-progress-line" hidden>
+          <progress id="activity-progress" aria-label="活动进度"></progress>
+          <p class="muted" id="activity-progress-text"></p>
+        </div>
+      </article>
+    </section>
+    <p id="snapshot-observed" class="snapshot-observed"></p>
+
+    <div class="lower-grid" id="observation-area" hidden>
+      <section class="panel timeline" aria-labelledby="timeline-title">
+        <div class="section-head">
+          <div>
+            <h2 id="timeline-title">活动与事件</h2>
+            <p class="muted" id="event-caption">从本次连接的位置接收事件。</p>
+          </div>
+          <button id="load-history" type="button">读取历史</button>
+        </div>
+        <p id="event-empty" class="empty">暂无已读取的事件。</p>
+        <ol id="event-list" class="event-list" aria-label="角色事件"></ol>
+      </section>
+
+      <section class="panel controls" id="controls" aria-labelledby="controls-title" hidden>
+        <h2 id="controls-title">角色控制</h2>
+        <div id="mode-control" class="control-block" hidden>
+          <label for="mode-choice">运行模式</label>
+          <div class="input-action">
+            <select id="mode-choice">
+              <option value="brain_only">仅大脑</option>
+              <option value="on_demand">按需</option>
+              <option value="normal">常规</option>
+              <option value="eco">省电</option>
+            </select>
+            <button id="set-mode" type="button">应用</button>
+          </div>
+        </div>
+        <div id="runtime-controls" class="command-grid">
+          <button data-command="force_sleep" type="button" hidden>强制休眠</button>
+          <button data-command="resume" type="button" hidden>恢复活动</button>
+          <button data-command="wake" type="button" hidden>管理员唤醒</button>
+          <button data-command="prepare_shutdown" type="button" hidden>准备停机</button>
+        </div>
+        <div id="alarm-controls" class="control-block" hidden>
+          <h3>唤醒计划</h3>
+          <p class="muted" id="alarm-status">暂无唤醒计划。</p>
+          <div id="alarm-set" hidden>
+            <label for="alarm-time">唤醒时间（UTC）</label>
+            <div class="input-action">
+              <input id="alarm-time" type="datetime-local">
+              <button id="set-alarm" type="button">设置</button>
+            </div>
+          </div>
+          <button id="cancel-alarm" class="cancel-alarm" type="button" hidden>取消这个闹钟</button>
+        </div>
+        <p id="operation-status" class="operation-status" role="status"></p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

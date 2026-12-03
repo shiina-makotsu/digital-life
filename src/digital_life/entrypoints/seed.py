@@ -1,3 +1,6 @@
+import argparse
+import os
+
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
@@ -7,13 +10,16 @@ from digital_life.config import (
     FIXTURE_CHARACTER,
     FIXTURE_GROUP,
     FIXTURE_PRIVATE,
+    FIXTURE_TELEGRAM,
+    FIXTURE_TELEGRAM_GROUP,
+    FIXTURE_TELEGRAM_PRIVATE,
     SYNTHETIC_ANCHOR,
     database_url,
     require_fixture_profile,
 )
 
 
-def seed_fixture(connection: Connection) -> None:
+def seed_fixture(connection: Connection, *, integrations: bool = False) -> None:
     connection.execute(
         text("""
         INSERT INTO characters (
@@ -32,11 +38,37 @@ def seed_fixture(connection: Connection) -> None:
         """),
         {"character": FIXTURE_CHARACTER},
     )
-    grants = (
-        ("fixture-owner", ["character.read", "character.control", "character.admin"], True, []),
-        ("fixture-reader", ["character.read"], False, [FIXTURE_GROUP]),
-        ("fixture-channel", ["channel.inbound"], False, [FIXTURE_GROUP, FIXTURE_PRIVATE]),
-    )
+    channel_capabilities = ["channel.inbound"] + (["channel.outbound"] if integrations else [])
+    grants = [
+        (
+            "fixture-owner",
+            ["character.read", "character.control", "character.admin"],
+            True,
+            None,
+            [],
+        ),
+        ("fixture-reader", ["character.read"], False, FIXTURE_CHANNEL, [FIXTURE_GROUP]),
+        (
+            "fixture-channel",
+            channel_capabilities,
+            False,
+            FIXTURE_CHANNEL,
+            [FIXTURE_GROUP, FIXTURE_PRIVATE],
+        ),
+    ]
+    if integrations:
+        grants.extend(
+            [
+                (
+                    "fixture-telegram",
+                    channel_capabilities,
+                    False,
+                    FIXTURE_TELEGRAM,
+                    [FIXTURE_TELEGRAM_GROUP, FIXTURE_TELEGRAM_PRIVATE],
+                ),
+                ("fixture-sensor", ["sensor.write"], False, None, []),
+            ]
+        )
     connection.execute(
         text("""
         INSERT INTO actor_grants (
@@ -50,20 +82,37 @@ def seed_fixture(connection: Connection) -> None:
                 "subject": subject,
                 "capabilities": capabilities,
                 "read_all": read_all,
-                "channel": FIXTURE_CHANNEL if conversations else None,
+                "channel": channel,
                 "conversations": conversations,
             }
-            for subject, capabilities, read_all, conversations in grants
+            for subject, capabilities, read_all, channel, conversations in grants
         ],
     )
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Seed the local synthetic character.")
+    parser.add_argument(
+        "--upgrade-fixture-channel",
+        action="store_true",
+        help="Explicitly grant W5 delivery access to an existing W1 synthetic channel.",
+    )
+    args = parser.parse_args()
     require_fixture_profile()
     engine = make_engine(database_url())
     try:
         verify_database(engine)
         with engine.begin() as connection:
-            seed_fixture(connection)
+            seed_fixture(connection, integrations=os.getenv("DL_INTEGRATIONS_ENABLED", "1") == "1")
+            if args.upgrade_fixture_channel:
+                connection.execute(
+                    text("""
+                    UPDATE actor_grants SET capabilities = array_append(capabilities,'channel.outbound'),
+                        scope_revision = scope_revision + 1
+                    WHERE character_id = :character AND subject_id = 'fixture-channel'
+                      AND channel_id = :channel AND capabilities = ARRAY['channel.inbound']
+                """),
+                    {"character": FIXTURE_CHARACTER, "channel": FIXTURE_CHANNEL},
+                )
     finally:
         engine.dispose()

@@ -1,6 +1,8 @@
+import asyncio
+import logging
 from collections.abc import Callable
 from contextlib import asynccontextmanager
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from fastapi import Body, Depends, FastAPI, Header, Query, Request
@@ -11,15 +13,25 @@ from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.exceptions import HTTPException
 
+from digital_life.adapters.models.budget import read_daily_usage
 from digital_life.adapters.storage.database import make_engine, verify_database
+from digital_life.adapters.storage.outbox import Outbox
 from digital_life.adapters.storage.repository import Repository, utc_text
+from digital_life.api.delivery import mount_delivery_routes
+from digital_life.api.event_stream import event_view, mount_stream_route
+from digital_life.api.monitor import mount_monitor
+from digital_life.api.observations import mount_observation_route
 from digital_life.api.problem import problem_response
+from digital_life.cognition.runtime import maintain_memory
 from digital_life.config import Settings
 from digital_life.contracts import OPENAPI, PROFILE, accepts_schema
 from digital_life.cursors import CursorCodec, CursorScope
 from digital_life.errors import ApplicationError
+from digital_life.runtime.control import ControlPlane, LocalLauncher
+from digital_life.runtime.store import RuntimeTransaction, alarm_view, read_alarm
 
 CHARACTER = "/v1/characters/{character_id}"
+LOGGER = logging.getLogger(__name__)
 
 
 def utc_now() -> datetime:
@@ -58,22 +70,62 @@ def create_app(
     *,
     clock: Callable[[], datetime] = utc_now,
     engine: Engine | None = None,
+    launch_worker: Callable[[str], None] | None = None,
 ) -> FastAPI:
     storage_engine = make_engine(settings.database_url) if engine is None else engine
-    repository = Repository(storage_engine)
+    control_profile = OPENAPI.get("x-w2-profile", PROFILE) if settings.runtime_enabled else PROFILE
+    inbound_profile = OPENAPI["x-w5-profile"] if settings.integrations_enabled else PROFILE
+    repository = Repository(
+        storage_engine,
+        tuple(control_profile["enabled_commands"]),
+        tuple(inbound_profile["inbound_kinds"]),
+    )
     codec = CursorCodec(settings.cursor_key)
+
+    outbox = Outbox(storage_engine, codec)
+
+    def maintenance(tx: RuntimeTransaction) -> None:
+        if settings.life_enabled:
+            maintain_memory(tx.connection, tx.character, tx.now)
+        if settings.integrations_enabled:
+            outbox.advance(tx, tx.now)
+
+    async def run_control(stop: asyncio.Event) -> None:
+        control = ControlPlane(
+            storage_engine,
+            LocalLauncher() if launch_worker is None else launch_worker,
+            alarm_grace=timedelta(seconds=settings.alarm_grace_seconds),
+            launch_lease=timedelta(seconds=settings.lease_seconds),
+            maintenance=maintenance,
+        )
+        while not stop.is_set():
+            try:
+                await asyncio.to_thread(control.tick, clock())
+            except DBAPIError:
+                LOGGER.warning("Control service will retry its storage operation")
+            try:
+                await asyncio.wait_for(stop.wait(), settings.poll_seconds)
+            except TimeoutError:
+                pass
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        stop = asyncio.Event()
+        control_task = None
         try:
             verify_database(storage_engine)
+            if settings.runtime_enabled:
+                control_task = asyncio.create_task(run_control(stop))
             yield
         finally:
+            stop.set()
+            if control_task is not None:
+                await control_task
             if engine is None:
                 storage_engine.dispose()
 
     app = FastAPI(
-        title="Digital Life W1",
+        title="Digital Life",
         version=OPENAPI["info"]["version"],
         lifespan=lifespan,
         openapi_url=None,
@@ -136,17 +188,29 @@ def create_app(
         features = []
         if "character.read" in permissions:
             features += ["state", "events"]
-        if "character.control" in permissions:
+        if {"character.control", "character.admin"} & permissions:
             features.append("control")
         if "channel.inbound" in permissions:
             features.append("chat_inbound")
+        if settings.integrations_enabled:
+            if "channel.outbound" in permissions:
+                features.append("chat_delivery")
+            if "sensor.write" in permissions:
+                features.append("observations")
         return {
             "api_version": OPENAPI["info"]["version"],
             "adapter_protocol": 1,
             "enabled_features": features,
-            "enabled_commands": PROFILE["enabled_commands"]
-            if "character.control" in permissions
-            else [],
+            "enabled_commands": [
+                name
+                for name in repository.enabled_commands
+                if (
+                    "character.control"
+                    if name in {"set_mode", "force_sleep", "resume"}
+                    else "character.admin"
+                )
+                in permissions
+            ],
         }
 
     @app.get(CHARACTER + "/state", operation_id="getCharacterState")
@@ -158,22 +222,29 @@ def create_app(
             grant = repository.get_grant(connection, character_id, subject, "character.read")
             state = repository.get_state(connection, character_id)
             scope = CursorScope(subject, character_id, grant["scope_revision"])
+            alarm = (
+                read_alarm(connection, character_id)
+                if settings.runtime_enabled and "character.admin" in grant["capabilities"]
+                else None
+            )
             return {
                 "character_id": character_id,
                 "state_revision": state["state_revision"],
                 "event_cursor": codec.encode(scope, state["high_water"], now),
                 "observed_at": utc_text(now),
-                "world_time": utc_text(max(now, state["world_anchor"])),
+                "world_time": utc_text(max(now, state["world_anchor"], state["settled_at"] or now)),
                 "world_timezone": state["world_timezone"],
                 "runtime_status": state["runtime_status"],
                 "mode": state["mode"],
                 "sleep": {
-                    "phase": "forced_sleep",
-                    "since": utc_text(state["sleep_since"]),
-                    "cause": "manual",
+                    "phase": state["sleep_phase"],
+                    "since": utc_text(state["sleep_since"])
+                    if state["sleep_since"] is not None
+                    else None,
+                    "cause": state["sleep_cause"],
                 },
-                "activity": None,
-                "wake_alarm": None,
+                "activity": state["activity"],
+                "wake_alarm": alarm_view(alarm) if alarm is not None else None,
                 "last_state_at": utc_text(state["last_state_at"]),
             }
 
@@ -200,19 +271,7 @@ def create_app(
             rows = rows[:limit]
             cursor_position = rows[-1]["sequence"] if has_more else high
             return {
-                "events": [
-                    {
-                        "event_id": row["event_id"],
-                        "character_id": character_id,
-                        "schema_version": 1,
-                        "type": row["type"],
-                        "source": row["source"],
-                        "occurred_at": utc_text(row["occurred_at"]),
-                        "recorded_at": utc_text(row["recorded_at"]),
-                        "data": row["data"],
-                    }
-                    for row in rows
-                ],
+                "events": [event_view(row, character_id) for row in rows],
                 "next_cursor": codec.encode(scope, cursor_position, now),
                 "has_more": has_more,
             }
@@ -226,16 +285,11 @@ def create_app(
         with repository.read() as connection:
             repository.get_grant(connection, character_id, subject, "character.read")
             zone = repository.get_state(connection, character_id)["world_timezone"]
-        selected = day or clock().astimezone(ZoneInfo(zone)).date()
-        return {
-            "day": selected.isoformat(),
-            "timezone": zone,
-            "call_count": 0,
-            "input_tokens": 0,
-            "output_tokens": 0,
-            "cached_input_tokens": 0,
-            "unreported_call_count": 0,
-        }
+            selected = day or clock().astimezone(ZoneInfo(zone)).date()
+            result = read_daily_usage(connection, character_id, selected, zone)
+            if not settings.integrations_enabled:
+                result.pop("cost_microunits", None)
+            return result
 
     @app.post(CHARACTER + "/messages/inbound", status_code=202, operation_id="receiveMessage")
     def receive_message(
@@ -270,5 +324,26 @@ def create_app(
         character_id: str, operation_id: str, subject: str = Depends(authenticated_subject)
     ) -> dict:
         return repository.get_operation(character_id, subject, operation_id)
+
+    if settings.runtime_enabled:
+
+        @app.get(CHARACTER + "/wake-alarms/{alarm_id}", operation_id="getWakeAlarm")
+        def get_wake_alarm(
+            character_id: str, alarm_id: str, subject: str = Depends(authenticated_subject)
+        ) -> dict:
+            with repository.read() as connection:
+                repository.get_grant(connection, character_id, subject, "character.admin")
+                alarm = read_alarm(connection, character_id, alarm_id)
+                if alarm is None:
+                    raise ApplicationError(404, "wake_alarm_not_found")
+                return alarm_view(alarm)
+
+    if settings.integrations_enabled:
+        mount_delivery_routes(app, storage_engine, authenticated_subject, clock, codec)
+        mount_stream_route(
+            app, repository, codec, authenticated_subject, clock, settings.poll_seconds
+        )
+        mount_observation_route(app, storage_engine, authenticated_subject, clock)
+        mount_monitor(app)
 
     return app

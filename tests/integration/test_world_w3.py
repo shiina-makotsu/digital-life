@@ -1,0 +1,220 @@
+from datetime import datetime, timedelta
+
+from sqlalchemy import text
+
+from digital_life.adapters.storage.repository import Repository
+from digital_life.config import FIXTURE_CHANNEL, FIXTURE_CHARACTER, FIXTURE_GROUP
+from digital_life.contracts import accepts_schema
+from digital_life.runtime.store import RuntimeTransaction
+from digital_life.runtime.worker import RuntimeWorker
+from digital_life.world.room import advance_room
+
+START = datetime.fromisoformat("2026-12-03T01:00:00Z")
+CHARACTER = {"character": FIXTURE_CHARACTER}
+
+
+def seed_awake(engine):
+    with engine.begin() as connection:
+        connection.execute(
+            text("""
+            UPDATE characters SET sleep_phase = 'awake', sleep_cause = NULL, sleep_since = NULL,
+                sleep_cycle = NULL, runtime_status = 'running'
+            WHERE character_id = :character
+        """),
+            CHARACTER,
+        )
+
+
+def tick(engine, when, *, sleep=None, cause=None, advance=True):
+    with engine.begin() as connection:
+        tx = RuntimeTransaction(connection, FIXTURE_CHARACTER, when)
+        if sleep:
+            tx.sleep(sleep, cause)
+        if advance:
+            advance_room(tx)
+        return tx.state
+
+
+def snapshot(engine):
+    with engine.begin() as connection:
+        return (
+            connection.execute(
+                text("SELECT * FROM room_states WHERE character_id = :character"), CHARACTER
+            )
+            .mappings()
+            .one()
+        )
+
+
+def count(engine, query):
+    with engine.begin() as connection:
+        return connection.execute(text(query), CHARACTER).scalar_one()
+
+
+def test_w3_two_day_life_consumes_materials_once_and_continues_same_draft(database):
+    _, engine, _, _ = database
+    seed_awake(engine)
+    # Three real draft checkpoints on day one.
+    for minute in [0, 8, 9, 17, 18, 26]:
+        tick(engine, START + timedelta(minutes=minute))
+    checks = snapshot(engine)["project"]["checkpoints"]
+    assert len(checks) == 3
+    assert all(check["day"] == "2026-12-03" and check["text"] for check in checks)
+    assert count(engine, "SELECT count(*) FROM events WHERE type = 'room.goal_selected'") == 1
+
+    # The kettle runs while a primary activity is allowed to use the hands.
+    for minute in [120, 122, 125, 126, 129, 130, 135, 135]:
+        tick(engine, START + timedelta(minutes=minute))
+    first = snapshot(engine)
+    assert first["inventory"]["instant_noodles"] == 1
+    assert first["inventory"]["water_units"] == 3
+    assert first["inventory"]["ready_noodles"] == 0
+    assert first["objects"]["meal_day"] == "2026-12-03"
+    assert (
+        count(
+            engine,
+            """
+        SELECT count(*) FROM room_activities
+        WHERE kind = 'eat_noodles' AND status = 'completed'
+    """,
+        )
+        == 1
+    )
+
+    stop = datetime.fromisoformat("2026-12-03T15:45:00Z")
+    tick(engine, stop, sleep="forced_sleep", cause="planned_stop")
+    night = datetime.fromisoformat("2026-12-03T17:10:00Z")
+    message = {
+        "channel_id": FIXTURE_CHANNEL,
+        "conversation_id": FIXTURE_GROUP,
+        "kind": "created",
+        "source_event_id": "synthetic-night",
+        "occurred_at": "2026-12-03T17:10:00Z",
+        "content": {"text": "Tomorrow?", "media_refs": []},
+    }
+    repository = Repository(engine)
+    stored, repeated = repository.record_inbound(
+        FIXTURE_CHARACTER, "fixture-channel", message, night
+    )
+    assert not repeated
+    assert repository.record_inbound(FIXTURE_CHARACTER, "fixture-channel", message, night) == (
+        stored,
+        True,
+    )
+    assert snapshot(engine)["project"]["checkpoints"] == checks
+
+    morning = START + timedelta(days=1)
+    woke = tick(engine, morning, sleep="awake")
+    assert woke["activity"]["kind"] == "bathroom"
+    assert snapshot(engine)["project"]["checkpoints"] == checks
+    tick(engine, morning + timedelta(minutes=5))
+    assert tick(engine, morning + timedelta(minutes=6))["activity"]["kind"] == "prepare_noodles"
+    for minute in [9, 10, 15]:
+        tick(engine, morning + timedelta(minutes=minute))
+    resumed = tick(engine, morning + timedelta(minutes=16))
+    assert resumed["activity"]["kind"] == "draft"
+    assert resumed["activity"]["progress"]["current"] == 3
+    assert accepts_schema("Activity", resumed["activity"])
+    tick(engine, morning + timedelta(minutes=24))
+    second = snapshot(engine)
+    assert second["project"]["id"] == first["project"]["id"]
+    assert second["project"]["checkpoints"][:3] == checks
+    assert second["project"]["checkpoints"][3]["day"] == "2026-12-04"
+    assert second["inventory"]["instant_noodles"] == 0
+    assert second["inventory"]["water_units"] == 2
+    assert (
+        count(
+            engine,
+            """
+        SELECT count(*) FROM room_activities WHERE kind = 'eat_noodles' AND status = 'completed'
+    """,
+        )
+        == 2
+    )
+    assert count(engine, "SELECT count(*) FROM sleep_settlements") == 1
+    assert count(engine, "SELECT count(*) FROM inbox") == 1
+
+
+def test_w3_paused_draft_retains_same_id_and_cannot_complete_while_inactive(database):
+    _, engine, _, _ = database
+    seed_awake(engine)
+    before = tick(engine, START)["activity"]
+    tick(engine, START + timedelta(minutes=2), sleep="forced_sleep", cause="manual", advance=False)
+    when = START + timedelta(hours=1)
+    resumed = tick(engine, when, sleep="awake")["activity"]
+    assert resumed["activity_id"] == before["activity_id"]
+    assert resumed["status"] == "running"
+    assert resumed["progress"]["current"] == 0
+    tick(engine, when + timedelta(minutes=7))
+    assert not snapshot(engine)["project"]["checkpoints"]
+    tick(engine, when + timedelta(minutes=8))
+    assert len(snapshot(engine)["project"]["checkpoints"]) == 1
+    assert count(engine, "SELECT count(*) FROM room_resource_claims") == 0
+
+
+def test_w3_known_background_timer_finishes_during_sleep_without_consuming_again(database):
+    _, engine, _, _ = database
+    seed_awake(engine)
+    start = START + timedelta(hours=2)
+    active = tick(engine, start)["activity"]
+    assert active["kind"] == "draft"
+    assert count(engine, "SELECT count(*) FROM room_resource_claims") == 3
+    tick(engine, start + timedelta(minutes=1), sleep="forced_sleep", cause="manual", advance=False)
+    at = start + timedelta(minutes=3)
+    for _ in range(2):
+        tick(engine, at)
+    state = snapshot(engine)
+    assert state["inventory"]["hot_water"] == 1
+    assert state["inventory"]["water_units"] == 3
+    assert state["inventory"]["instant_noodles"] == 2
+    assert not state["project"]["checkpoints"]
+    assert count(engine, "SELECT count(*) FROM room_resource_claims") == 0
+    assert (
+        count(
+            engine,
+            """
+        SELECT count(*) FROM room_activities WHERE status = 'completed' AND kind = 'boil_water'
+    """,
+        )
+        == 1
+    )
+
+
+def test_w3_natural_sleep_wakes_and_forced_sleep_waits_for_control(database):
+    _, engine, _, _ = database
+    seed_awake(engine)
+    bedtime = datetime.fromisoformat("2026-12-03T15:00:00Z")
+    assert tick(engine, bedtime)["sleep_phase"] == "sleeping"
+    morning = datetime.fromisoformat("2026-12-03T23:00:00Z")
+    assert tick(engine, morning)["sleep_phase"] == "awake"
+    tick(engine, morning, sleep="forced_sleep", cause="manual")
+    assert tick(engine, morning + timedelta(hours=2))["sleep_phase"] == "forced_sleep"
+    assert count(engine, "SELECT count(*) FROM sleep_settlements") == 1
+
+
+def test_w3_room_policy_runs_through_owned_worker_lease(database):
+    _, engine, _, _ = database
+    seed_awake(engine)
+    worker = RuntimeWorker(
+        engine, FIXTURE_CHARACTER, lease_time=timedelta(minutes=15), advance=advance_room
+    )
+    lease = worker.acquire(START)
+    assert lease is not None
+    assert worker.tick(lease, START)
+    assert worker.tick(lease, START + timedelta(minutes=8))
+    result = snapshot(engine)["project"]["checkpoints"]
+    assert [checkpoint["revision"] for checkpoint in result] == [1]
+    worker.release(lease, START + timedelta(minutes=9))
+    assert not worker.tick(lease, START + timedelta(minutes=10))
+    assert snapshot(engine)["project"]["checkpoints"] == result
+
+
+def test_w3_admin_wake_during_bedtime_remains_observable(database):
+    _, engine, _, _ = database
+    seed_awake(engine)
+    bedtime = datetime.fromisoformat("2026-12-03T15:00:00Z")
+    assert tick(engine, bedtime)["sleep_phase"] == "sleeping"
+    wake_at = bedtime + timedelta(minutes=10)
+    assert tick(engine, wake_at, sleep="awake")["sleep_phase"] == "awake"
+    assert tick(engine, wake_at + timedelta(minutes=1))["sleep_phase"] == "awake"
+    assert tick(engine, wake_at + timedelta(minutes=30))["sleep_phase"] == "sleeping"
