@@ -71,7 +71,7 @@ async function devtoolsCommand(target, method, params) {
   let timer
   try {
     return await new Promise((resolve, reject) => {
-      timer = setTimeout(() => reject(new Error(`${method} timed out`)), 5000)
+      timer = setTimeout(() => reject(new Error(`${method} timed out`)), 12000)
       socket.addEventListener('open', () => {
         socket.send(JSON.stringify({ id: 1, method, params }))
       })
@@ -96,7 +96,14 @@ async function evaluate(target, expression) {
 }
 
 async function screenshot(target, file, stateRevision, activity) {
-  const { data } = await devtoolsCommand(target, 'Page.captureScreenshot', { format: 'png', fromSurface: true })
+  await devtoolsCommand(target, 'Page.bringToFront')
+  let data
+  try {
+    ({ data } = await devtoolsCommand(target, 'Page.captureScreenshot', { format: 'png', fromSurface: true }))
+  } catch (firstError) {
+    if (process.platform !== 'linux') throw new Error(`Failed to capture ${file}`, { cause: firstError })
+    ({ data } = await devtoolsCommand(target, 'Page.captureScreenshot', { format: 'png', fromSurface: false }))
+  }
   const image = Buffer.from(data, 'base64')
   assert.equal(image.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'Electron returned an invalid PNG')
   await writeFile(join(evidenceDirectory, file), image)
@@ -108,7 +115,8 @@ try {
   fixture.listen(0, '127.0.0.1')
   await once(fixture, 'listening')
   const electron = createRequire(import.meta.url)('electron')
-  child = spawn(electron, ['--remote-debugging-port=0', '--user-data-dir=' + temporary, '.'], {
+  const launchFlags = process.platform === 'linux' ? ['--disable-gpu'] : []
+  child = spawn(electron, [...launchFlags, '--remote-debugging-port=0', '--user-data-dir=' + temporary, '.'], {
     env: { ...process.env, DL_DESKTOP_URL: `http://127.0.0.1:${fixture.address().port}`, DL_DESKTOP_TOKEN: token },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
