@@ -29,6 +29,42 @@ def target_name() -> str:
     return f"{os_name}-{architecture}"
 
 
+def build_intel_mac_dependency(stage: Path, temporary_dir: Path) -> None:
+    locked = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    (cryptography,) = [
+        package for package in locked["package"] if package["name"] == "cryptography"
+    ]
+    source = cryptography["sdist"]
+    requirement = f"cryptography=={cryptography['version']}"
+    build_lock = temporary_dir / "cryptography-source.lock"
+    build_lock.write_text(f"{requirement} --hash={source['hash']}\n", encoding="utf-8")
+    wheel_dir = stage / "wheels"
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "wheel",
+            "--no-deps",
+            "--no-binary=cryptography",
+            "--require-hashes",
+            "-r",
+            str(build_lock),
+            "--wheel-dir",
+            str(wheel_dir),
+        ],
+        cwd=ROOT,
+        check=True,
+    )
+    (wheel,) = wheel_dir.glob("cryptography-*.whl")
+    wheel_hash = hashlib.sha256(wheel.read_bytes()).hexdigest()
+    install_lock = stage / "requirements.lock"
+    lines = install_lock.read_text(encoding="utf-8").splitlines()
+    index = lines.index(requirement + " \\")
+    lines.insert(index + 1, f"    --hash=sha256:{wheel_hash} \\")
+    install_lock.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def build_release(output: Path, expected_target: str | None) -> Path:
     if sys.version_info[:2] != (3, 12):
         raise SystemExit("Build with CPython 3.12.")
@@ -62,6 +98,8 @@ def build_release(output: Path, expected_target: str | None) -> Path:
             "--output-file",
             str(stage / "requirements.lock"),
         )
+        if target == "macos-x86_64":
+            build_intel_mac_dependency(stage, Path(tmp))
         for source in (
             "LICENSE",
             "alembic.ini",

@@ -34,6 +34,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release-packages-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Package and smoke test ${{ matrix.target }}
@@ -44,23 +48,23 @@ jobs:
           - runner: windows-2025
             target: windows-x86_64
             pg-user: postgres
-            pg-version: '17'
+            pg-port: 55432
           - runner: ubuntu-24.04
             target: linux-x86_64
             pg-user: runner
-            pg-version: '16'
-          - runner: macos-15
+            pg-port: 5432
+          - runner: macos-26
             target: macos-arm64
             pg-user: runner
-            pg-version: '16'
+            pg-port: 5432
           - runner: macos-15-intel
             target: macos-x86_64
             pg-user: runner
-            pg-version: '16'
+            pg-port: 5432
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
-      DL_RELEASE_TEST_DATABASE_URL: postgresql+psycopg://${{ matrix.pg-user }}@127.0.0.1:5432/digital_life_release_smoke
+      DL_RELEASE_TEST_DATABASE_URL: postgresql+psycopg://${{ matrix.pg-user }}@127.0.0.1:${{ matrix.pg-port }}/digital_life_release_smoke
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -68,9 +72,29 @@ jobs:
         with:
           python-version: '3.12'
       - uses: ankane/setup-postgres@v1
+        if: runner.os != 'Windows'
         with:
-          postgres-version: ${{ matrix.pg-version }}
-      - run: createdb --host 127.0.0.1 digital_life_release_smoke
+          postgres-version: '16'
+      - name: Prepare PostgreSQL 16 on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $archive = Join-Path $env:RUNNER_TEMP 'postgresql16.zip'
+          $unpacked = Join-Path $env:RUNNER_TEMP 'postgresql16'
+          $data = Join-Path $env:RUNNER_TEMP 'digital-life-release-db'
+          $log = Join-Path $env:RUNNER_TEMP 'digital-life-release-db.log'
+          $sha = 'add1de261b150e6923266abee293f05050795e73f5356158aee4221a2170c073'
+          Invoke-WebRequest -Uri 'https://get.enterprisedb.com/postgresql/postgresql-16.16-2-windows-x64-binaries.zip' -OutFile $archive
+          if ((Get-FileHash -Path $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $sha) {
+            throw 'PostgreSQL archive checksum mismatch.'
+          }
+          Expand-Archive -Path $archive -DestinationPath $unpacked
+          $bin = Join-Path $unpacked 'pgsql\bin'
+          & (Join-Path $bin 'initdb.exe') -D $data --auth=trust --username=postgres --encoding=UTF8 --locale=C
+          & (Join-Path $bin 'pg_ctl.exe') -D $data -l $log -o '-h 127.0.0.1 -p 55432' -w start
+          $bin >> $env:GITHUB_PATH
+      - run: createdb --host 127.0.0.1 --port ${{ matrix.pg-port }} digital_life_release_smoke
         env:
           PGUSER: ${{ matrix.pg-user }}
       - run: uv sync --locked
@@ -79,6 +103,13 @@ jobs:
         if: matrix.target == 'linux-x86_64'
         env:
           DL_TEST_DATABASE_URL: ${{ env.DL_RELEASE_TEST_DATABASE_URL }}
+      - name: Prepare OpenSSL for the Intel Mac wheel
+        if: matrix.target == 'macos-x86_64'
+        run: |
+          brew list --versions openssl@3 || brew install openssl@3
+          echo "OPENSSL_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
+          echo 'OPENSSL_STATIC=1' >> "$GITHUB_ENV"
+          rustc --version
       - run: python packaging/build_release.py --expected-target ${{ matrix.target }}
       - run: python packaging/smoke_release.py
       - uses: actions/upload-artifact@v4

@@ -103,6 +103,8 @@ def install(info: dict) -> None:
         "install",
         "--require-hashes",
         "--only-binary=:all:",
+        "--find-links",
+        "wheels",
         "-r",
         "requirements.lock",
     )

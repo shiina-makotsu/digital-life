@@ -58,4 +58,4 @@ sh ./run.sh api
 
 使用 CPython 3.12 和 uv。在源码根目录运行 `python packaging/build_release.py`。输出在 `dist/releases/`，文件名由实际构建系统和架构决定。GitHub Actions 的 Release packages 工作流分别在对应平台构建并验证归档，成功后附上下载文件与校验值。
 
-Linux 和 macOS 使用 PostgreSQL 16 验证发布包，Windows 使用 CI 镜像预装的 PostgreSQL 17 验证安装和启动流程。
+发布 CI 使用 PostgreSQL 16 验证每个平台。Intel Mac 的加密依赖 wheel 由发布 CI 从锁定源码构建，打包时记录其哈希。用户安装时直接使用包内 wheel。
