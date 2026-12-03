@@ -8,4 +8,5 @@ __pycache__/
 !.env.example
 dist/
 build/
+node_modules/
 *.egg-info/

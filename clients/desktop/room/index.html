@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>数字生命 · 房间</title>
+  <link rel="stylesheet" href="room.css">
+  <script src="room.js" defer></script>
+</head>
+<body>
+  <main class="room" aria-labelledby="room-title">
+    <header><h1 id="room-title">房间</h1><span id="connection" role="status">等待连接</span></header>
+    <section class="view" aria-label="角色当前状态">
+      <div class="window" aria-hidden="true"></div>
+      <div class="desk" aria-hidden="true"></div>
+      <div class="resident" aria-hidden="true"><span class="expression"></span></div>
+      <div class="activity">
+        <p id="activity">等角色状态</p>
+        <small id="world-time"></small>
+      </div>
+    </section>
+    <footer>
+      <span id="runtime"></span>
+      <button id="open-room" type="button">打开房间</button>
+      <div id="pet-controls"><button id="show-pet" type="button">显示桌宠</button><button id="hide-pet" type="button">隐藏桌宠</button></div>
+    </footer>
+    <p id="notice" hidden></p>
+  </main>
+</body>
+</html>

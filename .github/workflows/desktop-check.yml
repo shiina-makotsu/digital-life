@@ -1,0 +1,37 @@
+name: Desktop prototype checks
+
+on:
+  push:
+    paths: ['clients/desktop/**', '.github/workflows/desktop-check.yml']
+  pull_request:
+    paths: ['clients/desktop/**', '.github/workflows/desktop-check.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            display: ''
+          - runner: ubuntu-24.04
+            display: 'xvfb-run -a '
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: clients/desktop
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: clients/desktop/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: ${{ matrix.display }}npm exec -- electron --version
+      - run: ${{ matrix.display }}node smoke.js

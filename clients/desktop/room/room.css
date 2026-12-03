@@ -1,0 +1,128 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, 'Microsoft YaHei', sans-serif;
+  color: #262343;
+  background: #f2eefb;
+}
+
+* { box-sizing: border-box; }
+body { min-width: 0; margin: 0; padding: 24px; }
+[hidden] { display: none !important; }
+
+.room { max-width: 720px; margin: 0 auto; }
+header, footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+h1 { margin: 0 0 10px; font-size: 25px; }
+#connection { font-size: 12px; color: #544677; }
+
+.view {
+  min-height: 290px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 21px;
+  background: linear-gradient(155deg, #dce7fc, #eae0ff 57%, #fce1e8);
+  border: 1px solid #fff;
+}
+
+.window {
+  position: absolute;
+  width: 26%;
+  height: 46%;
+  top: 15%;
+  left: 14%;
+  border: 6px solid #fff9;
+  border-radius: 12px 12px 6px 6px;
+  background: radial-gradient(circle at 58% 41%, #fff8d9 7%, transparent 8%), linear-gradient(150deg, #98b3f4, #f8acca);
+}
+
+.desk {
+  position: absolute;
+  inset: auto 0 0;
+  height: 29%;
+  background: linear-gradient(170deg, #fff6, #c7a4bf55);
+  border-top: 3px solid #fff8;
+}
+
+.resident {
+  position: absolute;
+  width: 77px;
+  height: 75px;
+  right: 22%;
+  bottom: 22%;
+  border: 2px solid #fff9;
+  border-radius: 39px 39px 26px 26px;
+  background: linear-gradient(132deg, #756ede, #9a71cf 62%, #ca7ebc);
+  box-shadow: 0 10px 25px #5b3d8930;
+  animation: breathe 4s ease-in-out infinite;
+}
+
+[data-surface='room'][data-place='desk'] .resident { right: 42%; }
+[data-surface='room'][data-place='counter'] .resident { right: 13%; }
+[data-surface='room'][data-place='rest'] .resident { right: 24%; height: 56px; }
+
+.expression {
+  display: block;
+  width: 5px;
+  height: 7px;
+  margin: 34px 0 0 24px;
+  border-radius: 50%;
+  background: #fff7ec;
+  box-shadow: 18px 0 #fff7ec;
+}
+
+[data-phase='sleeping'] .expression, [data-phase='forced_sleep'] .expression { height: 2px; }
+[data-phase='sleeping'] .view, [data-phase='forced_sleep'] .view { background: linear-gradient(155deg, #b2bce4, #c1a6de 65%, #e2bcd8); }
+[data-paused='true'] .resident { animation-play-state: paused; }
+
+.activity {
+  position: absolute;
+  inset: auto auto 13px 13px;
+  max-width: calc(100% - 26px);
+  padding: 9px 13px;
+  border-radius: 11px;
+  background: #fffc;
+}
+
+.activity p { margin: 0; font-weight: 650; }
+.activity small { color: #4d4767; font-size: 11px; }
+footer { margin-top: 13px; }
+#runtime, #notice { color: #585270; font-size: 12px; }
+#pet-controls { display: flex; gap: 8px; }
+button {
+  padding: 7px 12px;
+  border: 1px solid #6750a03b;
+  border-radius: 9px;
+  background: #fff;
+  color: #352459;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+button:focus-visible { outline: 2px solid #554299; outline-offset: 2px; }
+#open-room { display: none; }
+
+:root[data-surface='pet'] { background: transparent; }
+:root[data-surface='pet'] body { padding: 8px; }
+[data-surface='pet'] .room {
+  position: relative;
+  padding: 9px;
+  border-radius: 16px;
+  background: #f9f4ff;
+  box-shadow: 0 4px 12px #3e29684a;
+  -webkit-app-region: drag;
+}
+[data-surface='pet'] h1 { font-size: 13px; margin: 0; }
+[data-surface='pet'] header { margin-bottom: 6px; }
+[data-surface='pet'] .view { min-height: 73px; border-radius: 10px; }
+[data-surface='pet'] .window, [data-surface='pet'] #world-time, [data-surface='pet'] #pet-controls, [data-surface='pet'] #notice { display: none; }
+[data-surface='pet'] .resident { width: 41px; height: 42px; right: 12px; bottom: 8px; }
+[data-surface='pet'] .expression { width: 3px; height: 4px; margin: 19px 0 0 11px; box-shadow: 10px 0 #fff7ec; }
+[data-surface='pet'] .activity { bottom: 9px; left: 8px; max-width: calc(100% - 63px); padding: 5px 7px; font-size: 12px; }
+[data-surface='pet'] .activity p { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+[data-surface='pet'] footer { margin-top: 6px; }
+[data-surface='pet'] #open-room { display: inline-block; padding-block: 4px; }
+
+@keyframes breathe { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .resident { animation: none; } }

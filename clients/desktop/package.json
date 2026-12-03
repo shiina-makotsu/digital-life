@@ -1,0 +1,13 @@
+{
+  "name": "@digital-life/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test"
+  },
+  "engines": {"node": ">=24 <25"},
+  "devDependencies": {"electron": "45.6.1"}
+}

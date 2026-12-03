@@ -20,7 +20,7 @@
 
 **W8 电脑作为房间**已列入开发计划。桌宠和动态壁纸呈现同一角色的房间、作息和活动。先做 Windows 桌宠，再验证 Windows 壁纸宿主和可授权的桌面工作区。其他平台按实际能力交付桌面客户端。 [设计、选型与验收](docs/desktop-room.md)
 
-W8 的开工审查包括 GitHub 参考项目、平台矩阵、接口草案、故障与验收，以及待选择的三项决策。 [W8 调研与开工审查](docs/desktop-room-review.md)
+W8 已选定 Electron 薄客户端、先用 Lively 验证 Windows 壁纸、首版只授权角色专用工作区和内置小游戏。开发中的桌面客户端可连接本机接入服务，展示同一房间的状态。 [已确认决策与升级边界](docs/desktop-room-review.md) · [桌面客户端试用](clients/desktop/README.md)
 
 ## 本地启动
 
