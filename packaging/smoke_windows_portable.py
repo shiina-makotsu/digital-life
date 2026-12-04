@@ -47,7 +47,7 @@ def wait_for(check, description, seconds=120):
 
 
 def print_startup_logs(data: Path) -> None:
-    for name in ("startup.log", "postgres.log"):
+    for name in ("startup.log", "postgres-commands.log", "postgres.log"):
         file = data / name
         if file.is_file():
             tail = file.read_text(encoding="utf-8", errors="replace")[-7000:]

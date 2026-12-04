@@ -16,7 +16,7 @@ Windows 用户可选便携 EXE，ZIP 适合需要连接已有 PostgreSQL 或分�
 
 角色资料、聊天存档及数据库位于 `%LOCALAPPDATA%\DigitalLife\data`。程序文件按版本缓存在其旁边的 `app` 目录。移动 EXE 到其他位置可继续使用当前 Windows 用户的资料。同一台电脑重复打开 EXE 时会打开当前控制台。更新使用对应的便携 EXE，并在重开时自动应用已核对的版本。
 
-在桌宠托盘或控制台侧栏点击「退出数字生命」会关闭本地服务并保存数据。启动诊断记录位于数据目录的 `startup.log` 和 `postgres.log`。
+在桌宠托盘或控制台侧栏点击「退出数字生命」会关闭本地服务并保存数据。启动诊断记录位于数据目录的 `startup.log`、`postgres-commands.log` 和 `postgres.log`。
 
 ## Windows ZIP
 

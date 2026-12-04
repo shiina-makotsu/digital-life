@@ -79,6 +79,7 @@ class LocalDatabase:
         self.data = directory / "postgres16"
         self.password = directory / "postgres-password"
         self.log = directory / "postgres.log"
+        self.commands_log = directory / "postgres-commands.log"
         self.bin = ROOT / "runtime" / "postgresql" / "bin"
         self.sid = sid
         self.running = False
@@ -90,7 +91,8 @@ class LocalDatabase:
         window = subprocess.STARTUPINFO()
         window.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         window.wShowWindow = subprocess.SW_HIDE
-        with self.log.open("ab") as output:
+        # pg_ctl 使用 -l 让服务自行打开 postgres.log。命令输出用独立文件，避免 Windows 文件共享冲突。
+        with self.commands_log.open("ab") as output:
             return subprocess.run(
                 [postgres_path(self.bin / (name + ".exe")), *args],
                 cwd=directory,
