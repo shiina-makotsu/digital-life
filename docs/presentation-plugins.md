@@ -1,13 +1,15 @@
 # 展示插件与只读生活轨迹
 
-项目基线修订 9。核心和首批内置展示插件通过同一平台包分发。桌面总开关默认开启，桌宠与壁纸的安装和连接可各自管理。核心以插件协议 1.1 的 `world.read_life` 能力提供生活投影。 [项目基线](../schemas/project-baseline.v1.json) · [OpenAPI](../schemas/openapi.v1.json)
+项目基线修订 10。核心和首批内置展示插件通过同一平台包分发。桌面总开关默认开启，桌宠与壁纸的安装和连接可各自管理。核心以插件协议 1.1 的 `world.read_life` 能力提供生活投影。 [项目基线](../schemas/project-baseline.v1.json) · [OpenAPI](../schemas/openapi.v1.json)
 
 | 内置插件 | 首次启动 | 凭证环境变量 | 展示与交互 |
 | --- | --- | --- | --- |
 | `builtin.desktop-pet` | 已启用 | `DL_DESKTOP_PET_TOKEN` | 透明桌宠位于系统桌面。点击可打开互动面板，支持拖动和透明区域穿透。 |
-| `builtin.life-wallpaper` | 已安装、已关闭 | `DL_LIFE_WALLPAPER_TOKEN` | 预览沿用原生活场景和轨迹样式，Windows 可在托盘另行启用系统图片。 [Windows 壁纸](windows-wallpaper.md) |
+| `builtin.life-wallpaper` | 已安装、已关闭 | `DL_LIFE_WALLPAPER_TOKEN` | 预览使用「场景」插件的布景及核心生活轨迹，Windows 可在托盘另行启用系统图片。 [Windows 壁纸](windows-wallpaper.md) |
 
 合包按角色分别初始化只读凭证。源码运行可自行配置独立凭证，每条至少 32 字节。运行 `digital-life-seed` 为配置凭证的主体建立 `life.read` 授权。桌宠打开的演练窗口使用独立会话授权。
+
+「场景」为独立的默认插件，可管理、导入或关闭场景。展示客户端继续使用同一份核心活动与身体投影。 [场景插件](scenes.md)
 
 ## 开关和只读接口
 

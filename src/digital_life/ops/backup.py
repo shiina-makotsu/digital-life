@@ -51,6 +51,9 @@ TABLES = (
     "console_runtime_limits",
     "console_skills",
     "console_channel_accounts",
+    "body_conditions",
+    "scene_preferences",
+    "scene_imports",
 )
 FORMAT_VERSION = 1
 TLS_OPTIONS = {

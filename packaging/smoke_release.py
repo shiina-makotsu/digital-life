@@ -199,6 +199,26 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
             request = Request(origin + "/console/api/server", headers={"Cookie": cookie})
             with opener.open(request, timeout=3) as response:
                 assert json.load(response)["max_calls_per_round"] == 5
+            scene_path = origin + "/v1/characters/test-roommate/scenes/room"
+            request = Request(
+                scene_path,
+                method="PUT",
+                data=json.dumps(
+                    {
+                        "name": "发布包验收场景",
+                        "image_base64": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAY0lEQVR4nO3PQQ3AIADAQEAtepCDuongcVnSU9DOe/b4s6UDXjWgNaA1oDWgNaA1oDWgNaA1oDWgNaA1oDWgNaA1oDWgNaA1oDWgNaA1oDWgNaA1oDWgNaA1oDWgNaA1oDWgfW+sAjTaOuO/AAAAAElFTkSuQmCC",
+                        "if_revision": 1,
+                    }
+                ).encode(),
+                headers={"Cookie": cookie, "Origin": origin, "Content-Type": "application/json"},
+            )
+            with opener.open(request, timeout=4) as response:
+                room = json.load(response)["slots"]["room"]
+            photo = room["asset"]["digest"]
+            request = Request(url + "/life/scene-assets/" + photo, headers={"Cookie": cookie})
+            with opener.open(request, timeout=4) as response:
+                assert response.headers["Content-Type"] == "image/webp"
+                assert hashlib.sha256(response.read()).hexdigest() == photo
             return cookie
 
         def console_command(cookie, kind):

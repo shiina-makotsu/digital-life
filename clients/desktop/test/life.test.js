@@ -45,3 +45,33 @@ test('续读游标失效时更新快照，关闭插件即清除画面并停止�
     ['connecting', undefined], ['connected', 1], ['connected', 2], ['denied', undefined],
   ])
 })
+
+test('壁纸在角色版本不变时刷新场景，并在场景关闭时丢弃旧背景', async () => {
+  const wallpaper = pluginConfig({DL_LIFE_WALLPAPER_TOKEN: wall}, 'wallpaper')
+  const received = []
+  const png = Buffer.from('synthetic-room-picture')
+  const {createHash} = await import('node:crypto')
+  const digest = createHash('sha256').update(png).digest('hex')
+  const scene = {
+    scene_id: 'room', name: '测试房间', revision: 2,
+    sprite_scale: 34, asset: {digest, width: 320, height: 180},
+    anchors: Object.fromEntries(['center', 'desk', 'counter', 'rest'].map(key => [key, {x: 50, y: 80}])),
+  }
+  const replies = [Response.json(raw(3, {scene: {...scene, revision: 1, asset: null}})),
+    Response.json(raw(3, {scene})), Response.json(raw(3, {scene: null})), new Response(null, {status: 403})]
+  let calls = 0
+  await followLife(wallpaper, value => received.push(value), AbortSignal.timeout(3000), {
+    interval: 2, fetchApi: async (url, options) => {
+      assert.equal(options.headers.Authorization, 'Bearer ' + wall)
+      if (!url.includes('/scene-assets/')) return replies.shift()
+      assert(url.endsWith(digest))
+      calls += 1
+      return new Response(png, {headers: {'Content-Type': 'image/webp'}})
+    },
+  })
+  assert.equal(calls, 1)
+  const connected = received.filter(value => value.connection === 'connected')
+  assert.deepEqual(connected.map(value => value.snapshot.scene?.revision ?? null), [1, 2, null])
+  assert.equal(connected[1].scene_image, 'data:image/webp;base64,' + png.toString('base64'))
+  assert.equal(connected[2].scene_image, undefined)
+})

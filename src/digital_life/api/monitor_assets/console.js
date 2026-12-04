@@ -1,6 +1,8 @@
 import '/console/scene/activity-labels.js';
 import {lifeSnapshot, projectionVersion} from '/console/scene/projection.js';
 
+import {loadScenes} from '/console/assets/console-scenes.js';
+
 const el = id => document.getElementById(id);
 const pane = document.body.dataset.page;
 const modes = {brain_only: '仅大脑', on_demand: '按需', normal: '常规', eco: '省电'};
@@ -13,6 +15,13 @@ const errors = {
   plugin_connection_changed: '插件设置已变化，页面已同步最新配置。',
   plugin_not_installed: '请先安装插件。',
   invalid_skill: '请检查技能标识、触发词和指令。',
+  invalid_scene_import: '场景配置无效。请检查名称、落脚点和图片。',
+  invalid_scene_image: '请上传有效的静态 PNG、JPEG 或 WebP 图片。',
+  scene_image_dimensions: '图片的宽和高需要在 32–4096 像素之间。',
+  scene_image_too_large: '图片最大为 8 MiB。',
+  scene_image_required: '请先选择背景图片。',
+  scene_settings_changed: '场景设置已被其他窗口修改，请刷新后再操作。',
+  scene_not_found: '所选场景已不存在，请重新选择。',
 };
 let characterPath;
 
@@ -30,11 +39,11 @@ function notice(label = '', error = false) {
   target.dataset.tone = error ? 'error' : 'info';
 }
 
-async function request(path, {method = 'GET', body, headers = {}} = {}) {
+async function request(path, {method = 'GET', body, headers = {}, timeout = 8000} = {}) {
   const response = await fetch(path, {
     method, headers: {...headers, ...(body !== undefined ? {'Content-Type': 'application/json'} : {})},
     body: body === undefined ? undefined : JSON.stringify(body), mode: 'same-origin', cache: 'no-store',
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(timeout),
   });
   if (response.status === 401) {
     location.replace('/login');
@@ -127,8 +136,11 @@ function drawOverview(data) {
   el('snapshot-status').dataset.tone = running ? 'up' : 'neutral';
   el('world-clock').textContent = formatTime(life.world_time, life.world_timezone, {hour: '2-digit', minute: '2-digit'});
   el('world-clock').title = life.world_timezone;
-  el('scene-heading').textContent = desktop ? '桌面画面' : '房间画面';
-  el('scene-context').textContent = desktop ? '桌宠 · 活动投影' : '房间 01 · 生活投影';
+  const scene = life.scene;
+  el('scene-heading').textContent = desktop ? '桌面画面' : scene?.scene_id === 'room' ? '房间画面'
+    : scene?.scene_id === 'corridor' ? '走廊画面' : scene ? '场景画面' : '角色活动';
+  el('scene-context').textContent = desktop ? '桌宠 · 活动投影' : scene ? scene.name : '场景插件已关闭';
+  el('scene-settings-link').hidden = document.body.dataset.presentation !== '1';
   el('scene-revision').textContent = '状态 #' + life.state_revision;
   el('current-activity').textContent = sleeping ? sleepLabels[life.sleep_phase] : activityName(activity?.kind);
   const parallel = life.background_activities.map(item => activityName(item.kind));
@@ -137,6 +149,10 @@ function drawOverview(data) {
   el('sleep-phase').textContent = sleepLabels[life.sleep_phase] || '未知';
   el('mood-reading').textContent = !Number.isFinite(mood) ? '等待状态' : mood > .12 ? '心情不错' : mood < -.12 ? '略显低落' : '心情平静';
   drawMeters('mood-meters', [['boredom', '无聊度'], ['pressure', '压力'], ['social_energy', '社交精力']], wellbeing.affect, 100);
+  const health = {healthy: '健康', ill: '身体不适', fever: '发烧'};
+  const postures = {standing: '站立', walking: '行走', seated: '坐着', crouching: '蹲下', lying: '躺卧', resting: '休息'};
+  const body = wellbeing.body;
+  el('body-health').textContent = body ? [health[body.health], body.temperature_c.toFixed(1) + ' °C', postures[body.posture]].filter(Boolean).join(' · ') : '等待状态';
   drawMeters('body-meters', [['energy', '体力'], ['hunger', '饥饿度'], ['bathroom_need', '如厕需求']], wellbeing.body, 1);
   el('observed-at').textContent = '观测于 ' + formatTime(life.observed_at, life.world_timezone, {hour: '2-digit', minute: '2-digit', second: '2-digit'});
   drawTimeline(life);
@@ -205,6 +221,7 @@ async function loadPlugins() {
   const {plugins} = await request('/console/api/plugins');
   el('console-plugins').replaceChildren(...plugins
     .filter(entry => entry.page !== '/console/accounts' || document.body.dataset.integrations === '1')
+    .filter(entry => entry.page !== '/console/scenes' || hasDesktop)
     .map(entry => {
       const action = pluginSwitch(entry.name, '/console/api/plugins/' + entry.plugin_id, entry,
         entry.enabled ? '关闭' : '开启', {enabled: !entry.enabled});
@@ -399,7 +416,10 @@ async function start() {
   const session = await window.consoleSession;
   if (!session) return;
   characterPath = '/v1/characters/' + encodeURIComponent(session.character_id);
-  const handlers = {overview: loadOverview, plugins: loadPlugins, skills: loadSkills, server: loadServer};
+  const handlers = {
+    overview: loadOverview, plugins: loadPlugins, skills: loadSkills, server: loadServer,
+    scenes: () => loadScenes(session, {request, act, notice, disabledPage}),
+  };
   await act(() => handlers[pane]?.(session));
 }
 if (document.readyState === 'loading') {

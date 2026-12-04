@@ -44,6 +44,14 @@ async function nativeRoundTrip(png) {
 
 void app.whenReady().then(async () => {
   const reading = await wallpaperImage(roomPath, baseline)
+  const imported = await wallpaperImage(roomPath, { ...baseline,
+    scene_image: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAY0lEQVR4nO3PQQ3AIADAQEAtepCDuongcVnSU9DOe/b4s6UDXjWgNaA1oDWgNaA1oDWgNaA1oDWgNaA1oDWgNaA1oDWgNaA1oDWgNaA1oDWgNaA1oDWgNaA1oDWgNaA1oDWgfW+sAjTaOuO/AAAAAElFTkSuQmCC',
+    snapshot: { ...baseline.snapshot, scene: {
+      scene_id: 'smoke-room', name: '导入场景', revision: 2, sprite_scale: 30,
+      asset: { digest: 'a'.repeat(64), width: 64, height: 64 },
+      anchors: { center: { x: 64, y: 82 }, desk: { x: 58, y: 85 } },
+    } },
+  })
   const sleeping = await wallpaperImage(roomPath, { ...baseline, snapshot: { ...baseline.snapshot,
     sleep_phase: 'sleeping', world_period: 'night', state_revision: 16,
   } })
@@ -52,10 +60,12 @@ void app.whenReady().then(async () => {
   const height = reading.readUInt32BE(20)
   assert(width >= 800 && height >= 450, `Expected a usable wallpaper image, got ${width} × ${height}`)
   assert(!reading.equals(sleeping))
+  assert(!reading.equals(imported))
   const output = join('dist', 'acceptance')
   await mkdir(output, { recursive: true })
   await writeFile(join(output, '11-system-wallpaper-frame.png'), reading)
   await writeFile(join(output, '12-system-wallpaper-sleep.png'), sleeping)
+  await writeFile(join(output, '13-imported-scene-wallpaper.png'), imported)
   const native = process.platform === 'win32' && process.env.DL_WALLPAPER_COM_ROUND_TRIP === '1'
     ? await nativeRoundTrip(reading) : 'not_enabled'
   await writeFile(join(output, 'wallpaper-acceptance.json'), JSON.stringify({

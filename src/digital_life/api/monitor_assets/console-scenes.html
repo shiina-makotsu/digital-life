@@ -1,0 +1,40 @@
+<header class="page-heading">
+  <div><h1>场景</h1></div>
+  <button id="new-scene" type="button" class="solid" hidden>新建场景</button>
+</header>
+<div id="scene-workspace" class="scene-workspace" hidden>
+  <section class="surface-card">
+    <div class="card-head surface-heading">
+      <div><h2 id="scene-preview-title">预览</h2><p class="subtle" id="scene-preview-label"></p></div>
+      <span id="scene-preview-tag" class="small-chip">内置</span>
+    </div>
+    <div class="scene-frame"><iframe id="scene-editor-preview" src="/console/scene/index.html?embed=console"
+      title="场景预览" sandbox="allow-scripts allow-same-origin"></iframe></div>
+    <form class="mode-form scene-selection" id="scene-selection">
+      <label>当前显示<select name="selection"></select></label>
+      <button type="submit">应用</button>
+    </form>
+  </section>
+  <section class="section-card">
+    <div class="card-head"><h2>编辑场景</h2></div>
+    <form class="console-form" id="scene-edit" method="post">
+      <label>选择场景<select id="scene-slot" aria-label="选择场景"></select></label>
+      <label>场景名称<input name="scene_name" maxlength="80" required></label>
+      <label class="scene-file-field">背景图片
+        <input id="scene-file" type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
+        <span aria-hidden="true">选择图片</span>
+      </label>
+      <p id="scene-file-status" class="subtle">PNG、JPEG 或 WebP，最大 8 MiB。</p>
+      <details class="scene-anchors">
+        <summary>调整角色位置</summary>
+        <p class="subtle">落脚点按图片左边和顶部的百分比定位。</p>
+        <div id="scene-anchor-fields"></div>
+        <label>角色大小 <output id="scene-scale-value"></output><input name="scale" type="range" min="10" max="60"></label>
+      </details>
+      <div class="form-actions">
+        <button id="scene-save" type="submit" class="solid">保存场景</button>
+        <button id="scene-reset" type="button" hidden>恢复内置</button>
+      </div>
+    </form>
+  </section>
+</div>

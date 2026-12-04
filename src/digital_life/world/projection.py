@@ -10,6 +10,7 @@ from digital_life.adapters.storage.repository import utc_text
 from digital_life.cursors import CursorCodec, CursorScope
 from digital_life.errors import ApplicationError
 from digital_life.runtime.store import world_time_at
+from digital_life.world.body import read_body
 
 
 def activity_view(activity: Mapping) -> dict:
@@ -99,6 +100,7 @@ def read_life_page(
         "world_timezone": state["world_timezone"],
         "runtime_status": state["runtime_status"],
         "sleep_phase": state["sleep_phase"],
+        "body": read_body(connection, character, state),
         "primary_activity": activity_view(state["activity"]) if state["activity"] else None,
         "background_activities": [activity_view(row) for row in background],
         "events": [life_event_view(row) for row in page],

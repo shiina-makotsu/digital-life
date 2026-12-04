@@ -9,13 +9,14 @@
 | `/console` | 当前活动、并行活动、心情、身体指标、世界时间及最近动态。房间使用壁纸同一个投影与绘制器。 |
 | `/console/settings` | 自定义供应商、预设、模型发现、批量选择、角色部位绑定，以及图片、音频、视频能力测试。沿用现有模型设置和权限。 |
 | `/console/accounts` | Telegram 与 OneBot 配置、连接诊断、会话白名单、存档与供应商返回的思考字段。 |
-| `/console/plugins` | 管理桌宠、壁纸、服务器管理、账号连接和 Skill 库。桌宠及壁纸支持卸载与重装。 |
+| `/console/scenes` | 管理并导入场景，调整角色位置及总览、壁纸的显示选择。 |
+| `/console/plugins` | 管理桌宠、壁纸、场景、服务器管理、账号连接和 Skill 库。桌宠及壁纸支持卸载与重装。 |
 | `/console/skills` | 创建、编辑及启停 Markdown Skill，可以从本机读取 SKILL.md。 |
 | `/console/server` | 角色运行状态、接入服务运行时长、模型用量、运行模式、启动、休眠、停止和每轮模型调用上限。 |
 | `/console/updates` | 打包版本的检查更新与自动更新配置。 |
 | `/login` | 角色所有者登录。Cookie 有效期为八小时，退出或轮换所有者令牌均使旧会话失效。 |
 
-生活画面、时间、事件与身体状态取自同一次数据库读取，网页和壁纸使用同一份活动、游戏帧、动作选择及前后朝向。已开启桌宠时，总览切换到桌面活动投影。此投影由角色活动生成，能在纯服务器上使用。首版位置只有房间和桌面。网络断开时，总览以「上次记录」标记最后一次成功读取的状态。
+生活画面、时间、事件与身体状态取自同一次数据库读取，网页和壁纸使用同一份活动、游戏帧、动作选择及前后朝向。已开启桌宠时，总览切换到桌面活动投影。此投影由角色活动生成，能在纯服务器上使用。「场景」默认开启，房间和走廊可以替换，也能导入新地点。 [场景导入](scenes.md)网络断开时，总览以「上次记录」标记最后一次成功读取的状态。
 
 ### 实际运行截图
 
@@ -29,7 +30,7 @@
 
 ## 插件和模型预算
 
-服务器管理、账号连接和 Skill 库都是随包安装且默认开启的插件。可随时在插件页关闭。服务器管理界面的设计参考了 [PicoClaw Web 启动器](https://github.com/sipeed/picoclaw/blob/main/docs/guides/configuration.zh.md#web-启动器控制台) 和 [PicoClaw 工具迭代上限](https://github.com/sipeed/picoclaw/blob/main/pkg/config/config.go)。Digital Life 的设置以单轮模型预算为单位，保存后由执行前的模型预算预留检查。
+场景、服务器管理、账号连接和 Skill 库都是随包安装且默认开启的插件。可随时在插件页关闭。服务器管理界面的设计参考了 [PicoClaw Web 启动器](https://github.com/sipeed/picoclaw/blob/main/docs/guides/configuration.zh.md#web-启动器控制台) 和 [PicoClaw 工具迭代上限](https://github.com/sipeed/picoclaw/blob/main/pkg/config/config.go)。Digital Life 的设置以单轮模型预算为单位，保存后由执行前的模型预算预留检查。
 
 - 每轮最大模型调用次数可设置为 1–32，默认 5。后台受运行模式的步数限制，以两者中的较小值执行。已取消且未执行的预留释放名额，重复请求沿用原有记录。
 - 关闭服务器管理时，页面和该插件的写入接口暂停服务，角色与已配置的预算继续运行。

@@ -14,7 +14,7 @@
     <div class="scene-frame">
       <iframe id="scene" src="/console/scene/index.html?embed=console" title="Makotsu 当前生活画面" sandbox="allow-scripts allow-same-origin"></iframe>
     </div>
-    <div class="scene-foot"><strong id="current-activity">等待同步</strong><span id="current-detail" class="subtle"></span></div>
+    <div class="scene-foot"><strong id="current-activity">等待同步</strong><span id="current-detail" class="subtle"></span><a id="scene-settings-link" href="/console/scenes" hidden>管理场景</a></div>
   </section>
   <div class="status-stack">
     <section class="section-card">
@@ -24,6 +24,7 @@
     </section>
     <section class="section-card">
       <div class="card-head"><h2>身体状况</h2><span class="small-chip">模拟角色</span></div>
+      <p class="body-reading" id="body-health">等待状态</p>
       <div id="body-meters" class="meter-list"></div>
     </section>
   </div>

@@ -91,7 +91,7 @@ function show(value) {
     ? 'rest' : cooking.has(kind) ? 'counter' : working.has(kind) ? 'desk' : 'center'
   element('connection').textContent = labels[status] || labels.unconfigured
   element('runtime').textContent = snapshot ? runtimeLabels[snapshot.runtime_status] : ''
-  element('world-time').textContent = snapshot ? `房间时间 ${worldTime(snapshot)}` : ''
+  element('world-time').textContent = snapshot ? worldTime(snapshot) : ''
 
   let activity = '等待角色状态'
   if (snapshot) {
@@ -100,7 +100,7 @@ function show(value) {
     else if (snapshot.activity) {
       const label = activities.get(snapshot.activity.kind) || `活动 · ${snapshot.activity.kind}`
       activity = past[snapshot.activity.status] ? `${label} · ${past[snapshot.activity.status]}` : label
-    } else activity = root.dataset.surface === 'desktop-preview' ? '在桌面休息' : '在房间休息'
+    } else activity = root.dataset.surface === 'desktop-preview' ? '在桌面休息' : '正在休息'
   }
   element('activity').textContent = activity
   const game = snapshot?.activity?.game
@@ -121,13 +121,17 @@ function show(value) {
     ? `显示上次同步状态 · ${new Date(snapshot.observed_at).toLocaleTimeString('zh-CN')}`
     : '正在等待本机接入服务。'
   if (status === 'denied') notice.textContent = '请核对角色 ID 和访问令牌后，重新打开客户端。'
-  return updateMotion()
+  return Promise.all([drawScene(projection), updateMotion()]).then(([ready]) => ready)
 }
 
 if (staticFrame) window.drawWallpaperFrame = async (value) => {
   if (value?.connection !== 'connected' || !value.snapshot) return false
-  await show(value)
-  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  if (!await show(value)) return false
+  // 隐藏的离屏窗可能暂停动画帧，等一帧时保留定时回退。
+  await new Promise((resolve) => {
+    const timer = setTimeout(resolve, 70)
+    requestAnimationFrame(() => { clearTimeout(timer); resolve() })
+  })
   return !element('pet-avatar').hidden
 }
 

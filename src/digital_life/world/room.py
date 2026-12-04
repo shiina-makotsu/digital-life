@@ -413,6 +413,9 @@ class Room:
             self.objects["tea_day"] = day
             self.body["bathroom_need"] = min(100, self.body["bathroom_need"] + 8)
             return "已喝茶并收拾茶杯"
+        if kind == "walk":
+            self.objects["walk_day"] = day
+            return "完成了一次短途散步"
         if kind == "bathroom":
             self.body["bathroom_need"] = 0
             return "已清空当前生理需求"

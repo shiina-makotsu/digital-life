@@ -32,6 +32,7 @@ ACTIVITIES = {
     "craft": ActivitySpec(12 * 60, ("desk", "hands"), (("craft_kits", 1),)),
     "use_phone": ActivitySpec(5 * 60, ("phone", "hands")),
     "use_computer": ActivitySpec(10 * 60, ("desk", "computer")),
+    "walk": ActivitySpec(4 * 60, ("feet",)),
     "bathroom": ActivitySpec(5 * 60, ("bathroom",)),
     "cook": ActivitySpec(20 * 60, ("stove", "hands"), (("meal_ingredients", 1),)),
     "order_food": ActivitySpec(
@@ -91,6 +92,7 @@ INITIAL_PROJECT = {
     "checkpoints": [],
 }
 INITIAL_OBJECTS = {
+    "walk_day": None,
     "read_page": 1,
     "room_tidy": False,
     "craft_steps": 0,
@@ -154,6 +156,8 @@ def choose_primary(
     if local.hour >= 15 and objects["tea_day"] != day and has_materials(inventory, "brew_tea"):
         return "brew_tea"
     if local.hour < 10:
+        if local.hour == 9 and body["energy"] > 35 and objects.get("walk_day") != day:
+            return "walk"
         return None
     slot = f"{day}:{local.hour // 2}"
     if objects["leisure_slot"] == slot:

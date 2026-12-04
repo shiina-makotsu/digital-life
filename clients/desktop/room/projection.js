@@ -3,6 +3,28 @@ export const projectionVersion = 1
 const runtimeStatuses = new Set(['starting', 'running', 'stopping', 'offline', 'recovering', 'unknown'])
 const sleepPhases = new Set(['awake', 'sleeping', 'forced_sleep'])
 const activityStatuses = new Set(['running', 'paused', 'completed', 'failed', 'cancelled'])
+const healthStates = new Set(['healthy', 'ill', 'fever'])
+const postures = new Set(['resting', 'standing', 'walking', 'seated', 'crouching', 'lying'])
+const sceneId = /^[a-z0-9][a-z0-9-]{0,39}$/
+const positions = ['center', 'desk', 'counter', 'rest']
+const within = (value, min, max) => Number.isInteger(value) && value >= min && value <= max
+
+export function sceneProjection(scene) {
+  if (scene === null) return null
+  if (!scene || typeof scene.scene_id !== 'string' || !sceneId.test(scene.scene_id) || typeof scene.name !== 'string' || !scene.name.trim()
+    || !Number.isSafeInteger(scene.revision) || scene.revision < 1 || !within(scene.sprite_scale, 10, 60)
+    || !positions.every(key => within(scene.anchors?.[key]?.x, 0, 100) && within(scene.anchors?.[key]?.y, 0, 100))) {
+    throw new Error('invalid_scene_projection')
+  }
+  const asset = scene.asset
+  if (asset !== null && (!asset || typeof asset.digest !== 'string' || !/^[a-f0-9]{64}$/.test(asset.digest)
+    || !within(asset.width, 1, 4096) || !within(asset.height, 1, 4096))) throw new Error('invalid_scene_asset')
+  return {
+    scene_id: scene.scene_id, name: scene.name.slice(0, 80), revision: scene.revision, sprite_scale: scene.sprite_scale,
+    anchors: Object.fromEntries(positions.map(key => [key, { x: scene.anchors[key].x, y: scene.anchors[key].y }])),
+    asset: asset === null ? null : { digest: asset.digest, width: asset.width, height: asset.height },
+  }
+}
 
 export function projectState(raw, character) {
   if (raw?.character_id !== character || !Number.isSafeInteger(raw.state_revision)
@@ -51,6 +73,14 @@ export function lifeSnapshot(raw, character) {
     && ['frame', 'total', 'lane', 'blocked_lane', 'hand_inputs', 'collisions'].every((key) => Number.isSafeInteger(game[key]) && game[key] >= 0)
     && game.frame >= 1 && game.frame <= game.total && game.lane < 3 && game.blocked_lane < 3) {
     state.activity.game = Object.fromEntries(['app', 'frame', 'total', 'lane', 'blocked_lane', 'hand_inputs', 'collisions'].map((key) => [key, game[key]]))
+  }
+  if ('scene' in raw) {
+    state.scene = sceneProjection(raw.scene)
+    delete state.room_id
+  }
+  const body = raw.body
+  if (body && healthStates.has(body.health) && postures.has(body.posture)) {
+    state.body = { health: body.health, posture: body.posture }
   }
   return state
 }

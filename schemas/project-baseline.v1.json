@@ -1,6 +1,6 @@
 {
-  "revision": 9,
-  "document_version": "0.9",
+  "revision": 10,
+  "document_version": "0.10",
   "published_on": "2026-12-04",
   "decision": {
     "id": "D-01 C",
@@ -16,7 +16,7 @@
       "角色运行器"
     ],
     "characters": 1,
-    "rooms": 1
+    "initial_builtin_scenes": ["room", "corridor"]
   },
   "implementation": {
     "runtime": "Python 3.12",
@@ -55,8 +55,8 @@
     "document": "docs/telegram-onebot-acceptance.md"
   },
   "public_api": {
-    "version": "0.7.0",
-    "operations": 45,
+    "version": "0.8.0",
+    "operations": 52,
     "contract": "schemas/openapi.v1.json"
   },
   "profiles": {
@@ -82,6 +82,14 @@
     "macos-arm64",
     "macos-x86_64"
   ],
+  "scene_plugin": {
+    "id": "builtin.life-scenes",
+    "name": "场景",
+    "enabled_by_default": true,
+    "scene_ids": "用户可导入并自行命名；场景位置与角色动作状态独立",
+    "core_state": ["手部操作", "大脑决策", "躯体状态", "姿态与活动"],
+    "document": "docs/scenes.md"
+  },
   "presentation": {
     "development_order": "核心验收完成后继续桌面适配",
     "distribution": "核心和内置桌面插件随同一个平台包发布",

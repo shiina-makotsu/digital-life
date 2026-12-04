@@ -19,6 +19,7 @@ from digital_life.adapters.storage.database import make_engine, verify_database
 from digital_life.adapters.storage.outbox import Outbox
 from digital_life.adapters.storage.repository import Repository, utc_text
 from digital_life.api.app_updates import mount_app_updates
+from digital_life.api.body import mount_body_routes
 from digital_life.api.chat_settings import setup_chat_routes
 from digital_life.api.console import mount_console
 from digital_life.api.console_auth import ConsoleSessions
@@ -30,6 +31,7 @@ from digital_life.api.monitor import mount_monitor
 from digital_life.api.observations import mount_observation_route
 from digital_life.api.presentation import mount_presentation_routes
 from digital_life.api.problem import problem_response
+from digital_life.api.scenes import mount_scene_routes
 from digital_life.api.social import mount_social_routes
 from digital_life.cognition.runtime import maintain_memory
 from digital_life.config import FIXTURE_CHARACTER, Settings
@@ -402,7 +404,9 @@ def create_app(
         app.include_router(mount_social_routes(repository, authenticated_subject, clock))
 
     if settings.life_enabled:
+        mount_body_routes(app, repository, authenticated_subject)
         mount_presentation_routes(app, repository, codec, authenticated_subject, clock)
+        mount_scene_routes(app, repository, authenticated_subject)
 
     update_enabled = settings.update_directory is not None and bool(
         version_key(settings.release_version)

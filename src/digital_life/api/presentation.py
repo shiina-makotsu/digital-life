@@ -15,9 +15,29 @@ from digital_life.contracts import accepts_schema
 from digital_life.cursors import CursorCodec, CursorScope
 from digital_life.errors import ApplicationError
 from digital_life.plugins.presentation import LIFE_PERMISSION, PRESENTATION_PLUGINS
+from digital_life.plugins.scenes import active_scene
 from digital_life.world.projection import read_life_page
 
 CHARACTER_ROOT = "/v1/characters/{character_id}"
+PRESENTATION_SUBJECTS = {plugin.subject: plugin for plugin in PRESENTATION_PLUGINS}
+
+
+def presentation_grant(connection, repository, character_id: str, subject: str) -> CursorScope:
+    grant = repository.get_grant(connection, character_id, subject, LIFE_PERMISSION)
+    plugin = PRESENTATION_SUBJECTS.get(subject)
+    if plugin is None:
+        raise ApplicationError(403, "plugin_scope_denied")
+    # 生活投影和图片请求使用相同的启停与角色授权。
+    binding = read_setting(connection, character_id, plugin.plugin_id)
+    desktop = read_setting(connection, character_id, DESKTOP_SWITCH, default_enabled=True)
+    if not desktop["enabled"] or not binding["enabled"]:
+        raise ApplicationError(403, "plugin_disabled")
+    return CursorScope(
+        subject,
+        character_id,
+        grant["scope_revision"],
+        f"life:{plugin.plugin_id}:{binding['connection_revision']}:{desktop['connection_revision']}",
+    )
 
 
 def mount_presentation_routes(
@@ -29,7 +49,6 @@ def mount_presentation_routes(
 ) -> None:
     authenticated = Depends(authenticate)
     plugins = {plugin.plugin_id: plugin for plugin in PRESENTATION_PLUGINS}
-    subjects = {plugin.subject: plugin for plugin in PRESENTATION_PLUGINS}
 
     def desktop_switch(connection, character_id: str) -> dict:
         view = read_setting(connection, character_id, DESKTOP_SWITCH, default_enabled=True)
@@ -99,22 +118,8 @@ def mount_presentation_routes(
         subject: str = authenticated,
     ) -> dict:
         with repository.read() as connection:
-            grant = repository.get_grant(connection, character_id, subject, LIFE_PERMISSION)
-            plugin = subjects.get(subject)
-            if plugin is None:
-                raise ApplicationError(403, "plugin_scope_denied")
-            # 总开关和单个插件开关使用同一个可重复读快照。
-            binding = read_setting(connection, character_id, plugin.plugin_id)
-            desktop = desktop_switch(connection, character_id)
-            if not desktop["enabled"] or not binding["enabled"]:
-                raise ApplicationError(403, "plugin_disabled")
-            scope = CursorScope(
-                subject,
-                character_id,
-                grant["scope_revision"],
-                f"life:{plugin.plugin_id}:{binding['connection_revision']}:{desktop['connection_revision']}",
-            )
-            return read_life_page(
+            scope = presentation_grant(connection, repository, character_id, subject)
+            life = read_life_page(
                 connection,
                 character_id,
                 repository.get_state(connection, character_id),
@@ -124,3 +129,4 @@ def mount_presentation_routes(
                 cursor=after,
                 limit=limit,
             )
+            return {**life, "scene": active_scene(connection, character_id, life)}

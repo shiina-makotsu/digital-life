@@ -19,6 +19,7 @@ from digital_life.api.server_management import mount_server_management
 from digital_life.cursors import CursorScope
 from digital_life.errors import ApplicationError
 from digital_life.plugins.console import CONSOLE_PLUGINS, SKILLS, require_enabled
+from digital_life.plugins.scenes import active_scene
 from digital_life.world.projection import read_life_page
 
 ASSETS = files(__package__).joinpath("monitor_assets")
@@ -31,12 +32,19 @@ WEB_HEADERS = {
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
 }
-PAGES = {"overview": "生活总览", "plugins": "插件", "skills": "Skill", "server": "服务器管理"}
+PAGES = {
+    "overview": "生活总览",
+    "plugins": "插件",
+    "skills": "Skill",
+    "server": "服务器管理",
+    "scenes": "场景",
+}
 SCENE_FILES = {
     "index.html": "text/html",
     "activity-labels.js": "application/javascript",
     "room.css": "text/css",
     "room.js": "application/javascript",
+    "scenes.js": "application/javascript",
     "pet.js": "application/javascript",
     "projection.js": "application/javascript",
 }
@@ -141,6 +149,8 @@ def mount_console(
     @app.get("/console/{page}", include_in_schema=False)
     def pane(page: str) -> Response:
         if page in PAGES and page != "overview":
+            if page == "scenes" and not settings.life_enabled:
+                raise ApplicationError(404, "not_found")
             return view(page)
         if page in {"settings", "accounts", "updates"}:
             if (page in {"settings", "accounts"} and not settings.integrations_enabled) or (
@@ -185,6 +195,7 @@ def mount_console(
             "console.css": "text/css",
             "console.js": "application/javascript",
             "console-shell.js": "application/javascript",
+            "console-scenes.js": "application/javascript",
             "console-login.js": "application/javascript",
         }
         if filename not in files:
@@ -238,10 +249,7 @@ def mount_console(
                 text("SELECT state FROM cognition_state WHERE character_id=:character"),
                 key,
             ).scalar_one_or_none()
-            body = connection.execute(
-                text("SELECT body FROM room_states WHERE character_id=:character"),
-                key,
-            ).scalar_one_or_none()
+            life["scene"] = active_scene(connection, character, life, enabled=settings.life_enabled)
             desktop = read_setting(connection, character, DESKTOP_SWITCH, default_enabled=True)
             pet = read_setting(connection, character, "builtin.desktop-pet")
             return {
@@ -257,9 +265,7 @@ def mount_console(
                     }
                     if affect
                     else None,
-                    "body": {key: body.get(key) for key in ("hunger", "energy", "bathroom_need")}
-                    if body
-                    else None,
+                    "body": life["body"],
                 },
             }
 
