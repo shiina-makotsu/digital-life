@@ -1,9 +1,6 @@
 name: Publish previously verified packages
 
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/publish-verified-packages.yml']
   workflow_dispatch:
     inputs:
       verified_run:
@@ -24,7 +21,7 @@ jobs:
       cancel-in-progress: false
     env:
       GH_TOKEN: ${{ github.token }}
-      VERIFIED_RUN: ${{ inputs.verified_run || '47315497482' }}
+      VERIFIED_RUN: ${{ inputs.verified_run }}
     steps:
       - uses: actions/checkout@v4
       - name: Verify the source run and packaged source
