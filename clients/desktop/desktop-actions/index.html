@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Makotsu · 桌面文件</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="index.js" defer></script>
+</head>
+<body>
+  <div id="pick" hidden><p role="status" id="pick-text"></p></div>
+  <main id="panel" hidden>
+    <header><div><h1>桌面文件</h1><p id="layout-label"></p></div><button id="refresh" type="button">刷新</button></header>
+    <p id="notice" role="status" hidden></p>
+    <section class="card" id="proposal" hidden>
+      <h2>Makotsu 等你确认</h2>
+      <p id="proposal-text"></p>
+      <div class="actions"><button id="approve" type="button" class="primary">执行</button><button id="skip" type="button">跳过</button></div>
+    </section>
+    <section class="card">
+      <label>查找文件<input id="search" type="search" placeholder="输入名称"></label>
+      <label>桌面文件<select id="items" size="6"></select></label>
+      <div class="actions" id="item-actions">
+        <button type="button" data-action="open">打开</button>
+        <button type="button" data-action="run">运行</button>
+        <button type="button" data-action="place">拖到新位置</button>
+        <button type="button" data-action="trash">吃掉</button>
+      </div>
+      <label>移入目录 <select id="folders"></select></label>
+      <div class="actions"><button type="button" data-action="move">拖进目录</button></div>
+    </section>
+    <section class="card">
+      <h2>自主操作</h2>
+      <p>授权当前文件的一次操作。整理时可移入目录，清理时可回收，用电脑时可运行已授权程序。</p>
+      <div class="options">
+        <label>操作<select id="grant-kind">
+          <option value="move">拖进指定目录</option><option value="trash">送入回收站</option><option value="run">运行程序</option>
+        </select></label>
+        <label>方式<select id="grant-mode">
+          <option value="confirm">执行前确认</option><option value="allow">允许自主</option>
+        </select></label>
+      </div>
+      <button id="grant" type="button">保存授权</button>
+      <ul id="grants" class="records"></ul>
+    </section>
+    <section class="card">
+      <h2>本机操作记录</h2>
+      <ul id="receipts" class="records"></ul>
+    </section>
+  </main>
+</body>
+</html>

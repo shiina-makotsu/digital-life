@@ -25,6 +25,7 @@ const legacy = !managed && process.env.DL_DESKTOP_LEGACY_REHEARSAL === '1'
 const plugins = new Map()
 let locked = false
 let pointerTimer
+let fileInteractions
 let systemWallpaper
 let wallpaperStatus = 'off'
 let wallpaperTransition
@@ -63,6 +64,10 @@ function pushPlugin(surface, projection) {
     window.webContents.send('room:state', plugin.projection)
   }
   if (projection.connection === 'denied') window?.hide()
+  if (surface === 'desktop' && fileInteractions) {
+    if (projection.connection === 'denied' || projection.snapshot?.environment === 'scenes') fileInteractions.cancel()
+    fileInteractions.observe(plugin.projection)
+  }
   if (managed && !projectionReported) {
     if (projection.connection === 'connected') {
       projectionReported = true
@@ -100,6 +105,7 @@ function stopReader(surface) {
 }
 
 function hidePlugin(surface) {
+  if (surface === 'desktop') fileInteractions?.cancel()
   if (surface !== 'wallpaper' || !systemWallpaper?.active || locked) stopReader(surface)
   windows.get(surface)?.hide()
 }
@@ -240,6 +246,7 @@ function trayMenu() {
     ...(hasPet ? [
       { label: '显示桌宠', click: () => legacy ? showSurface(pet) : showPlugin(pet) },
       { label: '隐藏桌宠', click: () => hidePlugin(pet) },
+      ...(!legacy ? [{ label: '桌面文件…', click: () => fileInteractions?.show() }] : []),
     ] : []),
     ...(legacy ? [{ label: '打开房间', click: () => showSurface('room') }] : []),
     ...(hasWallpaper ? [
@@ -386,8 +393,17 @@ if (!app.requestSingleInstanceLock()) {
     if (!legacy) {
       if (plugins.has('desktop')) {
         const { startDesktopPet } = await loadPlugin('desktop-pet')
+        const { startDesktopFileInteractions } = await loadPlugin('desktop-file-interactions')
+        fileInteractions = await startDesktopFileInteractions({
+          roomPath, petWindow: () => windows.get('desktop'), signal: stop.signal,
+          available: () => {
+            const projection = projectionFor('desktop')
+            return !locked && projection.connection === 'connected' && projection.snapshot?.environment === 'desktop'
+          },
+        })
+        action('room:open-file-panel', (_, surface) => { if (surface === 'desktop') fileInteractions.show() })
         pointerTimer = startDesktopPet({ action, windows, roomPath,
-          isLocked: () => locked, isClickThrough: () => clickThrough })
+          isLocked: () => locked || fileInteractions.busy(), isClickThrough: () => clickThrough })
       }
       const restore = new Set()
       const pauses = new Set()

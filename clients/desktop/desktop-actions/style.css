@@ -1,0 +1,24 @@
+:root{font:14px/1.55 system-ui,sans-serif;color:#29233a;background:#f4effa}
+*{box-sizing:border-box}
+body{margin:0}
+main{padding:18px}
+header,.actions,.options,.records li{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header{justify-content:space-between}
+h1{margin:0;font-size:24px}h2{margin:0;font-size:16px}
+p{margin:5px 0 9px;color:#625976}
+button,input,select{font:inherit;border:1px solid #dcd2e8;border-radius:8px;padding:6px 10px;background:#fff;color:inherit}
+button{cursor:pointer}
+button:disabled{opacity:.48;cursor:default}
+button:focus-visible{outline:2px solid #7d5fb7;outline-offset:2px}
+.primary{background:#714eab;color:white;border-color:#714eab}
+.card{background:#fffafd;border:1px solid #e1d8ee;border-radius:13px;padding:12px;margin-top:11px}
+label{display:grid;gap:3px;margin:5px 0 8px;font-weight:650}
+.actions{margin:6px 0 2px}
+.records{list-style:none;padding:0;margin:8px 0 0}
+.records li{border-top:1px solid #ede5f3;padding:6px 0;justify-content:space-between}
+.records time{font-size:12px;color:#655c76}
+#notice{background:#eae0fa;border-radius:9px;padding:8px 10px;color:#442d62}
+:root[data-pick]{background:transparent}
+#pick{position:fixed;inset:0;background:#5a43a62e;cursor:crosshair}
+#pick p{margin:12px auto 0;width:fit-content;max-width:96vw;padding:8px 12px;color:#fff;background:#302849eb;border-radius:10px}
+[hidden]{display:none!important}

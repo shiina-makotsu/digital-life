@@ -31,6 +31,7 @@ let projection
 let sampledAt = performance.now()
 let quietSince = sampledAt
 let motionTimer
+let desktopFileClip
 
 function worldTime(snapshot) {
   const time = new Date(snapshot.world_time)
@@ -48,14 +49,14 @@ function updateMotion(restart = false) {
   const preferredClip = root.dataset.surface === 'room' && everydayMotions.has(preview.value) ? preview.value : null
   const keepStill = staticFrame || document.hidden || reducedMotion.matches
   const connected = projection?.connection === 'connected' && snapshot?.runtime_status === 'running'
-  const paused = keepStill || (!preferredClip && !connected)
-  let clip = preferredClip || petClipFor(snapshot)
+  const paused = keepStill || (!desktopFileClip && !preferredClip && !connected)
+  let clip = desktopFileClip || preferredClip || petClipFor(snapshot)
   previewLabel.hidden = !preferredClip
   if (preferredClip) {
     const label = `预览 · ${everydayMotions.get(preferredClip)}`
     if (previewLabel.textContent !== label) previewLabel.textContent = label
   }
-  if (!preferredClip && !paused && canUseEverydayMotion(snapshot)) {
+  if (!desktopFileClip && !preferredClip && !paused && canUseEverydayMotion(snapshot)) {
     const now = performance.now()
     const startDelay = 2400 - (now - quietSince)
     if (startDelay > 0) {
@@ -180,9 +181,27 @@ if (bridge) {
 if (surface === 'desktop' && bridge) {
   const canvas = element('pet-avatar')
   const bubble = element('desktop-bubble')
+  const held = element('desktop-held-file')
+  const tap = element('desktop-file-tap')
   let press
   let bubbleTimeout
   let lastHit
+  function showBubble(text, persistent = false) {
+    clearTimeout(bubbleTimeout)
+    bubble.textContent = text
+    bubble.hidden = !text
+    if (!persistent && text) bubbleTimeout = setTimeout(() => { bubble.hidden = true }, 4800)
+  }
+  bridge.onFileMotion(({clip, label, carrying, clicking, left}) => {
+    desktopFileClip = ['walk', 'wave', 'pick_up', 'eating', 'adjust_coat'].includes(clip) ? clip : undefined
+    root.dataset.fileFacing = desktopFileClip === 'walk' && left ? 'left' : 'right'
+    held.hidden = !carrying
+    tap.hidden = !clicking
+    if (!desktopFileClip) lastHit = undefined
+    held.classList.toggle('swallowing', clip === 'eating')
+    showBubble(label, Boolean(desktopFileClip))
+    updateMotion(true)
+  })
   const hit = (value) => {
     if (lastHit !== value) {
       lastHit = value
@@ -202,6 +221,11 @@ if (surface === 'desktop' && bridge) {
     }
   })
   const view = document.querySelector('.view')
+  view.addEventListener('contextmenu', (event) => {
+    if (!lastHit) return
+    event.preventDefault()
+    void bridge.openFilePanel()
+  })
   view.addEventListener('pointerdown', (event) => {
     if (event.button !== 0 || !lastHit) return
     press = { x: event.screenX, y: event.screenY, dragged: false, startedAt: Date.now() }
@@ -221,10 +245,7 @@ if (surface === 'desktop' && bridge) {
     press = null
     if (!click) return
     if (await bridge.chatAvailable()) return bridge.openChat()
-    bubble.textContent = element('activity').textContent
-    bubble.hidden = false
-    clearTimeout(bubbleTimeout)
-    bubbleTimeout = setTimeout(() => { bubble.hidden = true }, 3500)
+    showBubble(element('activity').textContent)
   })
 }
 document.addEventListener('visibilitychange', () => updateMotion())

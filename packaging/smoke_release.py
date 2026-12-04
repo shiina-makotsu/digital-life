@@ -322,6 +322,8 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
                 )
                 if os.name == "nt":
                     assert (wallpaper_files / "WallpaperBridge.exe").is_file()
+                    assert (pet_files / "DesktopFilesBridge.exe").is_file()
+                assert (pet_files / "desktop-file-interactions.js").is_file()
                 if gui:
                     wait_for(
                         "desktop pet projection",

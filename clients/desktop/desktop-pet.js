@@ -15,10 +15,10 @@ export function startDesktopPet({ action, windows, roomPath, isLocked, isClickTh
     return `data:image/png;base64,${asset.toString('base64')}`
   })
   action('room:hit-test', (hit, surface, window) => {
-    if (surface === 'desktop') window.setIgnoreMouseEvents(isClickThrough() || hit !== true)
+    if (surface === 'desktop') window.setIgnoreMouseEvents(isLocked() || isClickThrough() || hit !== true)
   })
   action('room:move-pet', (delta, surface, window) => {
-    if (surface !== 'desktop' || !Number.isInteger(delta?.x) || !Number.isInteger(delta?.y)
+    if (surface !== 'desktop' || isLocked() || !Number.isInteger(delta?.x) || !Number.isInteger(delta?.y)
       || Math.abs(delta.x) > 160 || Math.abs(delta.y) > 160) return
     const [x, y] = window.getPosition()
     window.setPosition(x + delta.x, y + delta.y)

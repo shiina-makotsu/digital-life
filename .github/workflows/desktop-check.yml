@@ -18,7 +18,7 @@ jobs:
           - runner: windows-2025
             display: ''
           - runner: ubuntu-24.04
-            display: 'xvfb-run -a '
+            display: 'xvfb-run -a -f "$DL_XVFB_AUTH" '
           - runner: macos-26
             display: ''
           - runner: macos-15-intel
@@ -47,6 +47,8 @@ jobs:
       - name: Prepare Linux fonts and the sandbox helper
         if: runner.os == 'Linux'
         run: |
+          install -m 600 /dev/null "$RUNNER_TEMP/dl-xauth"
+          printf 'DL_XVFB_AUTH=%s\n' "$RUNNER_TEMP/dl-xauth" >> "$GITHUB_ENV"
           sudo apt-get update -qq
           sudo apt-get install -qq -y --no-install-recommends fonts-noto-cjk
           ELECTRON_RUN_AS_NODE=1 npm exec -- electron --version
@@ -65,6 +67,7 @@ jobs:
       - run: ${{ matrix.display }}npm exec -- electron smoke-wallpaper-app.js
         env:
           DL_WALLPAPER_COM_ROUND_TRIP: '1'
+      - run: ${{ matrix.display }}npm exec -- electron smoke-desktop-files-app.js
       - name: Attach actual Electron screenshots
         uses: actions/upload-artifact@v4
         with:

@@ -18,7 +18,13 @@ ENTRY_FILES = (
     "package.json",
 )
 PLUGINS = {
-    "desktop": ("desktop-pet.js",),
+    "desktop": (
+        "desktop-pet.js",
+        "desktop-files.js",
+        "desktop-file-permits.js",
+        "desktop-file-interactions.js",
+        "desktop-files-native.js",
+    ),
     "wallpaper": (
         "wallpaper-plugin.js",
         "wallpaper-controller.js",
@@ -65,32 +71,36 @@ def stage_desktop(build: Path, *, bundled: bool) -> Path:
     installed.mkdir()
     for name_in_app in ENTRY_FILES:
         shutil.copyfile(ROOT / name_in_app, installed / name_in_app)
-    for directory in ("room", "chat"):
+    for directory in ("room", "chat", "desktop-actions"):
         shutil.copytree(ROOT / directory, installed / directory)
-    wallpaper_bridge = None
+    bridges = {}
     if sys.platform == "win32":
-        native = output / "native"
-        subprocess.run(
-            [
-                "dotnet",
-                "publish",
-                str(ROOT / "native/wallpaper/WallpaperBridge.csproj"),
-                "-c",
-                "Release",
-                "-r",
-                "win-x64" if architecture == "x86_64" else "win-arm64",
-                "--self-contained",
-                "true",
-                "-p:PublishSingleFile=true",
-                "-p:IncludeNativeLibrariesForSelfExtract=true",
-                "-p:EnableCompressionInSingleFile=true",
-                "-p:DebugType=None",
-                "-o",
-                str(native),
-            ],
-            check=True,
-        )
-        wallpaper_bridge = native / "WallpaperBridge.exe"
+        for surface, project in (
+            ("wallpaper", "wallpaper/WallpaperBridge"),
+            ("desktop", "desktop-files/DesktopFilesBridge"),
+        ):
+            native = output / "native" / surface
+            subprocess.run(
+                [
+                    "dotnet",
+                    "publish",
+                    str(ROOT / "native" / (project + ".csproj")),
+                    "-c",
+                    "Release",
+                    "-r",
+                    "win-x64" if architecture == "x86_64" else "win-arm64",
+                    "--self-contained",
+                    "true",
+                    "-p:PublishSingleFile=true",
+                    "-p:IncludeNativeLibrariesForSelfExtract=true",
+                    "-p:EnableCompressionInSingleFile=true",
+                    "-p:DebugType=None",
+                    "-o",
+                    str(native),
+                ],
+                check=True,
+            )
+            bridges[surface] = native / (Path(project).name + ".exe")
     if bundled:
         # 两份组件随合包运输。安装副本在签名程序之外，卸载时只删除对应副本。
         bundled_dir = build / "bundled"
@@ -100,15 +110,15 @@ def stage_desktop(build: Path, *, bundled: bool) -> Path:
                 archive.writestr("package.json", '{"type":"module"}\n')
                 for filename in files:
                     archive.write(ROOT / filename, filename)
-                if surface == "wallpaper" and wallpaper_bridge:
-                    archive.write(wallpaper_bridge, wallpaper_bridge.name)
+                if bridge := bridges.get(surface):
+                    archive.write(bridge, bridge.name)
     else:
         # 独立暂存目录只供源码窗体验收使用。
         for files in PLUGINS.values():
             for filename in files:
                 shutil.copyfile(ROOT / filename, installed / filename)
-        if wallpaper_bridge:
-            shutil.copyfile(wallpaper_bridge, installed / wallpaper_bridge.name)
+        for bridge in bridges.values():
+            shutil.copyfile(bridge, installed / bridge.name)
     (resources / "default_app.asar").unlink(missing_ok=True)
     shutil.copyfile(ROOT / "README.md", build / "README.md")
     shutil.copyfile(ROOT.parent.parent / "LICENSE", build / "LICENSE-Digital-Life")
