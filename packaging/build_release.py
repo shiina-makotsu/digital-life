@@ -107,7 +107,9 @@ def build_release(output: Path, expected_target: str | None) -> Path:
             "config/channel.example.toml",
             "docs/blog.md",
             "docs/channel-connectors.md",
+            "docs/dialogue-recall.md",
             "docs/operations.md",
+            "docs/presentation-plugins.md",
             "schemas/openapi.v1.json",
             "schemas/project-baseline.v1.json",
         ):

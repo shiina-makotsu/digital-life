@@ -12,7 +12,7 @@ from digital_life.adapters.storage.repository import Repository, utc_text
 from digital_life.contracts import accepts_schema
 from digital_life.cursors import CursorCodec, CursorScope
 from digital_life.errors import ApplicationError
-from digital_life.memory.types import BoundMemory, MemoryReference, MemoryScope
+from digital_life.memory.types import BoundMemory, CueReference, MemoryReference, MemoryScope
 from digital_life.runtime.store import RuntimeTransaction, json_value
 
 LEASE_DURATION = timedelta(seconds=30)
@@ -81,6 +81,7 @@ def bound_sources_are_current(tx: RuntimeTransaction, row, now: datetime) -> boo
         scope_revision=value["scope_revision"],
         purpose=value["purpose"],
         records=tuple(MemoryReference(**ref) for ref in value["records"]),
+        cue=CueReference(**value["cue"]) if value.get("cue") else None,
     )
     scope = binding.scope
     if (scope.character_id, scope.channel_id, scope.conversation_id) != (
@@ -174,6 +175,9 @@ class Outbox:
         ):
             raise ApplicationError(422, "invalid_request")
         binding = asdict(memory_binding) if memory_binding is not None else None
+        if binding is not None and binding["cue"] is None:
+            # 旧草稿没有来信引用字段，保持其幂等比较结果。
+            del binding["cue"]
         binding = json.loads(json_value(binding)) if binding is not None else None
         if binding is not None and (
             memory_binding.purpose != DRAFT_PURPOSE
@@ -355,6 +359,10 @@ class Outbox:
             )
             result = []
             for row in queued:
+                # 先验证再把正文交给适配器。领取后到开始发送之间还会再次验证。
+                if not bound_sources_are_current(tx, row, now):
+                    self.transition(tx, row, status="revoked", active_lease_id=None)
+                    continue
                 lease_id = uuid4().hex
                 lease_until = min(now + LEASE_DURATION, row["expires_at"])
                 connection.execute(

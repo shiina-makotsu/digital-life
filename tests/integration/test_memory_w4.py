@@ -14,7 +14,7 @@ from digital_life.config import (
     SYNTHETIC_ANCHOR,
 )
 from digital_life.errors import ApplicationError
-from digital_life.memory.recall import recall_project
+from digital_life.memory.recall import is_resume_cue, recall_project
 from digital_life.memory.store import MemoryStore
 from digital_life.memory.types import MemoryCue, MemoryDraft, MemoryReference, MemoryScope
 from digital_life.runtime.store import RuntimeTransaction
@@ -99,6 +99,9 @@ def test_t05_scope_and_version_are_checked_before_project_resolution(database):
     hidden_event, _ = record_event(engine, "other-room", conversation=FIXTURE_PRIVATE)
     private_scope = replace(OWNER, conversation_id=FIXTURE_PRIVATE)
     store = MemoryStore()
+    assert is_resume_cue("上次说的呢") and is_resume_cue("昨天那个…")
+    assert is_resume_cue("继续同名稿件v2")
+    assert not is_resume_cue("昨天吃了泡面") and not is_resume_cue("刚才下载了 v2")
     with engine.begin() as connection:
         first = store.remember(connection, OWNER, make_fact(first_event), WHEN)
         store.remember(

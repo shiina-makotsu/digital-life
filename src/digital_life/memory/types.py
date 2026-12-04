@@ -35,11 +35,18 @@ class MemoryReference:
 
 
 @dataclass(frozen=True)
+class CueReference:
+    event_id: str
+    revision: int
+
+
+@dataclass(frozen=True)
 class BoundMemory:
     scope: MemoryScope
     scope_revision: int
     purpose: str
     records: tuple[MemoryReference, ...]
+    cue: CueReference | None = None
 
 
 @dataclass(frozen=True)

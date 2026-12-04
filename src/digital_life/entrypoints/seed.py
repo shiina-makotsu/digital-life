@@ -11,6 +11,7 @@ from digital_life.config import (
     FIXTURE_DESKTOP,
     FIXTURE_DESKTOP_PRIVATE,
     FIXTURE_GROUP,
+    FIXTURE_OWNER,
     FIXTURE_PRIVATE,
     FIXTURE_TELEGRAM,
     FIXTURE_TELEGRAM_GROUP,
@@ -50,7 +51,7 @@ def seed_fixture(
     channel_capabilities = ["channel.inbound"] + (["channel.outbound"] if integrations else [])
     grants = [
         (
-            "fixture-owner",
+            FIXTURE_OWNER,
             ["character.read", "character.control", "character.admin"],
             True,
             None,

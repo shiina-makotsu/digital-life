@@ -14,7 +14,7 @@
 
 默认使用合成角色、账户和场景。可选模型是本地测试替身，计量费用为零。真实 OneBot 和 Telegram 验收、正式人设与真实聊天数据的保留期限需要对应部署配置。
 
-[项目基线](schemas/project-baseline.v1.json) · [公开契约](schemas/openapi.v1.json) · [聊天适配](docs/channel-connectors.md) · [备份与恢复](docs/operations.md) · [博客草稿](docs/blog.md) · [实验包参考审阅](docs/experimental-reference.md) · [发布包](https://github.com/shiina-makotsu/digital-life/releases)
+[项目基线](schemas/project-baseline.v1.json) · [公开契约](schemas/openapi.v1.json) · [聊天适配](docs/channel-connectors.md) · [对话召回](docs/dialogue-recall.md) · [备份与恢复](docs/operations.md) · [博客草稿](docs/blog.md) · [实验包参考审阅](docs/experimental-reference.md) · [发布包](https://github.com/shiina-makotsu/digital-life/releases)
 
 ## 核心优先与桌面插件
 

@@ -73,6 +73,8 @@ class SocialTarget:
     recent_sends: int = 0
     incoming: bool = False
     has_conversation_evidence: bool = False
+    incoming_event_id: str | None = None
+    incoming_sequence: int = 0
 
     def eligible(self, now: datetime) -> bool:
         return (

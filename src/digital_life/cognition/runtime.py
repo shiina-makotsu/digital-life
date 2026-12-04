@@ -1,4 +1,4 @@
-"""W4 tick for an owned runtime transaction."""
+"""在角色运行事务内推进情绪和决策。"""
 
 import json
 from dataclasses import asdict
@@ -38,12 +38,12 @@ def advance_cognition(
     model: MockModel | None = None,
     targets: tuple[SocialTarget, ...] = (),
 ) -> Decision | None:
-    """Track affect and choose local candidates. Room and delivery own effects."""
+    """更新情绪并筛选候选，房间和递送分别提交实际结果。"""
     ingested, _ = maintain_memory(tx.connection, tx.character, tx.now, memory)
     current = (
         tx.connection.execute(
             text("""
-        SELECT state, updated_at, last_activity_marker FROM cognition_state
+        SELECT state, updated_at, last_activity_marker, last_dialogue_sequence FROM cognition_state
         WHERE character_id = :character
     """),
             {"character": tx.character},
@@ -62,11 +62,14 @@ def advance_cognition(
             activity.get("status", ""),
         )
     )
+    newest_incoming = max((target.incoming_sequence for target in targets), default=0)
+    previous_incoming = current["last_dialogue_sequence"] if current else 0
     if current is not None:
         after = max(tx.now, current["updated_at"])
         elapsed = after - current["updated_at"]
         if (
             not ingested
+            and newest_incoming <= previous_incoming
             and marker == current["last_activity_marker"]
             and elapsed < RECHECK_INTERVAL
         ):
@@ -88,22 +91,27 @@ def advance_cognition(
             project_available=activity.get("kind") in {"draft", "project"},
             food_available=activity.get("kind") in {"eat", "meal", "eat_noodles"},
             targets=targets,
-            allow_model=model is not None and tx.state["mode"] in {"on_demand", "normal"},
+            # 模式许可由带预算的模型端口判断，节能模式仍可择机处理用户来信。
+            allow_model=model is not None,
         ),
         model,
     )
+    # 接入服务可能先巩固来信。用已判定序号驱动决策，重启后也能区分归档和处理。
     tx.connection.execute(
         text("""
-        INSERT INTO cognition_state (character_id, state, updated_at, last_activity_marker)
-        VALUES (:character, CAST(:state AS jsonb), :now, :marker)
+        INSERT INTO cognition_state (
+            character_id, state, updated_at, last_activity_marker, last_dialogue_sequence
+        ) VALUES (:character, CAST(:state AS jsonb), :now, :marker, :dialogue)
         ON CONFLICT (character_id) DO UPDATE SET state = EXCLUDED.state,
-          updated_at = EXCLUDED.updated_at, last_activity_marker = EXCLUDED.last_activity_marker
+          updated_at = EXCLUDED.updated_at, last_activity_marker = EXCLUDED.last_activity_marker,
+          last_dialogue_sequence = EXCLUDED.last_dialogue_sequence
     """),
         {
             "character": tx.character,
             "state": json.dumps(asdict(affect)),
             "now": after,
             "marker": marker,
+            "dialogue": max(previous_incoming, newest_incoming),
         },
     )
     inputs = {
@@ -115,6 +123,9 @@ def advance_cognition(
         "executor": decision.executor,
         "source_events_merged": ingested,
     }
+    target = decision.action.target
+    if target is not None and target.incoming_event_id is not None:
+        inputs["incoming_event_id"] = target.incoming_event_id
     tx.connection.execute(
         text("""
         INSERT INTO cognition_decisions (

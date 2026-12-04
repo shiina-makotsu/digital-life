@@ -46,9 +46,9 @@ sh ./run.sh api
 - 接入服务默认监听 `127.0.0.1:8765`。使用 `.env` 中的 `DL_FIXTURE_OWNER_TOKEN` 作为 `Authorization: Bearer <值>`，访问 `GET /v1/characters/test-roommate/state`。
 - 在浏览器打开 `http://127.0.0.1:8765/monitor`，输入同一个令牌即可查看活动、运行状态和有来源的事件。
 - 可分别用 Ctrl+C 停止两个进程。角色休眠、唤醒和停机准备通过经认证的控制接口进行，群聊正文没有控制权限。
-- 发布包为本地合成角色提供验收入口。真实聊天账号接入和模型调用使用对应的部署配置。
+- 发布包为本地合成角色提供验收入口。设 `DL_SIMULATED_SOCIAL=1` 可启用合成会话的主动社交与项目续接。真实聊天账号接入和模型调用使用对应的部署配置。
 
-[聊天适配](docs/channel-connectors.md) · [博客草稿](docs/blog.md) · [备份与恢复](docs/operations.md) · [公开接口](schemas/openapi.v1.json)
+[聊天适配](docs/channel-connectors.md) · [对话召回](docs/dialogue-recall.md) · [博客草稿](docs/blog.md) · [备份与恢复](docs/operations.md) · [展示插件接口](docs/presentation-plugins.md) · [公开接口](schemas/openapi.v1.json)
 
 ## 验证下载
 

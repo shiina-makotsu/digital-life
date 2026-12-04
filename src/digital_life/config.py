@@ -9,6 +9,7 @@ from sqlalchemy.engine import make_url
 from digital_life.plugins.presentation import PRESENTATION_PLUGINS
 
 SYNTHETIC_ANCHOR = datetime(2026, 12, 3, 1, 0, tzinfo=UTC)
+FIXTURE_OWNER = "fixture-owner"
 FIXTURE_CHARACTER = "test-roommate"
 FIXTURE_CHANNEL = "sim-chat-account"
 FIXTURE_GROUP = "sim-group"
@@ -19,7 +20,7 @@ FIXTURE_TELEGRAM_PRIVATE = "sim-telegram-private"
 FIXTURE_DESKTOP = "sim-desktop-account"
 FIXTURE_DESKTOP_PRIVATE = "sim-desktop-private"
 SUBJECTS = (
-    ("fixture-owner", "DL_FIXTURE_OWNER_TOKEN"),
+    (FIXTURE_OWNER, "DL_FIXTURE_OWNER_TOKEN"),
     ("fixture-reader", "DL_FIXTURE_READER_TOKEN"),
     ("fixture-channel", "DL_FIXTURE_CHANNEL_TOKEN"),
 )

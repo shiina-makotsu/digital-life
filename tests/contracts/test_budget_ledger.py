@@ -16,8 +16,9 @@ from digital_life.adapters.models.budget import (
     read_daily_usage,
 )
 from digital_life.adapters.models.mock import BudgetedMockModel
-from digital_life.cognition.policy import Thought
-from digital_life.config import FIXTURE_CHARACTER
+from digital_life.cognition.policy import SocialTarget, Thought
+from digital_life.cognition.runtime import advance_cognition
+from digital_life.config import FIXTURE_CHARACTER, SYNTHETIC_ANCHOR
 from digital_life.runtime.store import RuntimeTransaction
 
 NOW = datetime(2026, 12, 3, 0, 30, tzinfo=UTC)
@@ -149,3 +150,45 @@ def test_local_mock_records_usage_in_the_existing_worker_transaction(database):
 
     assert usage["call_count"] == 1 and usage["unreported_call_count"] == 0
     assert usage["cost_microunits"] == 0 and usage["input_tokens"] > 0
+
+
+@pytest.mark.parametrize("mode", ["brain_only", "on_demand", "normal", "eco"])
+def test_same_cognition_trace_uses_the_budget_policy_in_all_modes(database, mode):
+    _, engine, _, _ = database
+    day = SYNTHETIC_ANCHOR.date()
+    targets = tuple(
+        SocialTarget("test-channel", name, allowed=True, has_conversation_evidence=True)
+        for name in ("first", "second")
+    )
+    incoming = tuple(
+        replace(target, incoming=True, incoming_sequence=seq)
+        for seq, target in enumerate(targets, 1)
+    )
+
+    with engine.begin() as connection:
+        tx = RuntimeTransaction(connection, FIXTURE_CHARACTER, SYNTHETIC_ANCHOR)
+        tx.change(mode=mode)
+        tx.sleep("awake")
+
+    def tick(seconds, recent_targets=(), *, sleeping=False):
+        now = SYNTHETIC_ANCHOR + timedelta(seconds=seconds)
+        with engine.begin() as connection:
+            tx = RuntimeTransaction(connection, FIXTURE_CHARACTER, now)
+            if sleeping:
+                tx.sleep("forced_sleep", "manual")
+            model = BudgetedMockModel(connection, tx.character, mode, tx.now)
+            decision = advance_cognition(tx, model=model, targets=recent_targets)
+            return decision, read_daily_usage(connection, FIXTURE_CHARACTER, day, "Asia/Shanghai")
+
+    # 相同输入依次覆盖空闲、后台平分、主动来信和强制休眠，并查真实预算表。
+    _, idle = tick(0)
+    assert idle["call_count"] == idle["input_tokens"] == 0
+    background, before_inbound = tick(960, targets)
+    assert background.executor == ("rules" if mode == "eco" else "mock_model")
+    assert before_inbound["call_count"] == int(mode != "eco")
+    reply, after_inbound = tick(961, incoming)
+    assert reply.executor == "mock_model"
+    assert after_inbound["call_count"] == before_inbound["call_count"] + 1
+    asleep, final = tick(962, incoming, sleeping=True)
+    assert asleep.action.kind == "wait" and final == after_inbound
+    assert final["input_tokens"] > 0 and final["cost_microunits"] == 0

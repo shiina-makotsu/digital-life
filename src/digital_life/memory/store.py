@@ -13,6 +13,7 @@ from digital_life.adapters.storage.repository import Repository
 from digital_life.errors import ApplicationError
 from digital_life.memory.types import (
     BoundMemory,
+    CueReference,
     MemoryDraft,
     MemoryRecord,
     MemoryReference,
@@ -308,9 +309,19 @@ class MemoryStore:
         project_version: int | None = None,
         as_of: datetime | None = None,
         limit: int = 50,
+        resumable_only: bool = False,
     ) -> list[MemoryRecord]:
         _require_scope(connection, scope, "character.read")
-        return self._visible(connection, scope, now, project_id, project_version, as_of, limit)
+        return self._visible(
+            connection,
+            scope,
+            now,
+            project_id,
+            project_version,
+            as_of,
+            limit,
+            resumable_only=resumable_only,
+        )
 
     @staticmethod
     def _visible(
@@ -322,6 +333,7 @@ class MemoryStore:
         as_of: datetime | None,
         limit: int,
         references: tuple[str, ...] | None = None,
+        resumable_only: bool = False,
     ) -> list[MemoryRecord]:
         rows = connection.execute(
             text("""
@@ -336,6 +348,8 @@ class MemoryStore:
               AND (CAST(:project AS text) IS NULL OR r.project_id = :project)
               AND (CAST(:version AS bigint) IS NULL OR r.project_version = :version)
               AND (CAST(:ids AS text[]) IS NULL OR r.record_id = ANY(CAST(:ids AS text[])))
+              AND (NOT :resumable_only OR (r.project_id IS NOT NULL AND r.next_step IS NOT NULL
+                   AND r.next_step <> ''))
             GROUP BY r.record_id
             HAVING bool_and(s.deleted_at IS NULL AND s.source_revision = e.source_revision)
             ORDER BY r.valid_from DESC, r.record_id LIMIT :limit
@@ -347,6 +361,7 @@ class MemoryStore:
                 "version": project_version,
                 "limit": min(max(1, limit), 100),
                 "ids": list(references) if references is not None else None,
+                "resumable_only": resumable_only,
             },
         ).mappings()
         return [
@@ -364,17 +379,25 @@ class MemoryStore:
             for row in rows
         ]
 
-    @staticmethod
     def bind(
+        self,
         connection: Connection,
         scope: MemoryScope,
         records: tuple[MemoryReference, ...],
         purpose: str,
         now: datetime,
+        *,
+        cue_event_id: str | None = None,
     ) -> BoundMemory:
         Repository.lock_stream(connection, scope.character_id)
         grant = _require_scope(connection, scope, "character.read")
-        binding = BoundMemory(scope, grant["scope_revision"], purpose, records)
+        # 来信与引用事实分别绑定。即使事实仍有效，来信撤回后也应停止发送这条回复。
+        cue = (
+            CueReference(cue_event_id, self._register_source(connection, scope, cue_event_id))
+            if cue_event_id is not None
+            else None
+        )
+        binding = BoundMemory(scope, grant["scope_revision"], purpose, records, cue)
         if not MemoryStore.validate_refs(connection, binding, now, purpose=purpose):
             raise ApplicationError(409, "memory_source_revoked")
         return binding
@@ -392,6 +415,22 @@ class MemoryStore:
             return False
         if grant["scope_revision"] != binding.scope_revision:
             return False
+        if binding.cue is not None:
+            current_cue = connection.execute(
+                text("""
+                SELECT s.source_revision FROM memory_sources s JOIN events e USING (character_id, event_id)
+                WHERE e.character_id = :character AND e.channel_id = :channel
+                  AND e.conversation_id = :conversation AND e.event_id = :event
+                  AND e.type = 'message.received' AND e.data->>'kind' IN ('created', 'edited')
+                  AND s.deleted_at IS NULL AND s.raw_pruned_at IS NULL
+                  AND (s.raw_expires_at IS NULL OR s.raw_expires_at > :now)
+                """),
+                {**_scope_params(binding.scope), "event": binding.cue.event_id, "now": now},
+            ).scalar_one_or_none()
+            if current_cue != binding.cue.revision:
+                return False
+        if not binding.records:
+            return True
         found = MemoryStore._visible(
             connection,
             binding.scope,
