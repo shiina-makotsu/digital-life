@@ -53,6 +53,21 @@
   const logout = node('button', '退出账号', 'nav-logout');
   logout.type = 'button';
   bottom.append(release, logout);
+  if (flags.localLauncher === '1') {
+    const exit = node('button', '退出数字生命');
+    exit.type = 'button';
+    exit.addEventListener('click', async () => {
+      exit.disabled = true;
+      try {
+        const result = await fetch('/console/api/application/exit', {method: 'POST', mode: 'same-origin'});
+        if (!result.ok) throw Error('无法退出数字生命。');
+        exit.textContent = '正在结束本机运行…';
+      } catch {
+        exit.disabled = false;
+      }
+    });
+    bottom.append(exit);
+  }
   shell.append(header, nav, bottom);
   toggle.addEventListener('click', () => {
     shell.showModal();

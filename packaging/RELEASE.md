@@ -2,15 +2,25 @@
 
 | 文件名结尾 | 支持的系统 |
 | --- | --- |
+| `windows-x86_64-portable.exe` | 64 位 Windows，直接双击 |
 | `windows-x86_64.zip` | 64 位 Windows，Intel 或 AMD |
 | `linux-x86_64.zip` | 64 位 Linux，Intel 或 AMD |
 | `macos-arm64.zip` | Apple Silicon Mac |
 | `macos-x86_64.zip` | Intel Mac |
 
-在 Releases 选对应系统的一个 ZIP。包内包含核心、Makotsu 桌宠、生活壁纸、数据库迁移、依赖清单和启动脚本。安装会从配置的 Python 包源下载依赖。运行前安装 **Python 3.12（含 venv 和 pip）**，并准备一个 **PostgreSQL 16** 数据库。初次试运行建议使用空数据库。 [最新版本与更新说明](https://github.com/shiina-makotsu/digital-life/releases/latest)
+Windows 用户可选便携 EXE，ZIP 适合需要连接已有 PostgreSQL 或分别运行服务的部署。Linux 和 macOS 使用各自的 ZIP。 [最新版本与更新说明](https://github.com/shiina-makotsu/digital-life/releases/latest)
 
-## Windows
+## Windows 便携 EXE
 
+双击 `digital-life-版本-windows-x86_64-portable.exe`，确认第一次准备后等待桌宠和控制台打开。包内包含 Python、运行依赖和本地 PostgreSQL，角色会先用本地规则开始生活。默认只有桌宠开启。右键桌宠可打开控制台、试聊或退出数字生命。外部模型和聊天账号在控制台按需配置。
+
+角色资料、聊天存档及数据库位于 `%LOCALAPPDATA%\DigitalLife\data`。程序文件按版本缓存在其旁边的 `app` 目录。移动 EXE 到其他位置可继续使用当前 Windows 用户的资料。同一台电脑重复打开 EXE 时会打开当前控制台。更新使用对应的便携 EXE，并在重开时自动应用已核对的版本。
+
+在桌宠托盘或控制台侧栏点击「退出数字生命」会关闭本地服务并保存数据。启动诊断记录位于数据目录的 `startup.log` 和 `postgres.log`。
+
+## Windows ZIP
+
+ZIP 需要 Python 3.12 和 PostgreSQL 16。运行安装命令时脚本会按依赖锁定文件准备 Python 环境。
 在解压后的应用目录打开 PowerShell，逐条执行：
 
 ```powershell
@@ -24,6 +34,7 @@
 
 ## Linux 与 macOS
 
+运行前准备 Python 3.12 和一个 PostgreSQL 16 数据库。
 Linux 用 `unzip`，macOS 用系统归档实用工具或 `ditto -x -k` 解压，保留二进制权限与符号链接。在解压目录执行以下命令。
 
 ```sh

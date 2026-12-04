@@ -156,3 +156,44 @@ def test_bad_checksum_and_invalid_archive_cannot_select_a_new_version(
     with pytest.raises(manager.UpdateError, match="invalid_update_archive"):
         manager.unzip_package(archive, tmp_path / "extract", NEXT)
     assert not (tmp_path / "extract/outside").exists()
+
+
+def test_portable_updates_use_the_verified_executable(manager, tmp_path, monkeypatch):
+    info = {"version": "0.4.0", "target": "windows-x86_64", "portable": True}
+    name = "digital-life-0.4.1-windows-x86_64-portable.exe"
+    blob = b"MZ portable fixture"
+    metadata = {
+        "tag_name": "v0.4.1",
+        "assets": [
+            {
+                "name": name,
+                "state": "uploaded",
+                "size": len(blob),
+                "digest": "sha256:" + hashlib.sha256(blob).hexdigest(),
+            },
+        ],
+    }
+    package = manager.find_update(
+        info, get=lambda *args, **kwargs: io.BytesIO(json.dumps(metadata).encode())
+    )
+    assert package.filename == name
+    verified = manager.download
+    monkeypatch.setattr(
+        manager,
+        "download",
+        lambda pkg, path, stop: verified(
+            pkg,
+            path,
+            stop,
+            get=lambda *args, **kwargs: io.BytesIO(blob),
+        ),
+    )
+    manager.prepare(tmp_path, package, Event(), automatic=True)
+    exe = manager.boot_portable(tmp_path, info)
+    assert exe and exe.read_bytes() == blob
+    write_record(tmp_path / "policy.json", {"automatic_check": True, "automatic_update": False})
+    assert manager.boot_portable(tmp_path, info) is None
+    manager.prepare(tmp_path, package, Event(), automatic=False)
+    assert manager.boot_portable(tmp_path, info) == exe
+    exe.write_bytes(b"?" * len(blob))
+    assert manager.boot_portable(tmp_path, info) is None

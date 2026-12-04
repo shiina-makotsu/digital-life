@@ -14,6 +14,8 @@ import tomllib
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
+from build_windows_portable import build as build_portable
+
 ROOT = Path(__file__).resolve().parents[1]
 SUPPORTED = {"windows-x86_64", "linux-x86_64", "macos-x86_64", "macos-arm64"}
 DESKTOP_EXECUTABLE = {
@@ -89,12 +91,20 @@ def archive_release(stage: Path, archive: Path) -> None:
                     shutil.copyfileobj(source, target)
 
 
-def build_release(output: Path, expected_target: str | None) -> Path:
+def build_release(
+    output: Path,
+    expected_target: str | None,
+    *,
+    postgres: Path | None = None,
+    makensis: Path | None = None,
+) -> Path:
     if sys.version_info[:2] != (3, 12):
         raise SystemExit("Build with CPython 3.12.")
     target = target_name()
     if target not in SUPPORTED or expected_target not in (None, target):
         raise SystemExit(f"Unsupported or mismatched build target: {target}.")
+    if bool(postgres) != bool(makensis) or (postgres and target != "windows-x86_64"):
+        raise SystemExit("A Windows portable build requires both PostgreSQL and NSIS.")
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     version = project["version"]
     name = f"digital-life-{version}-{target}"
@@ -219,6 +229,8 @@ def build_release(output: Path, expected_target: str | None) -> Path:
         (stage / "release.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
         archive = output / f"{name}.zip"
         archive_release(stage, archive)
+        if postgres is not None and makensis is not None:
+            build_portable(stage, wheel, output, postgres, makensis)
 
     with archive.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -230,8 +242,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", default=ROOT / "dist" / "releases", type=Path)
     parser.add_argument("--expected-target", choices=sorted(SUPPORTED))
+    parser.add_argument("--portable-postgres", type=Path)
+    parser.add_argument("--makensis", type=Path)
     args = parser.parse_args()
-    archive = build_release(args.output.resolve(), args.expected_target)
+    archive = build_release(
+        args.output.resolve(),
+        args.expected_target,
+        postgres=args.portable_postgres,
+        makensis=args.makensis,
+    )
     print(f"Built {archive}")
 
 

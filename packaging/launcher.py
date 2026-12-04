@@ -32,7 +32,11 @@ UPDATE_DIR = CONFIG_ROOT / "updates"
 DESKTOP_RUNTIME = CONFIG_ROOT / "desktop" / "runtime"
 VENV = ROOT / ".venv"
 EXECUTABLES = VENV / ("Scripts" if os.name == "nt" else "bin")
-PYTHON = EXECUTABLES / ("python.exe" if os.name == "nt" else "python")
+BUNDLED_PYTHON = ROOT / "runtime" / "python" / "python.exe"
+PORTABLE = os.name == "nt" and BUNDLED_PYTHON.is_file()
+PYTHON = (
+    BUNDLED_PYTHON if PORTABLE else EXECUTABLES / ("python.exe" if os.name == "nt" else "python")
+)
 ENV_KEY = re.compile(r"DL_[A-Z0-9_]+")
 CHARACTER = "/v1/characters/test-roommate"
 PLUGINS = {
@@ -114,6 +118,9 @@ def configure(database_url: str | None) -> None:
     fixture_tokens["DL_CURSOR_KEY"] = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(
         "ascii"
     )
+    if PORTABLE:
+        fixture_tokens["DL_FIXTURE_DESKTOP_TOKEN"] = secrets.token_urlsafe(36)
+        fixture_tokens["DL_SIMULATED_SOCIAL"] = "1"
     template = (ROOT / "config" / ".env.example").read_text(encoding="utf-8")
     lines = []
     for line in template.splitlines():
@@ -134,7 +141,13 @@ def configure(database_url: str | None) -> None:
 
 def run(*args: str, env: dict[str, str] | None = None, cwd: Path = ROOT) -> None:
     try:
-        subprocess.run(args, cwd=cwd, env=env, check=True)
+        subprocess.run(
+            args,
+            cwd=cwd,
+            env=env,
+            check=True,
+            **({"creationflags": subprocess.CREATE_NO_WINDOW} if PORTABLE else {}),
+        )
     except KeyboardInterrupt:
         raise SystemExit(130) from None
     except subprocess.CalledProcessError as error:
@@ -186,12 +199,14 @@ def desktop_environment() -> dict[str, str]:
     return read_environment()
 
 
-def entrypoint(name: str) -> str:
+def entrypoint(name: str) -> list[str]:
+    if PORTABLE:
+        return [str(PYTHON), "-m", f"digital_life.entrypoints.{name}"]
     extension = ".exe" if os.name == "nt" else ""
     entry = EXECUTABLES / f"digital-life-{name}{extension}"
     if not entry.is_file():
         raise SystemExit("Digital Life is not installed. Run install again.")
-    return str(entry)
+    return [str(entry)]
 
 
 def migrate(environment: dict[str, str]) -> None:
@@ -201,13 +216,16 @@ def migrate(environment: dict[str, str]) -> None:
 def spawn(
     args: list[str], environment: dict[str, str], *, stop_via_pipe: bool = False
 ) -> subprocess.Popen:
+    flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
+    if PORTABLE and Path(args[0]).name.lower() in {"python.exe", "pythonw.exe"}:
+        flags |= subprocess.CREATE_NO_WINDOW
     return subprocess.Popen(
         args,
         cwd=CONFIG_ROOT,
         env=environment,
         stdin=subprocess.PIPE if stop_via_pipe else subprocess.DEVNULL,
         start_new_session=os.name != "nt",
-        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
+        creationflags=flags,
     )
 
 
@@ -329,6 +347,8 @@ def sync_desktop(
                 "DL_DESKTOP_SUPERVISOR_PID": str(os.getpid()),
             }
         )
+        if PORTABLE and environment.get("DL_LOCAL_CONSOLE_DIR"):
+            desktop_env["DL_LOCAL_CONSOLE_DIR"] = environment["DL_LOCAL_CONSOLE_DIR"]
         if surface == "desktop" and environment.get("DL_FIXTURE_DESKTOP_TOKEN"):
             desktop_env["DL_FIXTURE_DESKTOP_TOKEN"] = environment["DL_FIXTURE_DESKTOP_TOKEN"]
         # 桌面进程只收到自己需要的令牌。用户从托盘退出后，本次运行不自动重开。
@@ -358,7 +378,7 @@ def reuse_linux_sandbox() -> None:
         link.replace(candidate)
 
 
-def start(info: dict, *, headless: bool, channel_config: str | None) -> None:
+def start(info: dict, *, headless: bool, channel_config: str | None, console_ready=None) -> None:
     environment = desktop_environment()
     # 运行器由 API 管理，角色停止或再次启动都只改变角色进程。
     environment.update(
@@ -388,7 +408,7 @@ def start(info: dict, *, headless: bool, channel_config: str | None) -> None:
         except OSError:
             print("Could not reuse the configured Linux sandbox.", file=sys.stderr, flush=True)
     migrate(environment)
-    run(entrypoint("seed"), "--desktop-defaults", env=environment, cwd=CONFIG_ROOT)
+    run(*entrypoint("seed"), "--desktop-defaults", env=environment, cwd=CONFIG_ROOT)
     origin = f"http://127.0.0.1:{port}"
     url = origin + CHARACTER
     browser = build_opener(ProxyHandler({}), NoRedirect())
@@ -403,7 +423,7 @@ def start(info: dict, *, headless: bool, channel_config: str | None) -> None:
     desktop_revisions = {}
     updater = None
     try:
-        services["api"] = spawn([entrypoint("api")], environment)
+        services["api"] = spawn(entrypoint("api"), environment)
         until = time.monotonic() + 30
         while True:
             if services["api"].poll() is not None:
@@ -417,13 +437,13 @@ def start(info: dict, *, headless: bool, channel_config: str | None) -> None:
                 time.sleep(0.2)
         if channel_config:
             services["channel"] = spawn(
-                [entrypoint("channel"), "--config", channel_config], environment
+                [*entrypoint("channel"), "--config", channel_config], environment
             )
         # 新版本通过迁移和本地 API 启动后才记为当前版本。配置始终留在原安装目录。
         write_record(UPDATE_DIR / "active.json", {"version": info["version"]})
         updater = spawn(
             [
-                sys.executable,
+                str(PYTHON) if PORTABLE else sys.executable,
                 str(ROOT / "update_manager.py"),
                 str(UPDATE_DIR),
                 str(ROOT / "release.json"),
@@ -432,13 +452,27 @@ def start(info: dict, *, headless: bool, channel_config: str | None) -> None:
             stop_via_pipe=True,
         )
         print(f"Digital Life console: {origin}/console", flush=True)
-        if not headless:
+        if console_ready is not None:
+            console_ready(origin)
+        elif not headless:
             try:
                 webbrowser.open(f"{origin}/console")
             except (OSError, webbrowser.Error):
                 pass  # 无本机默认浏览器时，仍可通过已输出的地址打开控制台。
         previous_error = None
+        local_console = environment.get("DL_LOCAL_CONSOLE_DIR") if PORTABLE else None
         while True:
+            if local_console:
+                directory = Path(local_console)
+                if (directory / "exit").is_file():
+                    return
+                try:
+                    (directory / "open").unlink()
+                except FileNotFoundError:
+                    pass
+                else:
+                    if console_ready is not None:
+                        console_ready(origin)
             channel = services.get("channel")
             if channel and channel.poll() is not None:
                 print(
@@ -536,7 +570,7 @@ def main() -> None:
         migrate(read_environment())
         return
     if args.action == "seed":
-        run(entrypoint("seed"), "--desktop-defaults", env=desktop_environment(), cwd=CONFIG_ROOT)
+        run(*entrypoint("seed"), "--desktop-defaults", env=desktop_environment(), cwd=CONFIG_ROOT)
         return
     if args.action == "start":
         signal.signal(signal.SIGTERM, interrupt)
@@ -546,7 +580,7 @@ def main() -> None:
             raise SystemExit(130) from None
         return
 
-    arguments = [entrypoint(args.action)]
+    arguments = entrypoint(args.action)
     if args.action == "channel":
         arguments.extend(["--config", args.config, "--host", args.host, "--port", str(args.port)])
         if args.check:

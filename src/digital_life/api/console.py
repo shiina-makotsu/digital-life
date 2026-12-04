@@ -14,7 +14,7 @@ from sqlalchemy import text
 from digital_life.adapters.storage.presentation import read_setting, set_setting
 from digital_life.api.channel_accounts import mount_channel_accounts
 from digital_life.api.chatgpt_plan import mount_chatgpt_plan
-from digital_life.api.console_auth import ConsoleSessions, LoginForm
+from digital_life.api.console_auth import ConsoleSessions, LocalTicket, LoginForm
 from digital_life.api.model_settings import Form
 from digital_life.api.server_management import mount_server_management
 from digital_life.cursors import CursorScope
@@ -91,6 +91,8 @@ def mount_console(
         "integrations": settings.integrations_enabled,
         "presentation": settings.life_enabled,
         "updates": updates,
+        "local-launcher": settings.local_console_dir is not None
+        and settings.console_origin is None,
     }
     flags_text = " ".join(f'data-{key}="{int(value)}"' for key, value in flags.items())
 
@@ -121,6 +123,19 @@ def mount_console(
     @app.post("/console/api/session", include_in_schema=False)
     def sign_in(request: Request, response: Response, form: LoginForm) -> dict:
         return sessions.login(request, response, form)
+
+    @app.post("/console/api/session/local", include_in_schema=False)
+    def sign_in_from_launcher(request: Request, response: Response, form: LocalTicket) -> dict:
+        response.headers["Cache-Control"] = "no-store"
+        return sessions.local_login(request, response, form)
+
+    @app.post("/console/api/application/exit", include_in_schema=False)
+    def exit_local_application(request: Request, session: dict = browser) -> dict:
+        sessions.require_local_console(request)
+        directory = settings.local_console_dir
+        assert directory is not None
+        (directory / "exit").touch(mode=0o600)
+        return {"accepted": True}
 
     @app.get("/console/api/session", include_in_schema=False)
     def whoami(session: dict = browser) -> dict:

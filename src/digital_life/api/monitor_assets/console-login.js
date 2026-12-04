@@ -7,6 +7,22 @@ const errors = {
   console_origin_mismatch: '部署地址与配置的控制台地址不同。',
   console_origin_required: '远程访问需要配置控制台的 HTTPS 地址。',
 };
+const ticket = new URLSearchParams(location.hash.slice(1)).get('ticket');
+if (ticket) {
+  history.replaceState(null, '', location.pathname);
+  form.hidden = true;
+  notice.textContent = '正在打开本机控制台…';
+  notice.hidden = false;
+  void fetch('/console/api/session/local', {
+    method: 'POST', mode: 'same-origin', redirect: 'error',
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ticket}),
+  }).then(response => {
+    if (!response.ok) throw Error();
+    location.replace('/console');
+  }).catch(() => {
+    notice.textContent = '这次本机登录已过期。请再次双击数字生命 EXE，打开新的控制台窗口。';
+  });
+}
 form.addEventListener('submit', async event => {
   event.preventDefault();
   notice.hidden = true;

@@ -283,6 +283,10 @@ function trayMenu() {
       void shell.openExternal(url.href).catch(() => {})
     } }] : []),
     { type: 'separator' },
+    ...(process.env.DL_LOCAL_CONSOLE_DIR ? [
+      { label: '打开控制台', click: () => writeFileSync(join(process.env.DL_LOCAL_CONSOLE_DIR, 'open'), '') },
+      { label: '退出数字生命', click: () => writeFileSync(join(process.env.DL_LOCAL_CONSOLE_DIR, 'exit'), '') },
+    ] : []),
     { label: '退出桌面客户端', click: () => app.quit() },
   ]))
 }

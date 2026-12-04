@@ -108,6 +108,9 @@ jobs:
           & (Join-Path $bin 'initdb.exe') -D $data --auth=trust --username=postgres --encoding=UTF8 --locale=C
           & (Join-Path $bin 'pg_ctl.exe') -D $data -l $log -o '-h 127.0.0.1 -p 55432' -w start
           $bin >> $env:GITHUB_PATH
+          $pgRoot = Split-Path $bin -Parent
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/postgres/postgres/REL_16_16/COPYRIGHT' -OutFile (Join-Path $pgRoot 'COPYRIGHT')
+          "DL_PORTABLE_POSTGRES=$pgRoot" >> $env:GITHUB_ENV
       - run: createdb --host 127.0.0.1 --port ${{ matrix.pg-port }} digital_life_release_smoke
         env:
           PGUSER: ${{ matrix.pg-user }}
@@ -125,10 +128,29 @@ jobs:
           echo 'OPENSSL_STATIC=1' >> "$GITHUB_ENV"
           rustc --version
       - run: python packaging/build_release.py --expected-target ${{ matrix.target }}
+        if: runner.os != 'Windows'
+      - name: Build the Windows archives and portable EXE
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          choco install nsis --no-progress --yes
+          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (-not (Test-Path $nsis)) { $nsis = (Get-Command makensis.exe).Source }
+          python packaging/build_release.py --expected-target windows-x86_64 --portable-postgres "$env:DL_PORTABLE_POSTGRES" --makensis "$nsis"
       - run: xvfb-run -a python packaging/smoke_release.py --gui
         if: runner.os == 'Linux'
       - run: python packaging/smoke_release.py --gui
         if: runner.os != 'Linux'
+      - name: Smoke test the dependency-free Windows launch
+        if: runner.os == 'Windows'
+        run: python packaging/smoke_windows_portable.py
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: windows-portable-acceptance
+          path: dist/windows-portable-acceptance/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: digital-life-${{ matrix.target }}
@@ -176,5 +198,9 @@ jobs:
             test -s "dist/releases/$filename.sha256"
             assets+=("dist/releases/$filename" "dist/releases/$filename.sha256")
           done
+          portable="digital-life-$version-windows-x86_64-portable.exe"
+          test -s "dist/releases/$portable"
+          test -s "dist/releases/$portable.sha256"
+          assets+=("dist/releases/$portable" "dist/releases/$portable.sha256")
           gh release create "$tag" "${assets[@]}" --target "$GITHUB_SHA" \
             --title "Digital Life $tag" --latest --notes-file "$notes"

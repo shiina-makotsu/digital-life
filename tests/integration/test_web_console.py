@@ -4,6 +4,7 @@ import asyncio
 from dataclasses import replace
 from datetime import timedelta
 from time import monotonic, sleep
+from urllib.parse import parse_qs, urlsplit
 
 from conftest import START, TOKENS, start_http
 from sqlalchemy import text
@@ -19,6 +20,7 @@ from digital_life.adapters.models.budget import (
 )
 from digital_life.config import FIXTURE_CHARACTER
 from digital_life.entrypoints.seed import seed_fixture
+from digital_life.local_console import login_url
 from digital_life.plugins.console import ACCOUNTS, SERVER, SKILLS
 from digital_life.plugins.skills import matching_instructions
 from digital_life.runtime.store import RuntimeTransaction
@@ -38,6 +40,26 @@ def login(client, token=TOKENS[0][1].decode()):
         json={"token": token, "character_id": FIXTURE_CHARACTER},
     )
     return response, origin
+
+
+def test_local_startup_login_is_one_time_and_exit_requires_owner(database, tmp_path):
+    *_, settings = database
+    settings = replace(settings, life_enabled=True, local_console_dir=tmp_path)
+    with start_http(settings) as client:
+        origin = str(client.base_url).rstrip("/")
+        headers = {"Origin": origin}
+        url = login_url(origin, tmp_path)
+        ticket = parse_qs(urlsplit(url).fragment)["ticket"][0]
+        assert "?" not in url
+        endpoint = BASE + "/session/local"
+        assert client.post(BASE + "/application/exit", headers=headers).status_code == 401
+        assert client.post(endpoint, json={"ticket": ticket}).status_code == 403
+        response = client.post(endpoint, headers=headers, json={"ticket": ticket})
+        assert response.status_code == 200 and "HttpOnly" in response.headers["Set-Cookie"]
+        assert client.post(endpoint, headers=headers, json={"ticket": ticket}).status_code == 401
+        assert client.get(BASE + "/session").json()["character_id"] == FIXTURE_CHARACTER
+        assert client.post(BASE + "/application/exit", headers=headers).status_code == 200
+        assert (tmp_path / "exit").is_file()
 
 
 def test_owner_login_and_projection_switch_match_wallpaper(database):

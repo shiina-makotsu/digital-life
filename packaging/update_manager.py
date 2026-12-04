@@ -76,7 +76,8 @@ def find_update(current: dict, get=build_opener(AssetRedirect()).open) -> Packag
         or version_key(version) <= version_key(current["version"])
     ):
         return None
-    filename = f"digital-life-{version}-{current['target']}.zip"
+    suffix = "-portable.exe" if current.get("portable") else ".zip"
+    filename = f"digital-life-{version}-{current['target']}{suffix}"
     assets = [
         asset
         for asset in release["assets"]
@@ -206,6 +207,27 @@ def boot_version(directory: Path, current: dict, *, starting: bool) -> Path | No
     return None
 
 
+def boot_portable(directory: Path, current: dict) -> Path | None:
+    active = read_record(directory / "active.json").get("version")
+    pending = read_record(directory / "prepared.json")
+    versions = [active]
+    if not pending.get("automatic") or update_policy(directory)["automatic_update"]:
+        versions.append(pending.get("version"))
+    version = max(versions, key=version_key)
+    if version_key(version) <= version_key(current["version"]):
+        return None
+    target = current["target"]
+    location = release_directory(directory, version, target)
+    program = location / f"digital-life-{version}-{target}-portable.exe"
+    record = read_record(location / "portable.json")
+    if not program.is_file() or program.stat().st_size != record.get("size"):
+        return None
+    with program.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != record.get("sha256"):
+            return None
+    return program
+
+
 def install_candidate(candidate: Path, stop: Event) -> None:
     # 依赖安装留在最终版本目录，虚拟环境中的脚本路径保持有效。
     with subprocess.Popen(
@@ -220,6 +242,20 @@ def install_candidate(candidate: Path, stop: Event) -> None:
 
 
 def prepare(directory: Path, package: Package, stop: Event, *, automatic: bool) -> None:
+    if package.filename.endswith("-portable.exe"):
+        candidate = release_directory(directory, package.version, package.target)
+        candidate.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="portable-update-", dir=candidate) as work:
+            downloaded = Path(work) / package.filename
+            download(package, downloaded, stop)
+            if stop.is_set():
+                raise UpdateError("update_interrupted")
+            downloaded.replace(candidate / package.filename)
+        write_record(candidate / "portable.json", {"size": package.size, "sha256": package.sha256})
+        write_record(
+            directory / "prepared.json", {"version": package.version, "automatic": automatic}
+        )
+        return
     candidate = release_directory(directory, package.version, package.target)
     metadata = read_record(directory / "prepared.json")
     if metadata.get("version") != package.version or not (candidate / ".venv").is_dir():

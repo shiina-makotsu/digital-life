@@ -13,8 +13,9 @@ from sqlalchemy import text
 
 from digital_life.adapters.storage.repository import Repository
 from digital_life.api.model_settings import Form
-from digital_life.config import Settings
+from digital_life.config import FIXTURE_CHARACTER, FIXTURE_OWNER, Settings
 from digital_life.errors import ApplicationError
+from digital_life.local_console import redeem
 
 COOKIE = "digital_life_console"
 SESSION_AGE = 8 * 60 * 60
@@ -25,6 +26,10 @@ READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 class LoginForm(Form):
     character_id: str = Field(min_length=1, max_length=128)
     token: str = Field(min_length=32, max_length=512, repr=False)
+
+
+class LocalTicket(Form):
+    ticket: str = Field(min_length=43, max_length=43, repr=False)
 
 
 def digest(value: bytes) -> bytes:
@@ -48,6 +53,29 @@ class ConsoleSessions:
     def require_origin(self, request: Request) -> None:
         if request.headers.get("origin") != self.origin(request):
             raise ApplicationError(403, "console_origin_mismatch")
+
+    def require_local_console(self, request: Request) -> None:
+        if (
+            self.settings.local_console_dir is None
+            or self.settings.console_origin is not None
+            or request.url.scheme != "http"
+            or request.url.hostname != "127.0.0.1"
+            or request.client is None
+            or request.client.host != "127.0.0.1"
+        ):
+            raise ApplicationError(404, "not_found")
+        self.require_origin(request)
+
+    def local_login(self, request: Request, response: Response, form: LocalTicket) -> dict:
+        self.require_local_console(request)
+        directory = self.settings.local_console_dir
+        assert directory is not None
+        owner = dict(self.settings.tokens).get(FIXTURE_OWNER)
+        if owner is None or not redeem(directory, form.ticket):
+            raise ApplicationError(401, "local_ticket_expired")
+        return self.login(
+            request, response, LoginForm(character_id=FIXTURE_CHARACTER, token=owner.decode())
+        )
 
     def session(self, request: Request) -> dict | None:
         secret = request.cookies.get(COOKIE, "")

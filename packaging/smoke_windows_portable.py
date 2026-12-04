@@ -1,0 +1,170 @@
+"""用干净的用户目录测试已生成的 Windows EXE。"""
+
+import hashlib
+import http.cookiejar
+import json
+import os
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+from urllib.error import URLError
+from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def wait_for(check, description, seconds=120):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        try:
+            result = check()
+            if result:
+                return result
+        except (URLError, OSError, ValueError):
+            pass
+        time.sleep(0.5)
+    raise AssertionError(description)
+
+
+def open_console(python: Path, home: Path, origin: str, step: str, acceptance: Path) -> None:
+    edge = next(
+        (
+            Path(os.environ.get(variable, "")) / "Microsoft/Edge/Application/msedge.exe"
+            for variable in ("ProgramFiles(x86)", "ProgramFiles")
+            if (
+                Path(os.environ.get(variable, "")) / "Microsoft/Edge/Application/msedge.exe"
+            ).is_file()
+        ),
+        None,
+    )
+    if edge is None:
+        raise AssertionError("Microsoft Edge is required on the Windows screenshot runner.")
+    url = subprocess.check_output(
+        [
+            str(python),
+            "-c",
+            "import sys; from pathlib import Path; from digital_life.local_console import login_url; "
+            "print(login_url(sys.argv[1], Path(sys.argv[2])))",
+            origin,
+            str(home / "data" / "console"),
+        ],
+        text=True,
+    ).strip()
+    screenshot = acceptance / (step + ".png")
+    result = subprocess.run(
+        [
+            str(edge),
+            "--headless=new",
+            "--disable-gpu",
+            "--no-first-run",
+            f"--user-data-dir={home / 'browser'}",
+            "--window-size=1280,900",
+            "--virtual-time-budget=9000",
+            f"--screenshot={screenshot}",
+            url,
+        ],
+        capture_output=True,
+        timeout=50,
+    )
+    if result.returncode or not screenshot.is_file() or screenshot.stat().st_size < 10_000:
+        raise AssertionError("The Windows runner did not capture the console.")
+
+
+def main() -> None:
+    (program,) = (ROOT / "dist" / "releases").glob("*-windows-x86_64-portable.exe")
+    acceptance = ROOT / "dist" / "windows-portable-acceptance"
+    acceptance.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="数字生命 portable ") as work:
+        home = Path(work) / "Digital Life"
+        data = home / "data"
+        ready = data / "console" / "ready.json"
+        updates = data / "updates"
+        updates.mkdir(parents=True)
+        (updates / "policy.json").write_text(
+            '{"automatic_check":false,"automatic_update":false}', encoding="utf-8"
+        )
+        environment = {
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith(("DL_", "DIGITAL_LIFE_", "PYTHON", "PG", "VIRTUAL_ENV"))
+        }
+        environment.update(
+            PATH=str(Path(os.environ["SystemRoot"]) / "System32"),
+            DIGITAL_LIFE_PORTABLE_HOME=str(home),
+            DIGITAL_LIFE_PORTABLE_NO_BROWSER="1",
+        )
+
+        def start():
+            # 和双击使用同一个 EXE，/S 只代替首次确认。
+            subprocess.run([str(program), "/S"], env=environment, check=True, timeout=180)
+            return wait_for(
+                lambda: json.loads(ready.read_text(encoding="utf-8")),
+                "portable EXE did not start",
+            )
+
+        def unlock(origin):
+            api = build_opener(ProxyHandler({}), HTTPCookieProcessor(http.cookiejar.CookieJar()))
+            proof = "T" * 43
+            (data / "console" / ("login-" + hashlib.sha256(proof.encode()).hexdigest())).touch()
+
+            def request(path, body=None):
+                encoded = None if body is None else json.dumps(body).encode()
+                req = Request(
+                    origin + path,
+                    data=encoded,
+                    headers={"Origin": origin, "Content-Type": "application/json"},
+                )
+                with api.open(req, timeout=5) as response:
+                    return json.load(response)
+
+            request("/console/api/session/local", {"ticket": proof})
+            state = request("/console/api/snapshot")
+            assert state["display"] == "desktop"
+            return request
+
+        try:
+            live = start()
+            origin = live["origin"]
+            request = unlock(origin)
+            port_info = (data / "postgres16" / "postmaster.pid").read_bytes()
+            python = next(home.glob("app/*/runtime/python/python.exe"))
+            desktop = data / "desktop" / "runtime" / "desktop.json"
+            wait_for(
+                lambda: json.loads(desktop.read_text(encoding="utf-8")).get("state") == "connected",
+                "desktop pet did not connect",
+            )
+            open_console(python, home, origin, "windows-portable-console", acceptance)
+            request("/console/api/application/exit", {})
+            wait_for(lambda: not ready.exists(), "first application did not stop")
+            assert (data / "postgres16" / "PG_VERSION").is_file()
+            live = start()
+            origin = live["origin"]
+            request = unlock(origin)
+            assert (data / "postgres16" / "postmaster.pid").read_bytes() != port_info
+            request("/console/api/application/exit", {})
+            wait_for(lambda: not ready.exists(), "second application did not stop")
+            (acceptance / "result.json").write_text(
+                json.dumps(
+                    {
+                        "portable_size_bytes": program.stat().st_size,
+                        "clean_launch": True,
+                        "persisted_data": True,
+                        "browser_login": True,
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+        except Exception:
+            (data / "console" / "exit").touch()
+            wait_for(lambda: not ready.exists(), "application could not stop", seconds=45)
+            for diagnostic in ("startup.log", "postgres.log"):
+                path = data / diagnostic
+                if path.is_file():
+                    print(path.read_text(encoding="utf-8", errors="replace")[-7000:])
+            raise
+
+
+if __name__ == "__main__":
+    main()
