@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 from hashlib import sha256
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
@@ -195,8 +196,14 @@ def _incoming_reply(
     )
 
 
-def advance_life(tx: RuntimeTransaction, *, simulated_social: bool = False) -> None:
-    advance_room(tx)
+def advance_life(
+    tx: RuntimeTransaction,
+    *,
+    simulated_social: bool = False,
+    cat_enabled=False,
+    game_side: Literal["left", "right"] = "left",
+) -> None:
+    advance_room(tx, cat_enabled=cat_enabled, game_side=game_side)
     targets = (
         conversation_targets(tx, simulated_social=simulated_social)
         if tx.state["sleep_phase"] == "awake"

@@ -26,6 +26,7 @@
     <nav aria-label="接入设置">
       <button id="show-models" aria-pressed="true">模型 API</button>
       <button id="show-chats" aria-pressed="false">会话存档</button>
+      <button id="show-plugins" aria-pressed="false">展示插件</button>
     </nav>
     <section id="models" class="layout">
       <aside class="panel">
@@ -106,6 +107,11 @@
           <button id="more-messages" hidden>加载更早发言</button>
         </section>
       </div>
+    </section>
+    <section id="plugins" class="panel" hidden>
+      <div class="row between"><h2>展示插件</h2><button id="refresh-plugins" type="button">刷新</button></div>
+      <p class="dim">两项分别授权读取生活状态。关闭展示后，角色继续运行。</p>
+      <div id="plugin-list" class="stack"></div>
     </section>
   </div>
 </main>

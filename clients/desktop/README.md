@@ -1,61 +1,37 @@
-# 数字生命桌面客户端
+# Makotsu 桌面客户端
 
-此目录保存 W8.1 的交互与动效原型。当前优先完成核心，桌宠后续直接留在系统桌面，点击才打开互动面板。此原型中的房间窗口用于对照旧验收截图。 [现行路线](../../docs/desktop-room.md)
-
-W8.1 试用版，连接本机 Digital Life 服务。桌宠和普通房间窗口共享一份只读状态。默认桌宠为 Makotsu。窗口关闭、隐藏和退出独立于角色作息。
+默认角色是 Makotsu。桌宠在系统桌面的透明窗口里显示，待机时正面朝向。点击角色可进入已开启的聊天演练，也可查看她正在做什么。拖动角色可移动位置，透明部分交给桌面上的其他程序。生活壁纸预览独立开启，按同一个角色修订展现已提交的活动。 [W8 设计与状态](../../docs/desktop-room.md)
 
 ## 启动
 
-先按 [项目启动说明](../../README.md) 启动本机接入服务。角色活动由独立运行器推进。客户端需要 Node.js 24 和 npm。以下命令在 `clients/desktop` 目录执行。
+先启动本机接入服务和角色运行器。在核心 `.env` 配置两条互不相同的只读令牌，每条至少 32 字节，执行 `digital-life-seed` 补齐授权。打开核心的 `/settings`，用所有者令牌登录，在「展示插件」按需启用桌面宠物和生活壁纸。
 
-```sh
-npm ci
-DL_DESKTOP_TOKEN='本机只读令牌' npm start
-```
+桌面客户端进程也需要相应的环境变量 `DL_DESKTOP_PET_TOKEN` 和 `DL_LIFE_WALLPAPER_TOKEN`。只启用一项时，只需提供那一项的令牌。令牌留在主进程。服务默认是 `http://127.0.0.1:8765`，角色默认是 `test-roommate`，可用 `DL_DESKTOP_URL` 和 `DL_DESKTOP_CHARACTER_ID` 覆盖。地址必须是本机环回。 [核心启动说明](../../README.md) · [展示接口](../../docs/presentation-plugins.md)
 
-Windows PowerShell 等效命令如下。
+源码启动需要 Node.js 24 和 npm。在本目录配置上述变量后执行 `npm ci` 和 `npm start`。
 
-```powershell
-npm ci
-$env:DL_DESKTOP_TOKEN = '本机只读令牌'
-npm start
-```
+从测试候选包启动时，Windows 执行 `Makotsu.exe`，Linux 解压后执行 `Makotsu`，macOS 解压后使用 `Makotsu.app`。需注入进程环境时，macOS 可从终端执行 `Makotsu.app/Contents/MacOS/Electron`。macOS 候选采用临时签名，Linux 桌面依赖发行版提供的 Electron 系统库和沙箱支持。 [候选包和窗体验收](https://github.com/shiina-makotsu/digital-life/actions/workflows/desktop-check.yml)
 
-客户端也识别当前进程已有的 `DL_FIXTURE_READER_TOKEN`。默认连接 `http://127.0.0.1:8765` 上的 `test-roommate`，可以设置 `DL_DESKTOP_URL` 和 `DL_DESKTOP_CHARACTER_ID`。试用入口只允许本机环回地址，令牌留在主进程。退出旧实例后才会加载新的环境配置。
+## 使用
 
-## Makotsu 素材
-
-Makotsu 西服版随客户端分发，首次启动即正面朝向。没有活动时播放正面待机动作，接入服务未配置或未连接时显示同一动作的首帧。走路使用原有的侧向 v4 图集。看书、写字、用电脑、泡茶、做饭、用餐、玩手机、收拾和休息使用各自的日常动作。每种活动只切本地画面，不触发模型调用。断线、窗口隐藏或系统开启减少动效时暂停播放。素材不可读时显示桌宠临时占位。 [图集来源](room/assets/makotsu/README.md)
-
-在桌宠点击「打开房间」。桌宠可从背景区域拖动，托盘可以隐藏、恢复或启用整个桌宠窗口的点击穿透。房间显示睡眠、活动、运行状态和世界时间。断开时保留最后同步的状态，服务恢复后取当前快照并续读事件。桌面显示不产生模型请求。
-
-## 日常动作
-
-清醒空闲时按房间时间穿插蹲坐、坐椅子、趴着、伸懒腰等动作，桌宠和房间使用同一套时间规则。正面站立是启动时的姿势，也是两次动作之间的常态。睡眠和正在进行的活动优先显示原本的动作。姿势切换由桌面渲染器完成，核心的活动记录、模型用量和日程均按原有流程推进。
-
-从房间内展开「动作预览」可查看 22 种姿势、起身和表情动作，包括点头、摇头、挥手和弯腰捡物。选择「跟随房间」或收起预览可以返回当前活动。系统开启减少动效时，预览会停在动作代表帧。 [动作清单与来源](room/assets/makotsu/README.md)
+- 桌宠配置并授权后随客户端加载。托盘可以显示、隐藏或切换桌宠的点击穿透。
+- 在托盘选择「生活壁纸预览」打开场景。角色活动、睡眠、房间时钟与已提交游戏帧显示在预览窗口里。系统图标层挂载单独验收。
+- 临时断线时保持最后一次同步的画面。核心撤回插件授权时关闭对应显示窗口。重新启用授权以后，从托盘再打开即可恢复。
+- 动效使用随包的正面待机图集，包括蹲坐、坐椅子、趴着、侧躺、伸懒腰、点头、整理衣服等。锁屏、挂起、隐藏及减少动效时会暂停相应刷新或动画。 [Makotsu 图集](room/assets/makotsu/README.md)
 
 ## 聊天演练
 
-在隔离的本机测试配置中，将 `DL_FIXTURE_DESKTOP_TOKEN` 设为另一条至少 32 个字符的合成令牌，并设 `DL_SIMULATED_SOCIAL=1`。重新运行 `digital-life-seed`，再用相同的配置启动 API 和运行器。角色醒着时可以参与演练。启动桌面端的进程同时继承原来的只读令牌和 `DL_FIXTURE_DESKTOP_TOKEN`。在房间或托盘点击「聊天演练」才会打开独立窗口。
+同一配置下启用 `DL_SIMULATED_SOCIAL=1`，为核心及桌面进程配好独立的 `DL_FIXTURE_DESKTOP_TOKEN`，然后重新运行 `digital-life-seed` 并重启。角色能根据当下活动选择回应、稍后再聊或保持安静。作用域为合成角色 `test-roommate`、账号 `sim-desktop-account` 和私聊 `sim-desktop-private`，收件和递送可在离线测试环境回放。
 
-消息走现有收件 API，作用域限定为 `test-roommate` 的 `sim-desktop-account` / `sim-desktop-private`。角色可根据作息、活动、情绪和社交节律选择回复、稍后回复或保持安静。后端沿用规则和模拟模型。窗口可见时读取待递送消息，显示回复后提交递送回执。由桌面打开的演练不会经过 Telegram 或 OneBot。
+先前的普通房间窗与动作预览供开发者对照。设置 `DL_DESKTOP_LEGACY_REHEARSAL=1` 和旧的 `DL_DESKTOP_TOKEN` 可以开启原型；此设置适合复跑旧演练和动作预览。
 
-| 情况 | 窗口行为 |
-| --- | --- |
-| 断线或提交结果不明 | 保留草稿。用户再次发送同一草稿时复用请求 ID 和原时间，服务器受理过的消息幂等返回。 |
-| 最小化或关闭窗口 | 不继续领取回复。再次打开同一进程的窗口可继续写草稿。 |
-| 授权失效 | 停用聊天并清空当前显示的记录。 |
-| 退出桌面进程 | 窗口草稿与至多 50 条会话气泡随进程清理。后端入站与回执按现有存储策略处理。 |
-
-## 验证及范围
+## 验证
 
 ```sh
 npm test
+node smoke.js
+python package_desktop.py
+node smoke.js --plugins --packaged
 ```
 
-测试覆盖状态裁剪、事件流、重连、演练权限、重复提交及递送确认。W8.1 交付只读桌宠、普通房间窗和独立演练窗口。真实桌面聊天、动态壁纸和本机工作区各走后续阶段验收。Windows、macOS、Linux 上的焦点、屏幕和桌面整合行为按各自环境验证。 [W8 设计与开工验收](../../docs/desktop-room-review.md)
-
-桌面 CI 会启动真实的 Electron 窗口。先验收接入服务尚无响应时的 Makotsu 待机画面，再通过 SSE 从看书切换到泡茶，两次状态都核对桌宠和房间窗的实际动画。演练使用固定的 HTTP 输入截取聊天窗，PostgreSQL 集成测试另行验证真实收件、角色决策与递送回执。每个平台工作流附件包含窗口截图与记录提交、运行编号和状态修订的 `acceptance.json`。可在 `clients/desktop` 运行 `node smoke.js` 复跑，或在 [桌面验收工作流](https://github.com/shiina-makotsu/digital-life/actions/workflows/desktop-check.yml) 下载 CI 结果。
-
-Linux 验收环境安装了 Noto CJK 字体，以便直接核对中文状态。本机界面出现方框时，请安装发行版提供的中文字体。
+验收工作流为 Windows、Linux 及两种 macOS 架构构建候选包。`smoke.js` 实际启动 Electron，验证内置角色和动作图集、两份独立授权及投影一致性，输出 PNG 和附带提交号、运行号、状态修订的验收记录。多显示器 DPI、系统图标层和 Linux 窗口协议的差异单列验证。

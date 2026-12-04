@@ -7,6 +7,7 @@ from threading import Event
 from sqlalchemy.exc import DBAPIError
 
 from digital_life.adapters.storage.database import make_engine, verify_database
+from digital_life.cognition.persona import Persona
 from digital_life.config import FIXTURE_CHARACTER, Settings
 from digital_life.runtime.life import advance_life
 from digital_life.runtime.store import RuntimeTransaction
@@ -20,6 +21,7 @@ def main() -> None:
     parser.add_argument("--character-id", default=FIXTURE_CHARACTER)
     args = parser.parse_args()
     settings = Settings.from_environment()
+    game_side = Persona.load(settings.persona_path).preferred_game_side
     engine = make_engine(settings.database_url)
     stop = Event()
 
@@ -30,7 +32,12 @@ def main() -> None:
     signal.signal(signal.SIGTERM, request_stop)
 
     def life_tick(tx: RuntimeTransaction) -> None:
-        advance_life(tx, simulated_social=settings.simulated_social_enabled)
+        advance_life(
+            tx,
+            simulated_social=settings.simulated_social_enabled,
+            cat_enabled=settings.cat_enabled,
+            game_side=game_side,
+        )
 
     worker = RuntimeWorker(
         engine,

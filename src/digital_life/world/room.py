@@ -1,12 +1,22 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 
 from digital_life.adapters.storage.repository import utc_text
+from digital_life.cognition.policy import Affect
 from digital_life.runtime.store import RuntimeTransaction, json_value
+from digital_life.world.domestic import (
+    assemble,
+    care_for_cat,
+    finish_device,
+    maintain_server,
+    start_device,
+)
+from digital_life.world.game import FRAME_PERIOD, TOTAL_FRAMES, game_view, new_game, progress_game
 from digital_life.world.policy import (
     ACTIVITIES,
     DRAFT_NOTES,
@@ -14,6 +24,7 @@ from digital_life.world.policy import (
     INITIAL_INVENTORY,
     INITIAL_OBJECTS,
     INITIAL_PROJECT,
+    LEISURE,
     choose_background,
     choose_primary,
     has_materials,
@@ -29,6 +40,7 @@ class Room:
     project: dict
     objects: dict
     last_meter_at: datetime
+    game_side: Literal["left", "right"] = "left"
 
     @classmethod
     def load(cls, tx: RuntimeTransaction) -> "Room":
@@ -65,7 +77,12 @@ class Room:
                 .one()
             )
         return cls(
-            tx, row["inventory"], row["body"], row["project"], row["objects"], row["last_meter_at"]
+            tx,
+            {**INITIAL_INVENTORY, **row["inventory"]},
+            row["body"],
+            row["project"],
+            {**INITIAL_OBJECTS, **row["objects"]},
+            row["last_meter_at"],
         )
 
     def save(self) -> None:
@@ -86,7 +103,9 @@ class Room:
             },
         )
 
-    def meter(self) -> None:
+    def meter(self, *, cat_enabled=False) -> None:
+        if cat_enabled and self.objects["cat"] is None:
+            self.objects["cat"] = {"hunger": 40, "play_need": 25}
         elapsed = self.tx.now.astimezone(UTC) - self.last_meter_at.astimezone(UTC)
         intervals = int(elapsed.total_seconds()) // 600
         if intervals <= 0:
@@ -110,7 +129,18 @@ class Room:
             100, max(0, self.body["energy"] + 3 * slept - (intervals - slept))
         )
         self.body["bathroom_need"] = min(100, self.body["bathroom_need"] + 2 * (intervals - slept))
+        if cat_enabled:
+            cat = self.objects["cat"]
+            cat["hunger"] = min(100, cat["hunger"] + intervals)
+            cat["play_need"] = min(100, cat["play_need"] + 2 * (intervals - slept))
         self.last_meter_at = end
+
+    def affect(self) -> Affect | None:
+        value = self.tx.connection.execute(
+            text("SELECT state FROM cognition_state WHERE character_id = :character"),
+            {"character": self.tx.character},
+        ).scalar_one_or_none()
+        return Affect(**value) if value else None
 
     def recently_woke(self) -> bool:
         # A successful wake must remain observable, including during nominal bedtime.
@@ -193,6 +223,14 @@ class Room:
                 "total": len(DRAFT_NOTES),
                 "unit": "checkpoints",
             }
+        if activity["kind"] == "game" and self.objects["game"]:
+            match = game_view(self.objects["game"])
+            result["game"] = match
+            result["progress"] = {
+                "current": match["frame"],
+                "total": match["total"],
+                "unit": "frames",
+            }
         if activity["result_summary"]:
             result["result_summary"] = activity["result_summary"]
         return result
@@ -208,7 +246,12 @@ class Room:
 
     def start(self, kind: str, key: str) -> bool:
         spec = ACTIVITIES[kind]
-        if not self.available(kind) or not has_materials(self.inventory, kind):
+        first_assembly = kind == "assemble_model" and self.objects["model_kit"] is None
+        if (
+            not self.available(kind)
+            or not has_materials(self.inventory, kind)
+            or (first_assembly and self.inventory["model_kits"] == 0)
+        ):
             return False
         activity = (
             self.tx.connection.execute(
@@ -236,6 +279,14 @@ class Room:
         self.claim(activity)
         if spec.materials:
             self.change_inventory({item: -count for item, count in spec.materials}, activity)
+        if first_assembly:
+            self.change_inventory({"model_kits": -1}, activity)
+            self.objects["model_kit"] = []
+        if kind == "game":
+            self.objects["game"] = new_game(activity, self.tx.now, self.game_side)
+        if kind in ("use_phone", "use_computer"):
+            details = start_device(self.objects, activity)
+            self.record_operation(activity, "opened", details)
         if kind == "draft" and not self.project["checkpoints"]:
             self.tx.emit(
                 "room.goal_selected",
@@ -264,6 +315,11 @@ class Room:
         spec = ACTIVITIES[activity["kind"]]
         if not self.available(activity["kind"]):
             return False
+        duration = timedelta(seconds=spec.duration)
+        if activity["kind"] == "game":
+            game = self.objects["game"]
+            game["settled_at"] = utc_text(self.tx.now)
+            duration = (TOTAL_FRAMES - game["frame"]) * FRAME_PERIOD
         self.tx.connection.execute(
             text("""
             UPDATE room_activities SET status = 'running', due_at = :due
@@ -272,7 +328,7 @@ class Room:
             {
                 "character": self.tx.character,
                 "activity": activity["activity_id"],
-                "due": self.tx.now + timedelta(seconds=spec.duration),
+                "due": self.tx.now + duration,
             },
         )
         self.claim(activity)
@@ -312,6 +368,18 @@ class Room:
         self.release(activity)
         activity.update(status="completed", result_summary=summary)
         self.publish(activity)
+
+    def record_operation(self, activity: dict, phase: str, result: dict) -> None:
+        self.tx.emit(
+            "room.operation_recorded",
+            {
+                "activity_id": activity["activity_id"],
+                "activity_kind": activity["kind"],
+                "environment": "virtual_room",
+                "phase": phase,
+                "result": result,
+            },
+        )
 
     def apply_result(self, activity: dict, day: str) -> str:
         kind = activity["kind"]
@@ -358,14 +426,29 @@ class Room:
         if kind == "craft":
             self.objects["craft_steps"] += 1
             return f"虚拟手工活动保存检查点 {self.objects['craft_steps']}"
-        device = "phone" if kind == "use_phone" else "computer"
-        count = (self.objects[device] or {}).get("sessions", 0) + 1
-        self.objects[device] = {"application": "room_notebook", "sessions": count}
-        return "虚拟设备的本地笔记页面已记录一次浏览"
+        if kind == "game":
+            game = game_view(self.objects["game"])
+            summary = f"本局完成 · {game['frame']} 帧，执行 {game['hand_inputs']} 次方向输入"
+            outcome = game
+        elif kind == "assemble_model":
+            summary, outcome = assemble(self.objects)
+        elif kind == "maintain_server":
+            summary, outcome = maintain_server(self.objects)
+        elif kind in ("feed_cat", "play_with_cat"):
+            summary, outcome = care_for_cat(self.objects["cat"], kind)
+        elif kind in ("use_phone", "use_computer"):
+            summary, outcome = finish_device(self.objects, self.project, activity)
+        else:
+            raise ValueError(f"Unsupported room activity: {kind}")
+        self.record_operation(activity, "completed", outcome)
+        return summary
 
 
-def advance_room(tx: RuntimeTransaction) -> None:
+def advance_room(
+    tx: RuntimeTransaction, *, cat_enabled=False, game_side: Literal["left", "right"] = "left"
+) -> None:
     room = Room.load(tx)
+    room.game_side = game_side
     if tx.now < room.last_meter_at:
         return
     before = json_value(
@@ -373,12 +456,14 @@ def advance_room(tx: RuntimeTransaction) -> None:
     )
     local = tx.now.astimezone(ZoneInfo(tx.state["world_timezone"]))
     day = local.date().isoformat()
-    room.meter()
+    room.meter(cat_enabled=cat_enabled)
     running = room.activities("primary")
     active = running[0] if running else None
     public = tx.state["activity"] or {}
     if active and (
         tx.state["sleep_phase"] != "awake"
+        or (tx.state["mode"] == "brain_only" and active["kind"] == "game")
+        or (not cat_enabled and active["kind"] in ("feed_cat", "play_with_cat"))
         or (public.get("activity_id") == active["activity_id"] and public.get("status") == "paused")
     ):
         room.pause(active)
@@ -394,7 +479,7 @@ def advance_room(tx: RuntimeTransaction) -> None:
                 room.pause(active)
             tx.sleep("sleeping")
         else:
-            advance_awake(room, local, active)
+            advance_awake(room, local, active, cat_enabled=cat_enabled)
     after = json_value(
         (room.inventory, room.body, room.project, room.objects, utc_text(room.last_meter_at))
     )
@@ -402,41 +487,51 @@ def advance_room(tx: RuntimeTransaction) -> None:
         room.save()
 
 
-def advance_awake(room: Room, local: datetime, active: dict | None) -> None:
+def advance_awake(room: Room, local: datetime, active: dict | None, *, cat_enabled=False) -> None:
     day = local.date().isoformat()
+    game_enabled = room.tx.state["mode"] != "brain_only"
     background = choose_background(room, local)
     if background:
         purpose = "tea" if room.objects["meal_day"] == day else "meal"
         if purpose == "tea" or not room.meal_in_progress():
             room.start(background, f"{background}:{day}:{purpose}")
+    if active and active["kind"] == "game":
+        game = room.objects["game"]
+        changed = progress_game(game, room.tx.now)
+        if game["frame"] == TOTAL_FRAMES:
+            room.finish(active, day)
+        elif changed:
+            room.publish(active)
+        return
     if active and active["due_at"] <= room.tx.now:
         room.finish(active, day)
         return
-    desired = choose_primary(room, local, boiling=bool(room.activities("background")))
+    desired = choose_primary(
+        room,
+        local,
+        boiling=bool(room.activities("background")),
+        cat_enabled=cat_enabled,
+        game_enabled=game_enabled,
+        affect=room.affect() if active is None else None,
+    )
     if active:
         if active["kind"] != "draft" or desired not in (
             "bathroom",
             "eat_noodles",
             "eat_meal",
             "prepare_noodles",
+            "feed_cat",
         ):
             return
         room.pause(active)
-    paused = room.activities("primary", "paused")
+    paused = [
+        item
+        for item in room.activities("primary", "paused")
+        if (cat_enabled or item["kind"] not in ("feed_cat", "play_with_cat"))
+        and (game_enabled or item["kind"] != "game")
+    ]
     waiting = next((item for item in paused if item["kind"] == desired), None)
-    if (
-        waiting is None
-        and paused
-        and desired
-        in (
-            None,
-            "read",
-            "clean",
-            "craft",
-            "use_phone",
-            "use_computer",
-        )
-    ):
+    if waiting is None and paused and (desired is None or desired == "clean" or desired in LEISURE):
         waiting = paused[0]
     if waiting and room.resume(waiting):
         return
@@ -444,11 +539,11 @@ def advance_awake(room: Room, local: datetime, active: dict | None) -> None:
         return
     if desired == "draft":
         key = f"draft:{len(room.project['checkpoints']) + 1}"
-    elif desired in ("read", "craft", "use_phone", "use_computer"):
+    elif desired in LEISURE:
         key = f"{desired}:{day}:{local.hour // 2}"
-    elif desired == "bathroom":
-        key = f"bathroom:{day}:{local.hour}"
+    elif desired in ("bathroom", "feed_cat"):
+        key = f"{desired}:{day}:{local.hour}"
     else:
         key = f"{desired}:{day}"
-    if room.start(desired, key) and desired in ("read", "craft", "use_phone", "use_computer"):
+    if room.start(desired, key) and desired in LEISURE:
         room.objects["leisure_slot"] = f"{day}:{local.hour // 2}"

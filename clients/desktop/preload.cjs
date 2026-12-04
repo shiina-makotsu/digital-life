@@ -12,4 +12,12 @@ contextBridge.exposeInMainWorld('roomDesktop', Object.freeze({
   showPet: () => ipcRenderer.invoke('room:show-pet'),
   chatAvailable: () => ipcRenderer.invoke('room:chat-available'),
   openChat: () => ipcRenderer.invoke('room:open-chat'),
+  onPointer: (listener) => {
+    const receive = (_event, value) => listener(value)
+    ipcRenderer.on('room:pointer', receive)
+    return () => ipcRenderer.removeListener('room:pointer', receive)
+  },
+  reportHit: (hit) => ipcRenderer.invoke('room:hit-test', hit),
+  movePet: (delta) => ipcRenderer.invoke('room:move-pet', delta),
+  readSprite: (name) => ipcRenderer.invoke('room:read-sprite', name),
 }))

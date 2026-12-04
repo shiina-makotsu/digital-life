@@ -1,6 +1,6 @@
 # W8 系统桌面与生活壁纸
 
-设计修订 3，2026-12-04。优先完成核心验收。接入服务和角色运行器承载一个角色、一个连续生活世界。桌宠和生活壁纸作为各自可开关的内置插件读取这个世界。 [项目基线修订 4](../schemas/project-baseline.v1.json) · [核心开工门槛](core-readiness.md)
+设计修订 4，2026-12-04。接入服务和角色运行器承载一个角色、一个连续生活世界。桌宠和生活壁纸作为各自可开关的内置插件读取这个世界。桌宠透明窗口与壁纸预览共用角色投影，系统壁纸挂载单独验收。 [项目基线修订 7](../schemas/project-baseline.v1.json) · [核心实施状态](core-readiness.md)
 
 已确认 W8-D01 A、W8-D02 A、W8-D03 A。B、C 的升级条件及共用接口见 [W8 调研、决策与开工验收](desktop-room-review.md)。
 
@@ -32,7 +32,7 @@
 
 ## 核心、客户端与电脑能力
 
-两种插件使用 `/v1/characters/{character_id}/life`，在同一读快照取得 `character_id`、`state_revision`、世界时间、活动和轨迹游标。动作素材缺失时可用通用姿势，已提交活动名称和证据仍来自核心。离线显示最后同步状态。重连从游标继续，失效时重新取快照。当前桌面代码作为先前的动效与独立聊天演练原型保留，后续宿主依据新的插件契约接入。 [生活投影语义](presentation-plugins.md)
+两种插件使用 `/v1/characters/{character_id}/life`，在同一读快照取得 `character_id`、`state_revision`、世界时间、活动和轨迹游标。动作素材缺失时可用通用姿势，已提交活动名称和证据仍来自核心。离线显示最后同步状态。重连从游标继续，失效时重新取快照。若插件授权撤回，桌面客户端会关闭该显示面并清掉旧画面。 [生活投影语义](presentation-plugins.md)
 
 核心确认角色活动，宿主确认画面是否实际挂载。计划中的本机回执至少包含 `host_id`、`surface_id`、`host_generation`、`state_revision` 和关联请求 ID。当前画面对齐最新代次。互动面板使用聊天自己的权限与会话，桌宠和壁纸各持一条只读连接。
 
@@ -50,7 +50,15 @@
 | W8.2 生活壁纸 | 验证图标层、Explorer 重启、多屏 DPI 与退出恢复。按原场景、实际事件和世界时间播放。 | 支持系统嵌入才开放动态呈现。失败时恢复原系统壁纸，托盘说明原因。 |
 | W8.3 电脑工作区与其他系统 | 在前两项通过后验证授予目录及一个能核实的本机动作，覆盖 macOS 两种架构和已验证的 Linux 桌面环境。 | 能力按各平台验收开放。聚焦和多空间行为参考 [AppKit](https://developer.apple.com/documentation/appkit/nswindow/collectionbehavior-swift.struct/canjoinallspaces) 和 [Electron 窗体接口](https://www.electronjs.org/docs/latest/api/browser-window/)。 |
 
-Windows 的 [IDesktopWallpaper 接口](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-idesktopwallpaper-setwallpaper)用于设置壁纸图片。动态绘制另行评估宿主或本地播放适配。桌宠的无边框、输入穿透和进程隔离原型参考 [Electron 窗体交互文档](https://www.electronjs.org/docs/latest/tutorial/custom-window-interactions)和 [Electron 沙箱文档](https://www.electronjs.org/docs/latest/tutorial/sandbox)。上述库和宿主尚未引入当前项目的依赖。
+Windows 的 [IDesktopWallpaper 接口](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-idesktopwallpaper-setwallpaper)用于设置壁纸图片。动态绘制另行评估宿主或本地播放适配。桌宠使用 Electron 透明窗口及素材像素命中，用光标位置切换穿透，角色表情与动作独立于后台运行。Electron 已加入桌面客户端，隔离并限制渲染器的文件与进程权限。 [Electron 窗体交互](https://www.electronjs.org/docs/latest/tutorial/custom-window-interactions) · [Electron 沙箱](https://www.electronjs.org/docs/latest/tutorial/sandbox)
+
+## 当前效果
+
+壁纸预览显示同一条生活投影。下图由预览渲染器读取本地运行器提交的游戏状态生成，角色与障碍对应观测台的同一帧。当前桌面候选包可预览，不修改系统壁纸设置。 [同帧观测台](room-behavior.md) · [安装与演练](../clients/desktop/README.md)
+
+![生活壁纸预览的本地实际画面](images/wallpaper-preview.png)
+
+![默认 Makotsu 正面待机，透明桌宠渲染](images/desktop-pet.png)
 
 ## 验收与资源消耗
 

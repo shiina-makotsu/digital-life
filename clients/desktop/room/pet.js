@@ -5,6 +5,8 @@ const activityClips = new Map([
   ['brew_tea', 'pouring'], ['boil_water', 'pouring'], ['cook', 'cooking'], ['prepare_noodles', 'cooking'],
   ['drink_tea', 'drinking'], ['eat_noodles', 'eating'], ['eat_meal', 'eating'],
   ['use_phone', 'phone'], ['clean', 'cleaning'], ['order_food', 'delivery'], ['bathroom', 'walk'],
+  ['assemble_model', 'crafting'], ['maintain_server', 'computer'], ['game', 'computer'],
+  ['feed_cat', 'squat_down'], ['play_with_cat', 'crouched_rest'],
 ])
 
 const atlasRows = {
@@ -112,8 +114,8 @@ function canUseEverydayMotion(snapshot) {
   return snapshot?.sleep_phase === 'awake' && snapshot.activity?.status !== 'running'
 }
 
-function startPetPlayer(canvas) {
-  const ctx = canvas.getContext('2d')
+function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) {
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
   const images = new Map()
   let selected
   let current
@@ -123,9 +125,12 @@ function startPetPlayer(canvas) {
 
   function load(name) {
     if (!images.has(name)) {
-      const sprite = new Image()
-      sprite.src = `assets/makotsu/${name}`
-      images.set(name, sprite.decode().then(() => sprite).catch(() => null))
+      images.set(name, (async () => {
+        const sprite = new Image()
+        sprite.src = await spriteUrl(name)
+        await sprite.decode()
+        return sprite
+      })().catch(() => null))
     }
     return images.get(name)
   }

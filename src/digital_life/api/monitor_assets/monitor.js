@@ -10,7 +10,8 @@ const labels = {
     draft: "写草稿", boil_water: "烧水", prepare_noodles: "煮泡面", eat_noodles: "吃泡面",
     brew_tea: "泡茶", drink_tea: "喝茶", read: "阅读", clean: "整理房间", craft: "做手工",
     use_phone: "使用手机", use_computer: "使用电脑", bathroom: "如厕", cook: "做饭",
-    order_food: "等外卖", eat_meal: "用餐"
+    order_food: "等外卖", eat_meal: "用餐", game: "打内置游戏", maintain_server: "维护虚拟服务器",
+    assemble_model: "拼胶", feed_cat: "喂虚拟猫", play_with_cat: "逗虚拟猫"
   },
   activityState: {running: "进行中", paused: "已暂停", completed: "已完成", failed: "未完成", cancelled: "已取消"},
   alarm: {armed: "待触发", fired: "已触发", cancelled: "已取消", missed: "已错过"},
@@ -18,6 +19,7 @@ const labels = {
     "activity.changed": "活动变化", "room.background_changed": "后台活动变化",
     "room.goal_selected": "选定目标", "room.draft_checkpoint": "保存草稿进度",
     "room.inventory_changed": "库存变化", "sleep.changed": "休眠变化", "mode.changed": "运行模式变化",
+    "room.operation_recorded": "物件操作记录",
     "message.received": "收到消息", "message.delivery_changed": "递送变化",
     "wake_alarm.changed": "唤醒计划变化", "observation.recorded": "记录观察"
   },
@@ -163,13 +165,31 @@ function renderSnapshot(session, snapshot) {
       el("activity-progress").max = total;
       el("activity-progress").value = Math.max(0, Math.min(total, progress.current));
     }
-    const unit = progress.unit === "checkpoints" ? "个检查点" : (progress.unit || "");
+    const unit = {checkpoints: "个检查点", frames: "帧"}[progress.unit] || progress.unit || "";
     el("activity-progress-text").textContent = progress.current + (total !== null ? " / " + total : "") + " " + unit;
   }
+  renderGame(activity?.game);
   const observed = fullTime(snapshot.observed_at, zone);
   el("snapshot-observed").textContent = "观测于 " + observed + " · 状态修订 " + snapshot.state_revision;
   el("snapshot-observed").removeAttribute("data-stale");
   renderControls(session);
+}
+
+function renderGame(game) {
+  const screen = el("game-screen");
+  screen.hidden = !game || !Number.isInteger(game.frame) || game.frame < 1;
+  if (screen.hidden) return;
+  const track = el("game-lanes");
+  track.setAttribute("aria-label", "角色在第 " + (game.lane + 1) + " 道，障碍在第 " + (game.blocked_lane + 1) + " 道");
+  track.replaceChildren(...[0, 1, 2].map(index => {
+    const cell = document.createElement("span");
+    cell.className = "game-lane";
+    cell.dataset.player = String(index === game.lane);
+    cell.dataset.obstacle = String(index === game.blocked_lane);
+    cell.textContent = index === game.lane ? "角色" : index === game.blocked_lane ? "障碍" : "·";
+    return cell;
+  }));
+  el("game-record").textContent = "实际方向输入 " + game.hand_inputs + " 次 · 碰撞 " + game.collisions + " 次";
 }
 
 function renderEvents(session) {

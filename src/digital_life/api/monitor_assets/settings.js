@@ -21,6 +21,7 @@ const errors = {
   social_agenda_changed: "计划已变化或到期，请展开计划查看最新状态。",
   social_delivery_started: "这条发言已进入发送阶段或已有回执。",
   invalid_social_deferral: "延后时间超出了计划有效期。",
+  plugin_connection_changed: "连接开关已被其他操作修改，列表已刷新。",
 };
 const media = {image: "识图", video: "视频", audio: "音频"};
 const probeLabels = {
@@ -356,12 +357,14 @@ function disconnect() {
   el("connect").hidden = false;
   el("connected").hidden = true;
   el("workspace").hidden = true;
+  el("plugin-list").replaceChildren();
   clearArchive();
 }
 function showSection(section) {
-  el("models").hidden = section !== "models";
-  el("chats").hidden = section !== "chats";
-  for (const id of ["models", "chats"]) el("show-" + id).setAttribute("aria-pressed", String(section === id));
+  for (const id of ["models", "chats", "plugins"]) {
+    el(id).hidden = section !== id;
+    el("show-" + id).setAttribute("aria-pressed", String(section === id));
+  }
 }
 el("disconnect").addEventListener("click", disconnect);
 el("show-models").addEventListener("click", () => showSection("models"));
@@ -369,6 +372,32 @@ el("show-chats").addEventListener("click", () => {
   showSection("chats");
   void perform(() => loadChats(true));
 });
+el("show-plugins").addEventListener("click", () => {
+  showSection("plugins");
+  void perform(loadPlugins);
+});
+el("refresh-plugins").addEventListener("click", (event) => void perform(loadPlugins, event.currentTarget));
+
+async function loadPlugins() {
+  const {plugins} = await api("/presentation-plugins");
+  el("plugin-list").replaceChildren(...plugins.map(plugin => {
+    const item = node("article", undefined, "row between memory-card");
+    const name = node("strong", plugin.manifest.name);
+    const status = node("span", plugin.enabled ? "已启用" : "已关闭", "pill");
+    const control = button(plugin.enabled ? "关闭" : "启用", event => void perform(async () => {
+      try {
+        await api("/presentation-plugins/" + uri(plugin.manifest.plugin_id), "PUT", {
+          enabled: !plugin.enabled, if_revision: plugin.connection_revision,
+        });
+      } finally {
+        await loadPlugins();
+      }
+    }, event.currentTarget));
+    control.setAttribute("aria-label", control.textContent + plugin.manifest.name);
+    item.append(name, status, control);
+    return item;
+  }));
+}
 el("new-provider").addEventListener("click", () => selectProvider(null));
 el("preset").addEventListener("change", () => {
   const preset = state.models.presets.find(item => item.id === el("preset").value);

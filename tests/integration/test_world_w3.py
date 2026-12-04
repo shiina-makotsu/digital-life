@@ -26,13 +26,13 @@ def seed_awake(engine):
         )
 
 
-def tick(engine, when, *, sleep=None, cause=None, advance=True):
+def tick(engine, when, *, sleep=None, cause=None, advance=True, cat_enabled=False):
     with engine.begin() as connection:
         tx = RuntimeTransaction(connection, FIXTURE_CHARACTER, when)
         if sleep:
             tx.sleep(sleep, cause)
         if advance:
-            advance_room(tx)
+            advance_room(tx, cat_enabled=cat_enabled)
         return tx.state
 
 
@@ -270,3 +270,106 @@ def test_w3_meal_fallback_tracks_available_materials_and_real_completion(
             """)
         ).all()
     assert meals == ([(action, "completed"), ("eat_meal", "completed")] if action else [])
+
+
+def prepare_leisure(engine, when):
+    seed_awake(engine)
+    with engine.begin() as connection:
+        room = Room.load(RuntimeTransaction(connection, FIXTURE_CHARACTER, when))
+        room.project["checkpoints"] = [
+            {"day": "2026-12-03", "revision": revision} for revision in range(1, 6)
+        ]
+        room.objects.update(meal_day="2026-12-03", clean_day="2026-12-03", tea_day="2026-12-03")
+        room.save()
+
+
+def test_w3_game_has_real_frames_and_resume_keeps_activity_and_receipt(database):
+    _, engine, _, _ = database
+    evening = START + timedelta(hours=9)
+    prepare_leisure(engine, evening)
+    first = tick(engine, evening)["activity"]
+    assert first["kind"] == "game" and first["game"]["frame"] == 1
+    assert accepts_schema("Activity", first)
+    active = tick(engine, evening + timedelta(seconds=35))["activity"]
+    assert active["game"]["frame"] == 8 and active["game"]["hand_inputs"] > 0
+    sleep = evening + timedelta(seconds=40)
+    paused = tick(engine, sleep, sleep="forced_sleep", cause="manual")["activity"]
+    assert paused["status"] == "paused" and paused["game"] == active["game"]
+    morning = evening + timedelta(hours=1)
+    resumed = tick(engine, morning, sleep="awake")["activity"]
+    assert resumed["activity_id"] == first["activity_id"] and resumed["game"] == active["game"]
+    finished_at = morning + timedelta(seconds=5 * (48 - active["game"]["frame"]))
+    done = tick(engine, finished_at)["activity"]
+    assert done["status"] == "completed" and done["game"]["frame"] == 48
+    tick(engine, finished_at)
+    with engine.connect() as connection:
+        (receipt,) = (
+            connection.execute(
+                text("SELECT data FROM events WHERE type = 'room.operation_recorded'")
+            )
+            .scalars()
+            .all()
+        )
+        assert receipt["activity_id"] == first["activity_id"] and receipt["result"] == done["game"]
+        assert (
+            connection.execute(text("SELECT count(*) FROM model_budget_requests")).scalar_one() == 0
+        )
+
+
+def test_w3_virtual_device_server_and_cat_actions_preserve_distinct_evidence(database):
+    _, engine, _, _ = database
+    noon = START + timedelta(hours=3)
+    prepare_leisure(engine, noon)
+    for kind, offset in (
+        ("assemble_model", 0),
+        ("use_phone", 20),
+        ("use_computer", 30),
+        ("maintain_server", 41),
+        ("maintain_server", 51),
+    ):
+        with engine.begin() as connection:
+            room = Room.load(
+                RuntimeTransaction(connection, FIXTURE_CHARACTER, noon + timedelta(minutes=offset))
+            )
+            assert room.start(kind, f"local-{offset}")
+            (activity,) = room.activities("primary")
+            room.save()
+        tick(engine, activity["due_at"])
+    objects = snapshot(engine)["objects"]
+    assert objects["model_kit"] == ["整理板件"]
+    assert snapshot(engine)["inventory"]["model_kits"] == 0
+    assert objects["phone"]["application"] == "notebook"
+    assert objects["computer"]["read_revision"] == 5
+    assert objects["virtual_server"] == {"health": "healthy", "checks": 2, "repairs": 1}
+    assert objects["cat"] is None
+
+    later = noon + timedelta(hours=2)
+    with engine.begin() as connection:
+        room = Room.load(RuntimeTransaction(connection, FIXTURE_CHARACTER, later))
+        room.objects["cat"] = {"hunger": 78, "play_need": 40}
+        room.save()
+    assert tick(engine, later, cat_enabled=True)["activity"]["kind"] == "feed_cat"
+    tick(engine, later + timedelta(minutes=3), cat_enabled=True)
+    assert snapshot(engine)["inventory"]["cat_food"] == 7
+    assert snapshot(engine)["objects"]["cat"]["hunger"] < 40
+    with engine.connect() as connection:
+        results = (
+            connection.execute(
+                text(
+                    "SELECT data FROM events WHERE type='room.operation_recorded' ORDER BY sequence"
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert [event["result"]["action"] for event in results if event["phase"] == "opened"] == [
+        "open",
+        "open",
+    ]
+    repairs = [
+        event["result"]["repair_attempted"]
+        for event in results
+        if event["activity_kind"] == "maintain_server"
+    ]
+    assert repairs == [True, False]
+    assert all(event["environment"] == "virtual_room" for event in results)

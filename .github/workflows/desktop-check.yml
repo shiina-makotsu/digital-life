@@ -35,6 +35,9 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: clients/desktop/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - run: npm ci
       - run: npm test
       - name: Prepare Linux fonts and the sandbox helper
@@ -47,6 +50,14 @@ jobs:
           sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
       - run: ${{ matrix.display }}npm exec -- electron --version
       - run: ${{ matrix.display }}node smoke.js
+      - run: python package_desktop.py
+      - name: Enable staged sandbox helper for Linux window testing
+        if: runner.os == 'Linux'
+        run: |
+          helper="$(dirname "$(cat dist/desktop-binary.txt)")/chrome-sandbox"
+          sudo chown root:root "$helper"
+          sudo chmod 4755 "$helper"
+      - run: ${{ matrix.display }}node smoke.js --plugins --packaged
       - name: Attach actual Electron screenshots
         uses: actions/upload-artifact@v4
         with:
@@ -54,3 +65,44 @@ jobs:
           path: clients/desktop/dist/acceptance/
           if-no-files-found: error
           retention-days: 30
+      - name: Attach desktop candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-package-${{ matrix.runner }}
+          path: clients/desktop/dist/packages/
+          if-no-files-found: error
+          retention-days: 30
+
+  publish-preview:
+    name: Publish tested desktop candidates
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-package-*
+          path: dist/desktop-packages
+          merge-multiple: true
+      - name: Attach verified installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./clients/desktop/package.json').version")
+          tag="desktop-v$version"
+          for suffix in windows-x86_64.zip linux-x86_64.tar.gz macos-arm64.zip macos-x86_64.zip; do
+            test -f "dist/desktop-packages/Makotsu-desktop-$version-$suffix"
+            test -f "dist/desktop-packages/Makotsu-desktop-$version-$suffix.sha256"
+          done
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag already exists."
+            exit 0
+          fi
+          gh release create "$tag" dist/desktop-packages/* --target "$GITHUB_SHA" \
+            --title "Makotsu Desktop $version Preview" --prerelease \
+            --notes "Verified desktop pet and life wallpaper preview for Windows, Linux and macOS. Connect to the companion core service and authorize each display plugin separately."

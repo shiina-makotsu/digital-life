@@ -8,6 +8,7 @@ from time import perf_counter_ns
 from cryptography.fernet import InvalidToken
 from sqlalchemy import text
 
+from digital_life.adapters.models.activity_evidence import attach_room_evidence
 from digital_life.adapters.models.binding import resolve_model_binding
 from digital_life.adapters.models.budget import (
     BudgetLedger,
@@ -21,6 +22,7 @@ from digital_life.adapters.models.budget import (
 from digital_life.adapters.models.policy import LOCAL_ACK, POLICIES
 from digital_life.adapters.models.providers import generate_reply, provider_cipher
 from digital_life.adapters.storage.outbox import Outbox, bound_sources_are_current, ready
+from digital_life.cognition.persona import Persona, utf8_prefix
 from digital_life.errors import ApplicationError
 from digital_life.runtime.store import RuntimeTransaction
 
@@ -28,10 +30,11 @@ OUTPUT_TOKENS = 384
 
 
 class ConfiguredChat:
-    def __init__(self, engine, key: bytes, day_cost: int, rate_ceiling: int):
+    def __init__(self, engine, key: bytes, day_cost: int, rate_ceiling: int, persona_path=None):
         self.engine = engine
         self.cipher = provider_cipher(key)
         self.rates = RateCard(rate_ceiling, rate_ceiling, rate_ceiling, rate_ceiling)
+        self.persona = Persona.load(persona_path)
         self.ledger = BudgetLedger(
             engine,
             BudgetLimits(
@@ -59,10 +62,15 @@ class ConfiguredChat:
             ):
                 return None
             managed = connection.execute(
-                text(
-                    "SELECT 1 FROM channel_accounts WHERE character_id=:character AND channel_id=:channel"
-                ),
-                {"character": character, "channel": row["channel_id"]},
+                text("""
+                SELECT c.kind FROM channel_accounts a JOIN channel_conversations c USING (character_id,channel_id)
+                WHERE a.character_id=:character AND a.channel_id=:channel AND c.conversation_id=:conversation
+            """),
+                {
+                    "character": character,
+                    "channel": row["channel_id"],
+                    "conversation": row["conversation_id"],
+                },
             ).scalar_one_or_none()
             profile = resolve_model_binding(connection, character, "main") if managed else None
             cue = (row["memory_binding"] or {}).get("cue")
@@ -82,6 +90,15 @@ class ConfiguredChat:
             ).scalar_one_or_none()
             if not raw or not raw.strip():
                 return None
+            mode = tx.state["mode"]
+            input_budget = min(4200, POLICIES[mode].context_limit * 2)
+            persona = self.persona.chat_context(
+                "private" if managed == "private" else "group", input_budget // 3
+            )
+            message = utf8_prefix(
+                attach_room_evidence(tx, utf8_prefix(raw, input_budget // 2)),
+                input_budget - len(persona.encode()),
+            )
             try:
                 secret = self.cipher.decrypt(profile["key_ciphertext"]).decode()
             except InvalidToken:
@@ -95,7 +112,9 @@ class ConfiguredChat:
                 {"character": character, "request": request_id},
             ).scalar_one_or_none():
                 return None
-            estimate = TokenUsage(len(raw.encode()) + 240, OUTPUT_TOKENS)
+            estimate = TokenUsage(
+                len(message.encode()) + len(persona.encode()) + 480, OUTPUT_TOKENS
+            )
             reservation = self.ledger.reserve(
                 character,
                 BudgetRequest(
@@ -120,7 +139,7 @@ class ConfiguredChat:
                 character, request_id, tx.now, connection=connection
             ):
                 return None
-            return profile, secret, raw, request_id
+            return profile, secret, message, persona, request_id
 
     def render(self, character: str, subject: str, item: dict, clock) -> None:
         try:
@@ -129,7 +148,7 @@ class ConfiguredChat:
             return
         if context is None:
             return
-        profile, secret, raw, request_id = context
+        profile, secret, message, persona, request_id = context
         start = perf_counter_ns()
         try:
             reply, usage = generate_reply(
@@ -137,8 +156,9 @@ class ConfiguredChat:
                 profile["base_url"],
                 secret,
                 profile["model_id"],
-                raw,
+                message,
                 OUTPUT_TOKENS,
+                persona=persona,
             )
         except (ApplicationError, AttributeError, TypeError, ValueError):
             self.ledger.mark_usage_unknown(character, request_id)

@@ -1,6 +1,6 @@
 {
-  "revision": 6,
-  "document_version": "0.6",
+  "revision": 7,
+  "document_version": "0.7",
   "published_on": "2026-12-04",
   "decision": {
     "id": "D-01 C",
@@ -89,6 +89,14 @@
         "source": "已提交的生活状态与事件轨迹"
       }
     ]
+  },
+  "room_operations": {
+    "event_type": "room.operation_recorded",
+    "environment": "virtual_room",
+    "game_view": "RoomGameState",
+    "cat_enabled_by_default": false,
+    "persona_format": "local_utf8_markdown",
+    "document": "docs/room-behavior.md"
   },
   "memory_learning": {
     "decision_id": "D-09",

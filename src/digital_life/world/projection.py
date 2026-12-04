@@ -14,12 +14,15 @@ from digital_life.runtime.store import world_time_at
 
 def activity_view(activity: Mapping) -> dict:
     started = activity["started_at"]
-    return {
+    view = {
         "activity_id": activity["activity_id"],
         "kind": activity["kind"],
         "status": activity["status"],
         "started_at": utc_text(started) if isinstance(started, datetime) else started,
     }
+    if activity.get("kind") == "game" and activity.get("game"):
+        view["game"] = activity["game"]
+    return view
 
 
 def life_event_view(row: RowMapping) -> dict:

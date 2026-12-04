@@ -2,6 +2,7 @@ import os
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from math import isfinite
+from pathlib import Path
 from secrets import compare_digest
 
 from sqlalchemy.engine import make_url
@@ -59,6 +60,8 @@ class Settings:
     alarm_grace_seconds: float = 1800
     model_day_cost: int = 0
     model_rate_ceiling: int = 0
+    cat_enabled: bool = False
+    persona_path: Path | None = field(default=None, repr=False)
 
     @classmethod
     def from_environment(cls) -> "Settings":
@@ -108,6 +111,10 @@ class Settings:
             alarm_grace_seconds=grace,
             model_day_cost=chat_cost,
             model_rate_ceiling=chat_rate,
+            cat_enabled=os.getenv("DL_ROOM_CAT_ENABLED", "0") == "1",
+            persona_path=Path(persona_path)
+            if (persona_path := os.getenv("DL_PERSONA_FILE"))
+            else None,
         )
 
     def authenticate(self, credential: str) -> str | None:

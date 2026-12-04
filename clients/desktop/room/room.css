@@ -161,5 +161,27 @@ button:focus-visible { outline: 2px solid #554299; outline-offset: 2px; }
 [data-surface='pet'] footer { margin-top: 6px; }
 [data-surface='pet'] #open-room { display: inline-block; padding-block: 4px; }
 
+:root[data-surface='desktop'], [data-surface='desktop'] body { background: transparent; padding: 0; }
+[data-surface='desktop'] header, [data-surface='desktop'] footer, [data-surface='desktop'] .window,
+[data-surface='desktop'] .desk, [data-surface='desktop'] .activity, [data-surface='desktop'] #notice,
+[data-surface='desktop'] #motion-preview { display: none; }
+[data-surface='desktop'] .view { min-height: 240px; height: 100vh; border: 0; background: transparent; border-radius: 0; }
+[data-surface='desktop'] .pet-avatar { width: 100%; height: 100%; inset: 0; filter: drop-shadow(0 4px 5px #21173366); }
+[data-surface='desktop'] .resident { inset: auto 0 28px; margin-inline: auto; }
+.desktop-bubble { position: absolute; inset: 6px auto auto 50%; transform: translateX(-50%); padding: 6px 10px;
+  max-width: 90%; border-radius: 999px; color: #342852; background: #fbf7ff; font-size: 13px; white-space: nowrap; pointer-events: none; }
+
+[data-surface='wallpaper'] body { padding: 0; }
+[data-surface='wallpaper'] .room { max-width: none; }
+[data-surface='wallpaper'] .view { min-height: 100vh; border: none; border-radius: 0; }
+[data-surface='wallpaper'] header, [data-surface='wallpaper'] footer, [data-surface='wallpaper'] #motion-preview,
+[data-surface='wallpaper'] #notice { display: none; }
+[data-surface='wallpaper'][data-place='desk'] .pet-avatar { right: 40%; }
+[data-surface='wallpaper'][data-place='counter'] .pet-avatar { right: 10%; }
+[data-surface='wallpaper'][data-place='rest'] .pet-avatar { right: 24%; }
+.wall-game { position: absolute; inset: auto 10% 32% auto; display: flex; gap: .35rem; padding: .5rem;
+  background: #302d54; color: #fbf7ff; border-radius: .6rem; font-size: .82rem; }
+.wall-game span { min-width: 2.3rem; display: grid; place-items: center; background: #484373; border-radius: .3rem; padding: .2rem; }
+
 @keyframes breathe { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 @media (prefers-reduced-motion: reduce) { .resident { animation: none; } }

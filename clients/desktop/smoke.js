@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -10,6 +10,9 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 const token = 'synthetic-desktop-fixture-token-0000'
 const chatToken = 'synthetic-desktop-chat-token-000000'
+const petToken = 'synthetic-read-only-desktop-pet-0000'
+const wallToken = 'synthetic-read-only-wallpaper-000000'
+const pluginSmoke = process.argv.includes('--plugins')
 const characterPath = '/v1/characters/test-roommate'
 const chatChannel = 'sim-desktop-account'
 const chatConversation = 'sim-desktop-private'
@@ -22,6 +25,7 @@ const streams = new Set()
 let revision = 1
 let receivedMessage
 let delivered = false
+let petEnabled = true
 const sceneGate = Promise.withResolvers()
 const fixture = createServer(async (request, response) => {
   if (request.method === 'POST') {
@@ -53,7 +57,22 @@ const fixture = createServer(async (request, response) => {
     }
     return response.writeHead(404).end()
   }
-  if (request.headers.authorization !== `Bearer ${token}`) {
+  const authorization = request.headers.authorization
+  if (pluginSmoke && request.url.startsWith(`${characterPath}/life?`)) {
+    if (![petToken, wallToken].some((candidate) => authorization === `Bearer ${candidate}`)
+      || (!petEnabled && authorization === `Bearer ${petToken}`)) return response.writeHead(403).end()
+    await sceneGate.promise
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+      projection_version: 1, character_id: 'test-roommate', state_revision: revision,
+      world_time: '2026-12-04T18:30:00+08:00', observed_at: '2026-12-04T10:30:00Z',
+      world_timezone: 'Asia/Shanghai', runtime_status: 'running', sleep_phase: 'awake',
+      primary_activity: revision === 1 ? { kind: 'read', status: 'running' } : {
+        kind: 'game', status: 'running', game: {app: 'lane_dodge', frame: 12, total: 48, lane: 1, blocked_lane: 0, collisions: 0, hand_inputs: 5},
+      }, events: [], next_cursor: `plugin-cursor-${revision}`, has_more: false,
+    }))
+    return
+  }
+  if (authorization !== `Bearer ${token}`) {
     response.writeHead(403).end()
     return
   }
@@ -149,21 +168,57 @@ async function screenshot(target, file, stateRevision, activity) {
   screenshots.push({ file, state_revision: stateRevision, activity, width: image.readUInt32BE(16), height: image.readUInt32BE(20) })
 }
 
+async function testPlugins() {
+  const pet = await eventually('the transparent desktop pet window', () => surface('desktop'))
+  const wall = await eventually('the wallpaper preview', () => surface('wallpaper'))
+  const clip = `document.querySelector('#pet-avatar:not([hidden])')?.dataset.clip`
+  const snapshot = `window.roomDesktop.getProjection().then(x => x.snapshot?.state_revision)`
+  await eventually('the front-facing desktop avatar', async () => await evaluate(pet, clip) === 'idle')
+  assert.equal(await evaluate(pet, `getComputedStyle(document.querySelector('header')).display`), 'none')
+  assert.equal(await evaluate(pet, `getComputedStyle(document.querySelector('.view')).backgroundColor`), 'rgba(0, 0, 0, 0)')
+  assert.equal(await evaluate(pet, 'typeof process'), 'undefined')
+  await screenshot(pet, '09-desktop-pet.png', null, '桌面待机')
+  sceneGate.resolve()
+  await eventually('both authorized plugins on the same revision', async () =>
+    await evaluate(pet, snapshot) === 1 && await evaluate(wall, snapshot) === 1)
+  revision = 2
+  await eventually('the wallpaper game board and pet activity', async () =>
+    await evaluate(pet, snapshot) === 2 && await evaluate(wall, snapshot) === 2
+    && await evaluate(wall, `document.querySelector('#wall-game:not([hidden])')?.getAttribute('aria-label')`) === '游戏第 12 帧，角色在第 2 道')
+  await screenshot(wall, '10-wallpaper-preview.png', 2, '内置游戏第 12 帧')
+  petEnabled = false
+  await eventually('a revoked desktop plugin is hidden while wallpaper stays connected', async () =>
+    await evaluate(pet, 'document.hidden') && await evaluate(wall, snapshot) === 2)
+  await writeFile(join(evidenceDirectory, 'plugin-acceptance.json'), JSON.stringify({
+    phase: 'W8', source: 'Electron window contents', fixture: 'versioned life projection with separate tokens',
+    platform: process.platform, architecture: process.arch, commit: process.env.GITHUB_SHA || null,
+    run_id: process.env.GITHUB_RUN_ID || null, screenshots,
+  }, null, 2) + '\n')
+  console.log('Verified the transparent desktop pet and two independently authorized life projections.')
+}
+
 try {
   await mkdir(evidenceDirectory, { recursive: true })
   fixture.listen(0, '127.0.0.1')
   await once(fixture, 'listening')
-  const electron = createRequire(import.meta.url)('electron')
+  const packaged = process.argv.includes('--packaged')
+  const electron = packaged ? (await readFile('dist/desktop-binary.txt', 'utf-8')).trim() : createRequire(import.meta.url)('electron')
   const launchFlags = process.platform === 'linux' ? ['--disable-gpu'] : []
-  child = spawn(electron, [...launchFlags, '--remote-debugging-port=0', '--user-data-dir=' + temporary, '.'], {
+  child = spawn(electron, [...launchFlags, '--remote-debugging-port=0', '--user-data-dir=' + temporary, ...(packaged ? [] : ['.'])], {
     env: {
       ...process.env, DL_DESKTOP_URL: `http://127.0.0.1:${fixture.address().port}`,
       DL_DESKTOP_TOKEN: token, DL_FIXTURE_DESKTOP_TOKEN: chatToken, DL_DESKTOP_CHARACTER_ID: 'test-roommate',
+      DL_DESKTOP_LEGACY_REHEARSAL: pluginSmoke ? '0' : '1',
+      DL_DESKTOP_PET_TOKEN: petToken, DL_LIFE_WALLPAPER_TOKEN: wallToken,
+      DL_DESKTOP_WALLPAPER_PREVIEW: pluginSmoke ? '1' : '0',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   child.stdout.on('data', capture)
   child.stderr.on('data', capture)
+  if (pluginSmoke) {
+    await testPlugins()
+  } else {
   const pet = await eventually('the pet window', () => surface('pet'))
   const activity = `document.querySelector('#activity')?.textContent`
   const clip = `document.querySelector('#pet-avatar:not([hidden])')?.dataset.clip`
@@ -224,6 +279,7 @@ try {
     commit: process.env.GITHUB_SHA || null, run_id: process.env.GITHUB_RUN_ID || null, screenshots,
   }, null, 2) + '\n')
   console.log('Verified default Makotsu, synchronized activities, three motion previews, and independent chat. Saved nine real window screenshots.')
+  }
 } finally {
   sceneGate.resolve()
   if (child && child.exitCode === null) {

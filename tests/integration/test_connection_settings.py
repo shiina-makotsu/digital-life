@@ -149,8 +149,15 @@ def test_provider_catalog_import_fallback_media_and_keys(database, monkeypatch):
         assert all(b"provider-secret" not in encrypted for encrypted in secrets)
 
 
-def test_default_closed_directory_then_live_reply_archive_and_reasoning(database, monkeypatch):
+def test_default_closed_directory_then_live_reply_archive_and_reasoning(
+    database, monkeypatch, tmp_path
+):
     _, engine, _, baseline = database
+    persona = tmp_path / "makotsu.md"
+    persona.write_text(
+        "## 核心身份\n银龙旅法师\n## 游戏习惯\n只打单人\n## 群聊\n简洁自然\n## 私聊\n慢慢聊",
+        encoding="utf-8",
+    )
     settings = replace(
         baseline,
         runtime_enabled=True,
@@ -158,6 +165,7 @@ def test_default_closed_directory_then_live_reply_archive_and_reasoning(database
         integrations_enabled=True,
         model_day_cost=2000,
         model_rate_ceiling=1000,
+        persona_path=persona,
     )
     with engine.begin() as connection:
         connection.execute(
@@ -239,6 +247,9 @@ def test_default_closed_directory_then_live_reply_archive_and_reasoning(database
         (draft,) = reply.json()["deliveries"]
         assert draft["content"]["text"] == "泡了杯茶。" and "供应商独立" not in reply.text
         assert calls[0][1]["messages"][-1]["content"] == "今天过得怎样"
+        system = calls[0][1]["messages"][0]["content"]
+        assert "银龙旅法师" in system and "简洁自然" in system
+        assert "只打单人" not in system and "慢慢聊" not in system
         base = ROOT + "/deliveries/" + draft["delivery_id"]
         assert (
             client.post(

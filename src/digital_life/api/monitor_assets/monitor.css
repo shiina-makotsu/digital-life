@@ -63,6 +63,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .details-row dt { color: var(--muted); font-size: .78rem; }
 .details-row dd { margin: .05rem 0 0; font-size: .92rem; }
 progress { width: 100%; margin-top: .55rem; accent-color: var(--accent); }
+#game-screen { margin: .8rem 0 0; }
+#game-screen figcaption { color: var(--accent); font-size: .88rem; margin-bottom: .4rem; }
+.game-lanes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: .35rem; }
+.game-lane { display: grid; place-items: center; min-height: 2.15rem; border-radius: .35rem; background: #101a1a; color: var(--muted); }
+.game-lane[data-obstacle="true"] { background: #692f37; color: #ffdbdc; }
+.game-lane[data-player="true"] { box-shadow: inset 0 0 0 2px #abd3b5; color: #bceaca; }
 .snapshot-observed { color: var(--muted); margin: .5rem 0 1.2rem; text-align: right; font-size: .79rem; }
 .snapshot-observed:empty { display: none; }
 .lower-grid { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(16rem, 1fr); gap: .85rem; align-items: start; }

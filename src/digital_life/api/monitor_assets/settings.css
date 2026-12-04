@@ -80,6 +80,7 @@ summary { cursor: pointer; color: var(--blue); }
 }
 
 #memory-review, #social-review { margin-top: 12px; }
+#plugin-list, #plugins > .dim { margin-top: 12px; }
 .memory-card, .social-card { padding: 10px 12px; border-radius: 12px; background: #f3f5fd; overflow-wrap: anywhere; }
 .memory-card p, .memory-card details, .memory-card button { margin-top: 6px; }
 .social-card { display: grid; gap: 6px; }

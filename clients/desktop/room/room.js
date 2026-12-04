@@ -2,8 +2,9 @@ const bridge = window.roomDesktop
 const element = (id) => document.getElementById(id)
 const root = document.documentElement
 const query = new URLSearchParams(location.search)
-root.dataset.surface = query.get('surface') === 'pet' ? 'pet' : 'room'
-const pet = startPetPlayer(element('pet-avatar'))
+const surface = query.get('surface')
+root.dataset.surface = ['pet', 'desktop', 'wallpaper'].includes(surface) ? surface : 'room'
+const pet = startPetPlayer(element('pet-avatar'), surface === 'desktop' && bridge?.readSprite ? bridge.readSprite : undefined)
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const preview = element('preview-motion')
 const replay = element('replay-motion')
@@ -22,11 +23,12 @@ const activities = new Map(Object.entries({
   draft: '写草稿', boil_water: '烧水', prepare_noodles: '煮泡面', eat_noodles: '吃泡面',
   brew_tea: '泡茶', drink_tea: '喝茶', read: '看书', clean: '收拾房间', craft: '做手工',
   use_phone: '玩手机', use_computer: '用电脑', bathroom: '去洗手间',
-  cook: '准备饭菜', order_food: '等外卖', eat_meal: '用餐',
+  cook: '准备饭菜', order_food: '等外卖', eat_meal: '用餐', game: '玩内置游戏',
+  assemble_model: '在拼胶', maintain_server: '维护虚拟服务器', feed_cat: '喂虚拟猫', play_with_cat: '逗虚拟猫',
 }))
 const past = { paused: '暂停', completed: '完成', failed: '失败', cancelled: '取消' }
 const cooking = new Set(['boil_water', 'prepare_noodles', 'brew_tea', 'cook'])
-const working = new Set(['draft', 'read', 'craft', 'use_computer'])
+const working = new Set(['draft', 'read', 'craft', 'use_computer', 'game', 'maintain_server', 'assemble_model'])
 let projection
 let sampledAt = performance.now()
 let quietSince = sampledAt
@@ -99,6 +101,17 @@ function show(value) {
     } else activity = '在房间休息'
   }
   element('activity').textContent = activity
+  const game = snapshot?.activity?.game
+  const board = element('wall-game')
+  board.hidden = surface !== 'wallpaper' || !game || snapshot.sleep_phase !== 'awake'
+  if (!board.hidden) {
+    board.setAttribute('aria-label', `游戏第 ${game.frame} 帧，角色在第 ${game.lane + 1} 道`)
+    board.replaceChildren(...[0, 1, 2].map((lane) => {
+      const cell = document.createElement('span')
+      cell.textContent = lane === game.lane ? '角色' : lane === game.blocked_lane ? '障碍' : '·'
+      return cell
+    }))
+  }
   const notice = element('notice')
   notice.hidden = status === 'connected' || status === 'connecting'
   if (status === 'unconfigured') notice.textContent = '设置本机接入服务与只读令牌后，重新打开客户端。'
@@ -139,6 +152,57 @@ if (bridge) {
 } else {
   show(null)
   element('pet-controls').hidden = true
+}
+
+if (surface === 'desktop' && bridge) {
+  const canvas = element('pet-avatar')
+  const bubble = element('desktop-bubble')
+  let press
+  let bubbleTimeout
+  let lastHit
+  const hit = (value) => {
+    if (lastHit !== value) {
+      lastHit = value
+      void bridge.reportHit(value)
+    }
+  }
+  bridge.onPointer(({ x, y }) => {
+    if (press && (Date.now() - press.startedAt) < 30_000) return hit(true)
+    const bounds = canvas.getBoundingClientRect()
+    if (canvas.hidden || x < bounds.left || y < bounds.top || x >= bounds.right || y >= bounds.bottom) return hit(false)
+    const column = Math.floor((x - bounds.left) * canvas.width / bounds.width)
+    const row = Math.floor((y - bounds.top) * canvas.height / bounds.height)
+    try {
+      hit(canvas.getContext('2d').getImageData(column, row, 1, 1).data[3] > 40)
+    } catch {
+      hit(false)
+    }
+  })
+  const view = document.querySelector('.view')
+  view.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || !lastHit) return
+    press = { x: event.screenX, y: event.screenY, dragged: false, startedAt: Date.now() }
+    view.setPointerCapture(event.pointerId)
+  })
+  view.addEventListener('pointermove', (event) => {
+    if (!press) return
+    const x = event.screenX - press.x
+    const y = event.screenY - press.y
+    if (!press.dragged && Math.hypot(x, y) < 5) return
+    press = { ...press, x: event.screenX, y: event.screenY, dragged: true }
+    void bridge.movePet({ x, y })
+  })
+  view.addEventListener('pointercancel', () => { press = null })
+  view.addEventListener('pointerup', async () => {
+    const click = press && !press.dragged
+    press = null
+    if (!click) return
+    if (await bridge.chatAvailable()) return bridge.openChat()
+    bubble.textContent = element('activity').textContent
+    bubble.hidden = false
+    clearTimeout(bubbleTimeout)
+    bubbleTimeout = setTimeout(() => { bubble.hidden = true }, 3500)
+  })
 }
 document.addEventListener('visibilitychange', () => updateMotion())
 reducedMotion.addEventListener('change', () => updateMotion())

@@ -55,6 +55,37 @@ def read_life(client, *, auth=PET, **params):
     return result
 
 
+def test_real_game_frames_are_shared_by_enabled_presentations(database):
+    _, engine, _, previous = database
+    settings = replace(with_presentation(previous, engine), integrations_enabled=True)
+    now = START + timedelta(hours=9)
+    worker = RuntimeWorker(
+        engine, FIXTURE_CHARACTER, lease_time=timedelta(minutes=5), advance=advance_room
+    )
+    lease = worker.acquire(now)
+    assert lease
+    with engine.begin() as connection:
+        tx = RuntimeTransaction(connection, FIXTURE_CHARACTER, now)
+        tx.sleep("awake")
+        room = Room.load(tx)
+        assert room.start("game", "projection-game")
+        room.save()
+    with start_http(settings, clock=lambda: now) as client:
+        assert set_plugin(client, PET_ID, True, 1).status_code == 200
+        assert set_plugin(client, WALL_ID, True, 1).status_code == 200
+        first = read_life(client)
+        assert first["primary_activity"]["game"]["frame"] == 1
+        now += timedelta(seconds=55)
+        assert worker.tick(lease, now)
+        pet = read_life(client, after=first["next_cursor"])
+        wallpaper = read_life(client, auth=WALLPAPER)
+        assert pet["state_revision"] == wallpaper["state_revision"]
+        board = pet["primary_activity"]["game"]
+        assert board == wallpaper["primary_activity"]["game"]
+        assert board["frame"] == 12 and board["hand_inputs"] > 0
+        assert pet["events"][-1]["data"]["game"] == board
+
+
 def test_switches_survive_restart_are_isolated_and_retire_prior_cursors(database):
     _, engine, _, previous = database
     settings = with_presentation(previous, engine)

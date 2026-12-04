@@ -357,6 +357,7 @@ def create_app(
                 settings.cursor_key,
                 settings.model_day_cost,
                 settings.model_rate_ceiling,
+                settings.persona_path,
             )
             if settings.model_day_cost and settings.model_rate_ceiling
             else None

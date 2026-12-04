@@ -5094,6 +5094,9 @@
       "Activity": {
         "type": "object",
         "properties": {
+          "game": {
+            "$ref": "#/components/schemas/RoomGameState"
+          },
           "activity_id": {
             "type": "string",
             "minLength": 1
@@ -6866,10 +6869,27 @@
           "plugins"
         ]
       },
+      "RoomGameState": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "app": {"const": "lane_dodge"},
+          "frame": {"type": "integer", "minimum": 1},
+          "total": {"type": "integer", "minimum": 1},
+          "lane": {"type": "integer", "minimum": 0, "maximum": 2},
+          "blocked_lane": {"type": "integer", "minimum": 0, "maximum": 2},
+          "collisions": {"type": "integer", "minimum": 0},
+          "hand_inputs": {"type": "integer", "minimum": 0}
+        },
+        "required": ["app", "frame", "total", "lane", "blocked_lane", "collisions", "hand_inputs"]
+      },
       "LifeActivity": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "game": {
+            "$ref": "#/components/schemas/RoomGameState"
+          },
           "activity_id": {
             "type": "string",
             "minLength": 1

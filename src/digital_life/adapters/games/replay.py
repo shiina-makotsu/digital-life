@@ -80,6 +80,13 @@ class ReplayReport:
     p95_latency_ms: float
 
 
+@dataclass(frozen=True)
+class FrameWindow:
+    lane: int
+    blocked_lane: int
+    report: ReplayReport
+
+
 def _percentile_ms(samples_ns: list[int], percentile: int) -> float:
     ordered = sorted(samples_ns)
     index = (len(ordered) * percentile + 99) // 100 - 1
@@ -87,20 +94,33 @@ def _percentile_ms(samples_ns: list[int], percentile: int) -> float:
 
 
 def replay_minigame(seed: int, *, ticks: int = 60) -> ReplayReport:
-    """Play a seeded, virtual, three-lane obstacle course without network input."""
-    if ticks < 1:
-        raise ValueError("Replay length must be positive")
+    """完整回放沿用和角色运行器相同的脑、手与虚拟键盘。"""
+    return play_frames(seed, ticks=ticks).report
+
+
+def play_frames(
+    seed: int,
+    *,
+    ticks: int,
+    start: int = 0,
+    lane: int = 1,
+    preferred_side: Literal["left", "right"] = "left",
+) -> FrameWindow:
+    """从已提交帧继续；批次结束时释放按键，恢复时不需要继承内存中的租约。"""
+    if ticks < 1 or start < 0 or not 0 <= lane < 3:
+        raise ValueError("Invalid frame window")
     obstacles = Random(seed)
-    clock_ms = 0
+    for _ in range(start):
+        obstacles.randrange(3)
+    clock_ms = start * 20
     keyboard = VirtualKeyboard()
     hand = GameHand(keyboard, clock=lambda: clock_ms)
-    brain = FastBrain(GameStrategy(1))
+    brain = FastBrain(GameStrategy(1, preferred_side))
     session = hand.open_session(f"virtual-race-{seed}")
-    lane = 1
     collisions = 0
     latency_samples = []
     try:
-        for revision in range(1, ticks + 1):
+        for revision in range(start + 1, start + ticks + 1):
             blocked_lane = obstacles.randrange(3)
             if not hand.renew_lease(session):
                 raise RuntimeError("Virtual game session lost its lease")
@@ -110,7 +130,9 @@ def replay_minigame(seed: int, *, ticks: int = 60) -> ReplayReport:
             started_ns = perf_counter_ns()
             action = brain.react(observation, checkpoint=revision % 20 == 0)
             if action is not None:
-                hand.execute(action)
+                receipt = hand.execute(action)
+                if receipt.status != "succeeded":
+                    raise RuntimeError("Virtual game hand rejected a current action")
             latency_samples.append(perf_counter_ns() - started_ns)
             held = keyboard.held_keys
             lane += int("right" in held) - int("left" in held)
@@ -120,14 +142,18 @@ def replay_minigame(seed: int, *, ticks: int = 60) -> ReplayReport:
             hand.watchdog_tick()
     finally:
         hand.close_session(session)
-    return ReplayReport(
-        seed=seed,
-        ticks=ticks,
-        collisions=collisions,
-        hand_executions=hand.execution_count,
-        hand_model_calls=hand.model_calls,
-        rejected_actions=hand.rejection_count,
-        released_all_keys=not keyboard.held_keys,
-        p50_latency_ms=_percentile_ms(latency_samples, 50),
-        p95_latency_ms=_percentile_ms(latency_samples, 95),
+    return FrameWindow(
+        lane,
+        blocked_lane,
+        ReplayReport(
+            seed=seed,
+            ticks=ticks,
+            collisions=collisions,
+            hand_executions=hand.execution_count,
+            hand_model_calls=hand.model_calls,
+            rejected_actions=hand.rejection_count,
+            released_all_keys=not keyboard.held_keys,
+            p50_latency_ms=_percentile_ms(latency_samples, 50),
+            p95_latency_ms=_percentile_ms(latency_samples, 95),
+        ),
     )

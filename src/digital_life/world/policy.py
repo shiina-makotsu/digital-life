@@ -38,7 +38,35 @@ ACTIVITIES = {
         25 * 60, ("delivery_slot",), (("meal_vouchers", 1),), lane="background"
     ),
     "eat_meal": ActivitySpec(10 * 60, ("table", "hands"), (("ready_meals", 1),)),
+    "assemble_model": ActivitySpec(14 * 60, ("desk", "hands")),
+    "maintain_server": ActivitySpec(9 * 60, ("desk", "computer")),
+    "feed_cat": ActivitySpec(3 * 60, ("cat_bowl", "hands"), (("cat_food", 1),)),
+    "play_with_cat": ActivitySpec(6 * 60, ("hands", "cat_toy")),
+    "game": ActivitySpec(4 * 60, ("desk", "computer", "hands")),
 }
+
+LEISURE = frozenset(
+    {
+        "read",
+        "craft",
+        "use_phone",
+        "use_computer",
+        "game",
+        "assemble_model",
+        "maintain_server",
+        "play_with_cat",
+    }
+)
+LEISURE_BY_HOUR = {
+    10: "use_phone",
+    12: "assemble_model",
+    14: "use_computer",
+    16: "craft",
+    18: "game",
+    20: "maintain_server",
+    22: "read",
+}
+MODEL_KIT_STEPS = ("整理板件", "修整零件", "试装骨架", "完成组装")
 
 INITIAL_INVENTORY = {
     "instant_noodles": 2,
@@ -48,9 +76,11 @@ INITIAL_INVENTORY = {
     "tea_leaves": 1,
     "tea": 0,
     "craft_kits": 2,
+    "model_kits": 1,
     "meal_ingredients": 1,
     "meal_vouchers": 1,
     "ready_meals": 0,
+    "cat_food": 8,
 }
 
 INITIAL_BODY = {"hunger": 28, "energy": 85, "bathroom_need": 0}
@@ -70,6 +100,10 @@ INITIAL_OBJECTS = {
     "leisure_slot": None,
     "phone": None,
     "computer": None,
+    "game": None,
+    "model_kit": None,
+    "virtual_server": None,
+    "cat": None,
 }
 
 
@@ -88,7 +122,9 @@ def draft_due(project: dict, day: str) -> bool:
     )
 
 
-def choose_primary(room, local: datetime, *, boiling: bool) -> str | None:
+def choose_primary(
+    room, local: datetime, *, boiling: bool, cat_enabled=False, affect=None, game_enabled=True
+) -> str | None:
     day = local.date().isoformat()
     inventory, body, objects = room.inventory, room.body, room.objects
     if body["bathroom_need"] >= 85:
@@ -99,6 +135,9 @@ def choose_primary(room, local: datetime, *, boiling: bool) -> str | None:
         return "eat_meal"
     if inventory["tea"]:
         return "drink_tea"
+    cat = objects.get("cat") if cat_enabled else None
+    if cat and cat["hunger"] >= 65 and has_materials(inventory, "feed_cat"):
+        return "feed_cat"
     if (local.hour >= 11 or body["hunger"] >= 65) and objects["meal_day"] != day:
         if has_materials(inventory, "prepare_noodles"):
             return "prepare_noodles"
@@ -119,7 +158,21 @@ def choose_primary(room, local: datetime, *, boiling: bool) -> str | None:
     slot = f"{day}:{local.hour // 2}"
     if objects["leisure_slot"] == slot:
         return None
-    return ("read", "use_phone", "craft", "use_computer")[local.hour // 2 % 4]
+    if body["energy"] <= 20 or (affect and (affect.fatigue >= 0.78 or affect.pressure >= 0.75)):
+        return "read" if local.hour >= 20 else "use_phone"
+    if cat and cat["play_need"] >= 70:
+        return "play_with_cat"
+    kind = LEISURE_BY_HOUR[local.hour // 2 * 2]
+    if kind == "game" and not game_enabled:
+        return "read"
+    if kind == "assemble_model" and (
+        (objects.get("model_kit") is None and not inventory.get("model_kits"))
+        or len(objects.get("model_kit") or []) == len(MODEL_KIT_STEPS)
+    ):
+        return "craft" if has_materials(inventory, "craft") else "read"
+    if kind == "craft" and not has_materials(inventory, "craft"):
+        return "read"
+    return kind
 
 
 def choose_background(room, local: datetime) -> str | None:

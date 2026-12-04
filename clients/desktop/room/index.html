@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
   <title>数字生命 · 房间</title>
   <link rel="stylesheet" href="room.css">
   <script src="pet.js" defer></script>
@@ -22,6 +22,8 @@
         <p id="activity">等角色状态</p>
         <small id="world-time"></small>
       </div>
+      <p id="desktop-bubble" class="desktop-bubble" role="status" hidden></p>
+      <div id="wall-game" class="wall-game" hidden role="img"></div>
     </section>
     <footer>
       <span id="runtime"></span>
