@@ -44,13 +44,21 @@ class LocalDatabase:
         self.running = False
 
     def _run(self, name: str, *args: str, check: bool = True):
+        # initdb 会降权并重启自己。它和继承的子进程都在同一套应用内 DLL 目录查找。
+        directory = postgres_path(self.bin)
+        environment = {**os.environ, "PATH": directory + os.pathsep + os.environ.get("PATH", "")}
+        window = subprocess.STARTUPINFO()
+        window.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        window.wShowWindow = subprocess.SW_HIDE
         with self.log.open("ab") as output:
             return subprocess.run(
                 [postgres_path(self.bin / (name + ".exe")), *args],
+                cwd=directory,
+                env=environment,
                 stdin=subprocess.DEVNULL,
                 stdout=output,
                 stderr=subprocess.STDOUT,
-                creationflags=subprocess.CREATE_NO_WINDOW,
+                startupinfo=window,
                 check=check,
             )
 

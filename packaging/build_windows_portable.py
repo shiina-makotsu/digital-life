@@ -125,7 +125,7 @@ def copy_postgres(source: Path, target: Path) -> None:
             shutil.copyfile(path, target / path.name)
 
 
-def diagnose_loader(program: Path, env: dict[str, str]) -> None:
+def diagnose_loader(program: Path, env: dict[str, str], *args: str) -> None:
     debugger = Path(os.environ["ProgramFiles(x86)"]) / "Windows Kits" / "10" / "Debuggers" / "x64"
     gflags, cdb = debugger / "gflags.exe", debugger / "cdb.exe"
     if not (gflags.is_file() and cdb.is_file()):
@@ -136,8 +136,9 @@ def diagnose_loader(program: Path, env: dict[str, str]) -> None:
     subprocess.run([*flags, "+sls"], env=env, check=True)
     try:
         trace = subprocess.run(
-            [str(cdb), "-g", "-G", "-c", "g;q", str(program), "--version"],
+            [str(cdb), "-o", "-g", "-G", "-c", "g;q", str(program), *args],
             env=env,
+            cwd=program.parent,
             capture_output=True,
             timeout=25,
         )
@@ -173,7 +174,7 @@ def verify_staged_startup(stage: Path, python: Path, postgres: Path) -> None:
                     sorted(p.name for p in binaries.glob("*.dll")),
                     flush=True,
                 )
-                diagnose_loader(program, environment)
+                diagnose_loader(program, environment, "--version")
                 check.check_returncode()
         subprocess.run(
             [str(python), "-c", "import ctypes, alembic, psycopg, digital_life.local_console"],
@@ -207,6 +208,21 @@ def verify_staged_startup(stage: Path, python: Path, postgres: Path) -> None:
                     process.kill()
                     process.wait(timeout=5)
                 print_startup_logs(data)
+                if not (data / "postgres16" / "PG_VERSION").is_file():
+                    with tempfile.TemporaryDirectory(prefix="dl-pg-loader-") as report:
+                        env = {
+                            **environment,
+                            "PATH": str(binaries) + os.pathsep + environment["PATH"],
+                        }
+                        diagnose_loader(
+                            binaries / "initdb.exe",
+                            env,
+                            "--no-sync",
+                            "-D",
+                            str(Path(report) / "db"),
+                            "--auth=trust",
+                            "--locale=C",
+                        )
                 raise
 
 
