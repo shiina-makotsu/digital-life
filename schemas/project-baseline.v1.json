@@ -1,6 +1,6 @@
 {
-  "revision": 4,
-  "document_version": "0.4",
+  "revision": 5,
+  "document_version": "0.5",
   "published_on": "2026-12-04",
   "decision": {
     "id": "D-01 C",
@@ -44,11 +44,12 @@
   },
   "channels": {
     "QQ": "OneBot v11",
-    "Telegram": "Telegram Bot API"
+    "Telegram": "Telegram Bot API",
+    "Discord": "Discord Bot Gateway 和 REST"
   },
   "public_api": {
     "version": "0.5.0",
-    "operations": 33,
+    "operations": 38,
     "contract": "schemas/openapi.v1.json"
   },
   "profiles": {
@@ -59,7 +60,8 @@
   "prototype_choices": {
     "D-07": "A: 合成角色，无真实人设",
     "D-08": "B: 短期原文和长期可溯源摘要",
-    "model_validation": "本地规则与模拟模型，无真人渠道或计费模型调用"
+    "model_validation": "本地规则与模拟模型，无真人渠道或计费模型调用",
+    "D-09": "A+C：明确表态自动记，授权行为按多日独立证据学习"
   },
   "release_targets": [
     "windows-x86_64",
@@ -87,5 +89,19 @@
         "source": "已提交的生活状态与事件轨迹"
       }
     ]
+  },
+  "memory_learning": {
+    "decision_id": "D-09",
+    "revision": 1,
+    "status": "confirmed",
+    "strategy": [
+      "A",
+      "C"
+    ],
+    "behavior_window_days": 30,
+    "max_distinct_days": 8,
+    "minimum_support_days": 3,
+    "minimum_share_percent": 75,
+    "document": "docs/memory-learning.md"
   }
 }

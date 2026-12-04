@@ -52,8 +52,13 @@ def _validate_draft(draft: MemoryDraft) -> None:
         or (draft.project_version is not None and draft.project_version < 1)
         or (
             draft.kind == "fact"
-            and (not (draft.project_id and draft.fact_key) or draft.evidence_kind == "hypothesis")
+            and (
+                not draft.fact_key
+                or (not draft.project_id and draft.category not in ("preference", "behavior"))
+                or draft.evidence_kind == "hypothesis"
+            )
         )
+        or (draft.category is None) != (draft.person_id is None)
         or draft.kind not in ("episode", "trigger", "fact")
         or draft.evidence_kind not in ("observed", "confirmed", "hypothesis")
         or not draft.summarizer_version
@@ -71,6 +76,7 @@ def _fingerprint(draft: MemoryDraft, supersedes_id: str | None = None) -> str:
                 draft.project_id,
                 draft.project_version,
                 draft.fact_key,
+                *([draft.category, draft.person_id] if draft.category else []),
                 supersedes_id,
             ],
             separators=(",", ":"),
@@ -92,6 +98,13 @@ def _redact_raw(connection: Connection, character_id: str, event_id: str) -> Non
         UPDATE inbox SET payload = '{}'::jsonb
         WHERE character_id = :character AND event_id = :event
     """),
+        params,
+    )
+    connection.execute(
+        text("""
+        UPDATE memory_sources SET learning_anchor=NULL, learning_note=NULL
+        WHERE character_id=:character AND event_id=:event
+        """),
         params,
     )
 
@@ -182,11 +195,13 @@ class MemoryStore:
             INSERT INTO memory_records (
                 record_id, character_id, channel_id, conversation_id, project_id, project_label,
                 project_version, kind, evidence_kind, fact_key, summary, next_step, revision,
-                valid_from, supersedes_id, summarizer_version, fingerprint
+                valid_from, supersedes_id, summarizer_version, fingerprint, person_id, category,
+                memory_value, plan_state, resume_at, effective_until, evidence_at
             ) VALUES (
                 :record, :character, :channel, :conversation, :project, :label,
                 :version, :kind, :evidence_kind, :fact_key, :summary, :next_step, :revision,
-                :now, :supersedes, :summarizer, :fingerprint
+                :now, :supersedes, :summarizer, :fingerprint, :person, :category, :value,
+                :plan_state, :resume, :effective_until, :evidence_at
             )
         """),
             {
@@ -205,6 +220,13 @@ class MemoryStore:
                 "supersedes": supersedes_id,
                 "summarizer": draft.summarizer_version,
                 "fingerprint": fingerprint,
+                "person": draft.person_id,
+                "category": draft.category,
+                "value": draft.memory_value,
+                "plan_state": draft.plan_state,
+                "resume": draft.resume_at,
+                "effective_until": draft.effective_until,
+                "evidence_at": draft.evidence_at,
             },
         )
         connection.execute(
@@ -320,6 +342,7 @@ class MemoryStore:
         as_of: datetime | None = None,
         limit: int = 50,
         resumable_only: bool = False,
+        person_id: str | None = None,
     ) -> list[MemoryRecord]:
         _require_scope(connection, scope, "character.read")
         return self._visible(
@@ -331,6 +354,7 @@ class MemoryStore:
             as_of,
             limit,
             resumable_only=resumable_only,
+            person_id=person_id,
         )
 
     @staticmethod
@@ -344,6 +368,7 @@ class MemoryStore:
         limit: int,
         references: tuple[str, ...] | None = None,
         resumable_only: bool = False,
+        person_id: str | None = None,
     ) -> list[MemoryRecord]:
         rows = connection.execute(
             text("""
@@ -355,6 +380,8 @@ class MemoryStore:
               AND r.evidence_kind != 'hypothesis'
               AND r.valid_from <= :effective
               AND (r.valid_until IS NULL OR r.valid_until > :effective)
+              AND (r.effective_until IS NULL OR r.effective_until > :effective)
+              AND (CAST(:person AS text) IS NULL OR r.person_id IS NULL OR r.person_id = :person)
               AND (CAST(:project AS text) IS NULL OR r.project_id = :project)
               AND (CAST(:version AS bigint) IS NULL OR r.project_version = :version)
               AND (CAST(:ids AS text[]) IS NULL OR r.record_id = ANY(CAST(:ids AS text[])))
@@ -372,6 +399,7 @@ class MemoryStore:
                 "limit": min(max(1, limit), 100),
                 "ids": list(references) if references is not None else None,
                 "resumable_only": resumable_only,
+                "person": person_id,
             },
         ).mappings()
         return [
@@ -385,6 +413,14 @@ class MemoryStore:
                 row["evidence_kind"],
                 row["next_step"],
                 row["valid_from"],
+                row["person_id"],
+                row["category"],
+                "active"
+                if row["plan_state"] == "paused"
+                and row["resume_at"] is not None
+                and row["resume_at"] <= now
+                else row["plan_state"],
+                row["resume_at"],
             )
             for row in rows
         ]
@@ -503,7 +539,7 @@ class MemoryStore:
         connection.execute(
             text("""
             UPDATE memory_records SET deleted_at = :now, summary = NULL,
-                next_step = NULL, project_label = NULL
+                next_step = NULL, project_label = NULL, memory_value = NULL
             WHERE deleted_at IS NULL AND record_id IN (
                 SELECT record_id FROM memory_evidence WHERE event_id = :event
             )
@@ -530,7 +566,7 @@ class MemoryStore:
         return len(entries)
 
     def consolidate_inbox(self, connection: Connection, character_id: str, now: datetime) -> int:
-        """Create safe, metadata-derived summaries for synthetic conversation events."""
+        """为普通会话建立轻量情节索引，并登记原文留存期限。"""
         Repository.lock_stream(connection, character_id)
         pending = (
             connection.execute(
@@ -549,6 +585,6 @@ class MemoryStore:
         )
         for row in pending:
             scope = MemoryScope(character_id, "runtime", row["channel_id"], row["conversation_id"])
-            draft = MemoryDraft((row["event_id"],), "该会话有一次已记录的模拟消息来往。")
+            draft = MemoryDraft((row["event_id"],), "该会话有一次已记录的消息来往。")
             self._insert(connection, scope, draft, now, fingerprint=_fingerprint(draft))
         return len(pending)

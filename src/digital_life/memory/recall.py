@@ -64,7 +64,7 @@ def _has_only_context(phrase: str) -> bool:
     )
 
 
-def _version_number(number: str) -> int:
+def parse_version_number(number: str) -> int:
     if number.isascii():
         number = number.lstrip("0") or "0"
         return int(number) if len(number) <= 19 else 0
@@ -80,7 +80,8 @@ def _requested_version(cue: MemoryCue, intent: str) -> int | None:
     if cue.project_version is not None:
         return cue.project_version if 1 <= cue.project_version <= MAX_PROJECT_VERSION else 0
     matches = {
-        _version_number(prefix or ordinal) for prefix, ordinal in EXPLICIT_VERSION.findall(intent)
+        parse_version_number(prefix or ordinal)
+        for prefix, ordinal in EXPLICIT_VERSION.findall(intent)
     }
     if not matches:
         return None
@@ -144,6 +145,7 @@ def choose_recall(cue: MemoryCue, candidates: list[MemoryRecord]) -> RecallChoic
         if item.project_id
         and item.project_version is not None
         and item.next_step
+        and (cue.person_id is None or item.person_id is None or item.person_id == cue.person_id)
         and (cue.project_id is None or item.project_id == cue.project_id)
     ]
     if cue.project_id is None:
@@ -180,6 +182,7 @@ def recall_project(
         project_version=version if cue.project_id is not None else None,
         limit=PROJECT_CANDIDATES_LIMIT + 1,
         resumable_only=True,
+        person_id=cue.person_id,
     )
     if len(candidates) > PROJECT_CANDIDATES_LIMIT and (cue.project_id is None or version is None):
         return RecallChoice("clarify" if is_resume_cue(cue.phrase) else "wait")

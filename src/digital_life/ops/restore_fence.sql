@@ -27,6 +27,12 @@ SET
 
 UPDATE public.actor_grants SET scope_revision = scope_revision + 1;
 
+UPDATE public.memory_behavior_sources SET enabled=false;
+
+UPDATE public.memory_records
+SET valid_until=greatest(valid_from,current_timestamp)
+WHERE category='behavior' AND valid_until IS NULL AND deleted_at IS NULL;
+
 UPDATE public.channel_accounts
 SET access_mode = 'closed', allow_proactive = false, revision = revision + 1;
 

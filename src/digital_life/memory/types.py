@@ -4,6 +4,8 @@ from typing import Literal
 
 MemoryKind = Literal["episode", "fact", "trigger"]
 EvidenceKind = Literal["observed", "confirmed", "hypothesis"]
+MemoryCategory = Literal["project", "preference", "behavior"]
+PlanState = Literal["active", "paused", "cancelled"]
 
 
 @dataclass(frozen=True)
@@ -26,6 +28,13 @@ class MemoryDraft:
     project_version: int | None = None
     fact_key: str | None = None
     summarizer_version: str = "fixture-v1"
+    person_id: str | None = None
+    category: MemoryCategory | None = None
+    memory_value: str | None = None
+    plan_state: PlanState = "active"
+    resume_at: datetime | None = None
+    effective_until: datetime | None = None
+    evidence_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -60,6 +69,10 @@ class MemoryRecord:
     evidence_kind: EvidenceKind
     next_step: str | None
     valid_from: datetime
+    person_id: str | None = None
+    category: MemoryCategory | None = None
+    plan_state: PlanState = "active"
+    resume_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -67,6 +80,7 @@ class MemoryCue:
     phrase: str
     project_id: str | None = None
     project_version: int | None = None
+    person_id: str | None = None
 
 
 @dataclass(frozen=True)

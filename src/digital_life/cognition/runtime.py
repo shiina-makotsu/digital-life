@@ -16,6 +16,8 @@ from digital_life.cognition.policy import (
     SocialTarget,
     choose_action,
 )
+from digital_life.memory.behavior import refresh_expired_behaviors
+from digital_life.memory.learning import learn_conversations
 from digital_life.memory.store import MemoryStore
 from digital_life.runtime.store import RuntimeTransaction
 
@@ -28,7 +30,9 @@ def maintain_memory(
     store = store or MemoryStore()
     ingested = store.consolidate_inbox(connection, character_id, now)
     expired = store.expire_originals(connection, character_id, now)
-    return ingested, expired
+    learned = learn_conversations(connection, store, character_id, now)
+    refresh_expired_behaviors(connection, character_id, now)
+    return ingested + learned, expired
 
 
 def advance_cognition(

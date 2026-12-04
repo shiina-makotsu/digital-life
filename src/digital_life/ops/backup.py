@@ -33,6 +33,8 @@ TABLES = (
     "memory_sources",
     "memory_records",
     "memory_evidence",
+    "memory_behavior_sources",
+    "memory_behavior_observations",
     "cognition_state",
     "cognition_decisions",
     "delivery_channels",

@@ -21,6 +21,7 @@ from digital_life.adapters.storage.repository import Repository, utc_text
 from digital_life.api.chat_settings import setup_chat_routes
 from digital_life.api.delivery import mount_delivery_routes
 from digital_life.api.event_stream import event_view, mount_stream_route
+from digital_life.api.memory import mount_memory_routes
 from digital_life.api.model_settings import setup_model_routes
 from digital_life.api.monitor import mount_monitor
 from digital_life.api.observations import mount_observation_route
@@ -369,6 +370,7 @@ def create_app(
             setup_model_routes(repository, authenticated_subject, settings.cursor_key)
         )
         app.include_router(setup_chat_routes(repository, authenticated_subject))
+        app.include_router(mount_memory_routes(repository, authenticated_subject, clock))
 
     if settings.life_enabled:
         mount_presentation_routes(app, repository, codec, authenticated_subject, clock)

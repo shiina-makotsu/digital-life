@@ -23,9 +23,11 @@ from digital_life.config import (
     FIXTURE_TELEGRAM_PRIVATE,
 )
 from digital_life.errors import ApplicationError
+from digital_life.memory.behavior import scoped_preference
+from digital_life.memory.language import PREFERENCES, preference_query
 from digital_life.memory.recall import is_resume_cue, recall_project
 from digital_life.memory.store import MemoryStore
-from digital_life.memory.types import BoundMemory, MemoryCue, MemoryScope
+from digital_life.memory.types import BoundMemory, MemoryCue, MemoryReference, MemoryScope
 from digital_life.runtime.store import RuntimeTransaction
 from digital_life.world.room import advance_room
 
@@ -118,7 +120,7 @@ def _incoming_reply(
         tx.connection.execute(
             text("""
         SELECT LEFT(i.payload #>> '{content,text}', :limit) AS phrase,
-               i.payload->>'platform_message_id' AS message_id
+               i.payload->>'platform_message_id' AS message_id, i.payload->>'sender_id' AS person_id
         FROM inbox i JOIN events e USING (event_id)
         WHERE i.character_id = :character AND i.channel_id = :channel
           AND e.conversation_id = :conversation AND i.event_id = :event
@@ -138,9 +140,10 @@ def _incoming_reply(
         raise ApplicationError(404, "memory_source_not_found")
     phrase = source["phrase"] or ""
     scope = MemoryScope(tx.character, FIXTURE_OWNER, target.channel_id, target.conversation_id)
+    person_id = source["person_id"]
     # 普通聊天按原路径应答，指向旧事的短句才查项目记忆。
     choice = (
-        recall_project(tx.connection, scope, MemoryCue(phrase), tx.now)
+        recall_project(tx.connection, scope, MemoryCue(phrase, person_id=person_id or ""), tx.now)
         if len(phrase) <= MAX_CUE_CHARS and is_resume_cue(phrase)
         else None
     )
@@ -150,12 +153,37 @@ def _incoming_reply(
         item = choice.records[0]
         records = (item.reference,)
         label = (item.project_label or item.project_id or "这项工作")[:64]
-        reply = f"我记得「{label}」第 {item.project_version} 版的下一步是：{item.next_step}。"
+        if item.plan_state == "paused":
+            until = (
+                item.resume_at.astimezone(ZoneInfo(tx.state["world_timezone"]))
+                if item.resume_at
+                else None
+            )
+            when = until.strftime("到 %m 月 %d 日 %H:%M") if until else "，等你说恢复"
+            reply = f"「{label}」第 {item.project_version} 版已经暂缓{when}。"
+        elif item.plan_state == "cancelled":
+            reply = f"「{label}」第 {item.project_version} 版的安排已经取消了。"
+        else:
+            reply = f"我记得「{label}」第 {item.project_version} 版的下一步是：{item.next_step}。"
     elif choice is not None and choice.action == "clarify":
         records = tuple(item.reference for item in choice.records)
         reply = "你说的是哪个项目、哪个版本？我想先对一下。"
     elif choice is not None:
         reply = "你指的是哪件事？给我一点线索，我再接着看。"
+    elif person_id and len(phrase) <= MAX_CUE_CHARS and (dimension := preference_query(phrase)):
+        item = scoped_preference(tx.connection, scope, person_id, dimension, tx.now)
+        if item:
+            records = (MemoryReference(item["record_id"], item["revision"]),)
+            if item["category"] == "behavior":
+                # 回答引用观察次数，给用户保留改口的空间。
+                reply = f"我记得{item['summary']}。"
+            else:
+                value = PREFERENCES.get(item["fact_key"], ("", {}))[1].get(
+                    item["memory_value"], item["memory_value"]
+                )
+                reply = f"你说过{'不再偏好' if item['plan_state'] == 'cancelled' else '更偏好'}「{value}」。"
+        else:
+            reply = "这点我还没记准，你指的是哪一类习惯？"
     return (
         reply,
         MemoryStore().bind(

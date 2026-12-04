@@ -1,7 +1,7 @@
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
-SCHEMA_REVISION = "0010_connection_settings"
+SCHEMA_REVISION = "0011_memory_learning"
 
 
 def make_engine(url: str) -> Engine:

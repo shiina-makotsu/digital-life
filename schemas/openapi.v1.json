@@ -1,5 +1,16 @@
 {
   "openapi": "3.1.2",
+  "x-memory-learning-profile": {
+    "decision_id": "D-09",
+    "revision": 1,
+    "operation_ids": [
+      "getMemoryReview",
+      "setMemoryBehaviorSource",
+      "recordMemoryBehavior",
+      "discardLearnedMemory",
+      "withdrawLearnedMemorySource"
+    ]
+  },
   "x-settings-profile": {
     "operation_ids": [
       "getModelSettings",
@@ -4262,6 +4273,501 @@
           }
         }
       }
+    },
+    "/v1/characters/{character_id}/memory": {
+      "get": {
+        "operationId": "getMemoryReview",
+        "summary": "查看限定会话的记忆、候选与来源",
+        "security": [
+          {
+            "serviceBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "character_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channel_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "conversation_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "person_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 30
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryReview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/characters/{character_id}/memory/behavior-source": {
+      "put": {
+        "operationId": "setMemoryBehaviorSource",
+        "summary": "授权或撤回某人的行为观察来源",
+        "security": [
+          {
+            "serviceBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "character_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryBehaviorSourceResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryBehaviorSource"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/characters/{character_id}/memory/behaviors": {
+      "post": {
+        "operationId": "recordMemoryBehavior",
+        "summary": "登记一次授权的选择型行为回执",
+        "security": [
+          {
+            "serviceBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "character_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventAccepted"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryBehaviorReceipt"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/characters/{character_id}/memory/records/{record_id}": {
+      "delete": {
+        "operationId": "discardLearnedMemory",
+        "summary": "排除指定版本的学习记忆",
+        "security": [
+          {
+            "serviceBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "character_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "record_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "if_revision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryDeletionResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/characters/{character_id}/memory/sources/{event_id}": {
+      "delete": {
+        "operationId": "withdrawLearnedMemorySource",
+        "summary": "撤回来源并使依赖该证据的记忆失效",
+        "security": [
+          {
+            "serviceBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "character_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryDeletionResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -7214,6 +7720,336 @@
         "required": [
           "kind",
           "content"
+        ],
+        "additionalProperties": false
+      },
+      "MemoryBehaviorSource": {
+        "additionalProperties": false,
+        "properties": {
+          "channel_id": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "conversation_id": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "person_id": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Person Id",
+            "type": "string"
+          },
+          "source_id": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Source Id",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "channel_id",
+          "conversation_id",
+          "person_id",
+          "source_id",
+          "enabled"
+        ],
+        "title": "BehaviorSource",
+        "type": "object"
+      },
+      "MemoryBehaviorReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "channel_id": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "conversation_id": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "person_id": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Person Id",
+            "type": "string"
+          },
+          "action_id": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Action Id",
+            "type": "string"
+          },
+          "dimension": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Dimension",
+            "type": "string"
+          },
+          "choice": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Choice",
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel_id",
+          "conversation_id",
+          "person_id",
+          "action_id",
+          "dimension",
+          "choice",
+          "occurred_at"
+        ],
+        "title": "BehaviorReceipt",
+        "type": "object"
+      },
+      "MemoryBehaviorSourceResult": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "additionalProperties": false
+      },
+      "MemoryDeletionResult": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "deleted"
+        ],
+        "additionalProperties": false
+      },
+      "MemoryReview": {
+        "type": "object",
+        "properties": {
+          "records": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "record_id": {
+                  "type": "string"
+                },
+                "revision": {
+                  "type": "integer"
+                },
+                "person_id": {
+                  "type": "string"
+                },
+                "category": {
+                  "enum": [
+                    "project",
+                    "preference",
+                    "behavior"
+                  ]
+                },
+                "evidence_kind": {
+                  "enum": [
+                    "observed",
+                    "confirmed"
+                  ]
+                },
+                "summary": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "next_step": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "project_label": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "project_version": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "plan_state": {
+                  "enum": [
+                    "active",
+                    "paused",
+                    "cancelled"
+                  ]
+                },
+                "resume_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "valid_from": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "status": {
+                  "enum": [
+                    "active",
+                    "paused",
+                    "cancelled",
+                    "deleted",
+                    "superseded",
+                    "expired"
+                  ]
+                },
+                "sources": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "event_id": {
+                        "type": "string"
+                      },
+                      "occurred_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "type": {
+                        "type": "string"
+                      },
+                      "source_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "action_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "deleted": {
+                        "type": "boolean"
+                      },
+                      "raw_available": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "event_id",
+                      "occurred_at",
+                      "type",
+                      "source_id",
+                      "action_id",
+                      "deleted",
+                      "raw_available"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "record_id",
+                "revision",
+                "person_id",
+                "category",
+                "evidence_kind",
+                "summary",
+                "next_step",
+                "project_label",
+                "project_version",
+                "plan_state",
+                "resume_at",
+                "valid_from",
+                "status",
+                "sources"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "event_id": {
+                  "type": "string"
+                },
+                "occurred_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "person_id": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "event_id",
+                "occurred_at",
+                "person_id",
+                "note"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "behavior_sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source_id": {
+                  "type": "string"
+                },
+                "person_id": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "source_id",
+                "person_id",
+                "enabled"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "records",
+          "candidates",
+          "behavior_sources"
         ],
         "additionalProperties": false
       }

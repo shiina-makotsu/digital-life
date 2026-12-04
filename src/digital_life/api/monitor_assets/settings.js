@@ -4,7 +4,7 @@ const el = id => document.getElementById(id);
 const uri = encodeURIComponent;
 const state = {
   session: null, models: null, provider: null, catalog: [], picked: new Set(),
-  accounts: [], account: null, chat: null, allow: new Set(), before: null, archiveRequest: 0,
+  accounts: [], account: null, chat: null, allow: new Set(), before: null, archiveRequest: 0, memoryRequest: 0,
 };
 const errors = {
   authentication_required: "令牌无效，请重新连接。",
@@ -257,6 +257,9 @@ function drawChats() {
 }
 function clearArchive() {
   ++state.archiveRequest;
+  ++state.memoryRequest;
+  el("memory-pane").hidden = true;
+  el("memory-review").replaceChildren();
   state.before = null;
   el("archive-title").textContent = "聊天记录";
   el("messages").replaceChildren(node("p", "选择一个会话查看记录。", "dim"));
@@ -275,6 +278,8 @@ async function loadArchive(earlier = false) {
     el("more-messages").hidden = true;
   }
   el("archive-title").textContent = conversation.display;
+  el("memory-pane").hidden = false;
+  if (!earlier && el("memory-pane").open) void perform(loadMemoryReview);
   const data = await api("/chat-settings/archive?" + params);
   if (serial !== state.archiveRequest) return;
   state.before = data.before;
@@ -438,3 +443,73 @@ el("manual-chat").addEventListener("submit", event => {
 });
 el("archive-view").addEventListener("change", () => void perform(() => loadArchive()));
 el("more-messages").addEventListener("click", () => void perform(() => loadArchive(true), el("more-messages")));
+
+const memoryStatus = {
+  active: "有效", paused: "暂缓", cancelled: "已取消", deleted: "已撤回",
+  superseded: "已替换", expired: "已到期",
+};
+const memoryCategory = {project: "项目安排", preference: "明确偏好", behavior: "从行动观察"};
+const localDate = value => new Date(value).toLocaleString();
+
+async function loadMemoryReview() {
+  if (!state.account || !state.chat) return;
+  const serial = ++state.memoryRequest;
+  const params = new URLSearchParams({channel_id: state.account, conversation_id: state.chat});
+  const current = await api("/memory?" + params);
+  if (serial !== state.memoryRequest) return;
+  const cards = current.records.map(record => {
+    const card = node("article", undefined, "memory-card");
+    const header = node("div", undefined, "row between");
+    header.append(node("strong", memoryCategory[record.category]), node("span", memoryStatus[record.status], "pill"));
+    card.append(header, node("p", record.summary || "内容已撤回"),
+      node("small", "主体 " + record.person_id + " · 修订 " + record.revision));
+    if (record.next_step && ["active", "paused"].includes(record.status)) {
+      card.append(node("p", "下一步　" + record.next_step));
+    }
+    if (record.status === "paused" && record.resume_at) {
+      card.append(node("small", "暂缓到 " + localDate(record.resume_at)));
+    }
+    const evidence = node("details");
+    evidence.append(node("summary", "来源 " + record.sources.length + " 条"));
+    for (const source of record.sources) {
+      const line = node("div", undefined, "row between");
+      const label = source.deleted ? "来源已撤回" : source.raw_available ? "原文仍在存档"
+        : source.type === "message.received" ? "原文留存已到期" : "授权行为回执";
+      line.append(node("small", label + " · " + localDate(source.occurred_at) + " · " + source.event_id));
+      if (!source.deleted) {
+        line.append(button("撤回来源", () => {
+          if (window.confirm("撤回后，依赖这个来源的记忆及待发送回复会失效。继续撤回？")) {
+            void perform(async () => {
+              await api("/memory/sources/" + uri(source.event_id), "DELETE");
+              await loadMemoryReview();
+            });
+          }
+        }));
+      }
+      evidence.append(line);
+    }
+    card.append(evidence);
+    if (["active", "paused", "cancelled"].includes(record.status)) {
+      card.append(button("排除记忆", () => {
+        if (window.confirm("排除这条记忆并停止引用这个修订？")) {
+          void perform(async () => {
+            await api("/memory/records/" + uri(record.record_id) + "?if_revision=" + record.revision, "DELETE");
+            await loadMemoryReview();
+          });
+        }
+      }));
+    }
+    return card;
+  });
+  for (const pending of current.candidates) {
+    const card = node("article", undefined, "memory-card");
+    card.append(node("strong", "待确认候选"), node("p", pending.note),
+      node("small", "来源 " + pending.event_id + " · " + localDate(pending.occurred_at)));
+    cards.push(card);
+  }
+  el("memory-review").replaceChildren(...(cards.length ? cards : [node("p", "这个会话暂无长期记忆。", "dim")]));
+}
+
+el("memory-pane").addEventListener("toggle", () => {
+  if (el("memory-pane").open && !el("memory-pane").hidden) void perform(loadMemoryReview);
+});

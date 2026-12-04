@@ -8,6 +8,8 @@ from sqlalchemy import text
 from digital_life.adapters.storage.repository import utc_text
 from digital_life.cognition.runtime import maintain_memory
 from digital_life.config import FIXTURE_CHANNEL, FIXTURE_CHARACTER, FIXTURE_GROUP, FIXTURE_OWNER
+from digital_life.contracts import accepts_schema
+from digital_life.entrypoints.seed import seed_fixture
 from digital_life.memory.store import MemoryStore
 from digital_life.memory.types import MemoryDraft, MemoryScope
 from digital_life.runtime.life import advance_life
@@ -26,8 +28,15 @@ SCOPE = MemoryScope(FIXTURE_CHARACTER, FIXTURE_OWNER, FIXTURE_CHANNEL, FIXTURE_G
 def dialogue(database):
     _, engine, _, baseline = database
     clock = [START - timedelta(hours=4)]
-    settings = replace(baseline, runtime_enabled=True, life_enabled=True, integrations_enabled=True)
+    settings = replace(
+        baseline,
+        runtime_enabled=True,
+        life_enabled=True,
+        integrations_enabled=True,
+        tokens=(*baseline.tokens, ("fixture-sensor", b"s" * 32)),
+    )
     with engine.begin() as connection:
+        seed_fixture(connection, integrations=True)
         connection.execute(
             text("""
             UPDATE actor_grants SET capabilities = ARRAY['channel.inbound', 'channel.outbound']
@@ -39,7 +48,15 @@ def dialogue(database):
 
 
 def inbound(
-    client, now, key, body=None, *, conversation=FIXTURE_GROUP, kind="created", platform_id=None
+    client,
+    now,
+    key,
+    body=None,
+    *,
+    conversation=FIXTURE_GROUP,
+    kind="created",
+    platform_id=None,
+    sender_id="fixture-visitor",
 ):
     response = client.post(
         CHARACTER + "/messages/inbound",
@@ -50,7 +67,7 @@ def inbound(
             "source_event_id": key,
             "platform_message_id": platform_id or key,
             "kind": kind,
-            "sender_id": "fixture-visitor" if kind != "deleted" else None,
+            "sender_id": sender_id if kind != "deleted" else None,
             "occurred_at": utc_text(now),
             "content": {"text": body, "media_refs": []},
         },
@@ -315,3 +332,195 @@ def test_reading_list_version_cannot_resolve_to_another_projects_next_step(dialo
     assert "给我一点线索" in reply["content"]["text"]
     assert "检查联机权限" not in reply["content"]["text"]
     acknowledge(client, reply, clock[0])
+
+
+MEMORY = CHARACTER + "/memory"
+SENSOR = {"Authorization": "Bearer " + "s" * 32}
+MEMORY_SCOPE = {
+    "channel_id": FIXTURE_CHANNEL,
+    "conversation_id": FIXTURE_GROUP,
+    "person_id": "fixture-visitor",
+}
+
+
+def review(client, **scope):
+    response = client.get(MEMORY, headers=OWNER, params={**MEMORY_SCOPE, **scope})
+    assert response.status_code == 200, response.text
+    assert accepts_schema("MemoryReview", response.json()), response.text
+    return response.json()
+
+
+def learn_at(engine, clock):
+    with engine.begin() as connection:
+        maintain_memory(connection, FIXTURE_CHARACTER, clock)
+
+
+def test_a_learns_from_chat_then_remembers_corrects_pauses_and_withdraws(dialogue):
+    engine, client, clock = dialogue
+    original = inbound(client, clock[0], "learn-project", "阅读表第二版，接下来把目录对一遍")
+    learn_at(engine, clock[0])
+    first = review(client)["records"][0]
+    assert first["next_step"] == "把目录对一遍" and first["revision"] == 1
+    assert first["sources"][0]["event_id"] == original["event_id"]
+    assert first["sources"][0]["raw_available"]
+    assert client.get(MEMORY, headers=fixture_header(1), params=MEMORY_SCOPE).status_code == 403
+
+    clock[0] = START
+    worker, lease = wake_worker(engine, client, clock[0])
+    worker.release(lease, clock[0])
+    clock[0] += timedelta(days=1)
+    resumed, fresh = wake_worker(engine, client, clock[0])
+    clock[0] += timedelta(seconds=1)
+    inbound(client, clock[0], "short-cue", "继续上次那个")
+    assert resumed.tick(fresh, clock[0])
+    (reply,) = claim(client)
+    assert "第 2 版" in reply["content"]["text"] and "把目录对一遍" in reply["content"]["text"]
+    acknowledge(client, reply, clock[0])
+
+    clock[0] += timedelta(minutes=21)
+    adjust = inbound(client, clock[0], "change-step", "先别做目录，改核对脚注")
+    inbound(client, clock[0], "schedule-hold", "这件明天再说")
+    inbound(client, clock[0], "hypothesis", "如果阅读表第二版，下一步全部改成附录")
+    learn_at(engine, clock[0])
+    latest = review(client)
+    assert len(latest["candidates"]) == 1
+    plan = latest["records"][0]
+    assert (plan["revision"], plan["status"], plan["next_step"]) == (3, "paused", "核对脚注")
+    assert adjust["event_id"] in {source["event_id"] for source in plan["sources"]}
+    inbound(client, clock[0], "paused-cue", "继续上次那个")
+    (hold,) = claim_after_tick(client, resumed, fresh, clock[0])
+    assert "暂缓到" in hold["content"]["text"] and "目录" not in hold["content"]["text"]
+
+    # 撤回更正来源后，已领取的暂停回复同样无法获得下一步的发送许可。
+    assert client.delete(MEMORY + "/sources/" + adjust["event_id"], headers=OWNER).json() == {
+        "deleted": True
+    }
+    assert begin(client, hold).json()["code"] == "delivery_source_invalid"
+    assert review(client)["records"][0]["status"] == "deleted"
+
+
+def claim_after_tick(client, worker, lease, now):
+    assert worker.tick(lease, now)
+    return claim(client)
+
+
+def test_a_learns_split_context_but_keeps_speakers_rooms_and_late_history_isolated(dialogue):
+    engine, client, clock = dialogue
+    inbound(client, clock[0], "title-only", "《阅读表》第二版")
+    clock[0] += timedelta(seconds=1)
+    inbound(client, clock[0], "step", "下一步核对目录")
+    inbound(client, clock[0], "someone-else", "接下来重写脚注", sender_id="other-person")
+    inbound(
+        client,
+        clock[0],
+        "other-room",
+        "图书表第一版，下一步隐藏私聊内容",
+        conversation="sim-private",
+    )
+    learn_at(engine, clock[0])
+    assert review(client)["records"][0]["next_step"] == "核对目录"
+    assert review(client, person_id="other-person")["records"] == []
+    assert (
+        review(client, conversation_id="sim-private")["records"][0]["next_step"] == "隐藏私聊内容"
+    )
+    clock[0] += timedelta(days=1)
+    inbound(client, clock[0], "current-change", "改为核对脚注")
+    learn_at(engine, clock[0])
+    inbound(client, clock[0] - timedelta(hours=2), "out-of-order", "阅读表第二版，下一步恢复旧计划")
+    learn_at(engine, clock[0])
+    assert review(client)["records"][0]["next_step"] == "核对脚注"
+    clock[0] += timedelta(days=8)
+    learn_at(engine, clock[0])
+    live = review(client)["records"][0]
+    assert live["status"] == "active" and len(live["sources"]) >= 2
+    assert all(not slot["raw_available"] for slot in live["sources"])
+
+
+def test_c_accumulates_authorized_behavior_then_obeys_conflicts_withdrawal_and_explicit_preference(
+    dialogue,
+):
+    engine, client, clock = dialogue
+    start = clock[0]
+    opt_in = {**MEMORY_SCOPE, "source_id": "fixture-sensor", "enabled": True}
+
+    def record(key, choice="outline", *, now=None):
+        return client.post(
+            MEMORY + "/behaviors",
+            headers=SENSOR,
+            json={
+                **MEMORY_SCOPE,
+                "action_id": key,
+                "dimension": "document_review",
+                "choice": choice,
+                "occurred_at": utc_text(now or clock[0]),
+            },
+        )
+
+    assert record("permission-first").status_code == 403
+    assert client.put(MEMORY + "/behavior-source", json=opt_in, headers=OWNER).status_code == 200
+    observed = record("day-1").json()
+    assert record("day-1").json() == {**observed, "duplicate": True}
+    assert record("same-day").status_code == 202
+    assert review(client)["records"] == []
+    clock[0] = start + timedelta(days=1)
+    assert record("day-2").status_code == 202
+    assert review(client)["records"] == []
+    clock[0] = start + timedelta(days=2)
+    third = record("day-3").json()
+    inferred = review(client)["records"][0]
+    assert inferred["status"] == "active" and inferred["category"] == "behavior"
+    assert len(inferred["sources"]) == 3
+    clock[0] = start + timedelta(days=3)
+    assert record("day-4", "footnotes").status_code == 202
+    assert "4 个" in review(client)["records"][0]["summary"]
+    clock[0] = start + timedelta(days=4)
+    contrary = record("day-5", "footnotes").json()
+    assert all(row["status"] != "active" for row in review(client)["records"])
+    assert (
+        client.delete(MEMORY + "/sources/" + contrary["event_id"], headers=OWNER).status_code == 200
+    )
+    assert review(client)["records"][0]["status"] == "active"
+    assert client.delete(MEMORY + "/sources/" + third["event_id"], headers=OWNER).status_code == 200
+    assert all(row["status"] != "active" for row in review(client)["records"])
+    clock[0] = START + timedelta(days=5)
+    assert record("again").status_code == 202
+    assert review(client)["records"][0]["status"] == "active"
+    worker, lease = wake_worker(engine, client, clock[0])
+    clock[0] += timedelta(seconds=1)
+    inbound(client, clock[0], "preference-query", "我平时先核对哪块？")
+    (choice,) = claim_after_tick(client, worker, lease, clock[0])
+    assert "先核对目录" in choice["content"]["text"] and "3 天" in choice["content"]["text"]
+    acknowledge(client, choice, clock[0])
+    inbound(client, clock[0], "explicit-user", "我习惯先核对脚注")
+    learn_at(engine, clock[0])
+    current = [item for item in review(client)["records"] if item["status"] == "active"]
+    assert len(current) == 1 and current[0]["category"] == "preference"
+    assert "脚注" in current[0]["summary"]
+    # 开关跨过两次授权代次后，旧观察不会参与新偏好。
+    assert (
+        client.put(
+            MEMORY + "/behavior-source", headers=OWNER, json={**opt_in, "enabled": False}
+        ).status_code
+        == 200
+    )
+    assert record("blocked").status_code == 403
+    assert client.put(MEMORY + "/behavior-source", headers=OWNER, json=opt_in).status_code == 200
+    assert (
+        client.delete(
+            MEMORY + "/records/" + current[0]["record_id"],
+            headers=OWNER,
+            params={"if_revision": current[0]["revision"]},
+        ).status_code
+        == 200
+    )
+    clock[0] += timedelta(days=1)
+    assert record("new-generation").status_code == 202
+    assert all(row["status"] != "active" for row in review(client)["records"])
+    for day in (1, 2):
+        clock[0] += timedelta(days=1)
+        assert record(f"generation-day-{day}").status_code == 202
+    assert review(client)["records"][0]["status"] == "active"
+    clock[0] += timedelta(days=31)
+    learn_at(engine, clock[0])
+    assert "expired" in {row["status"] for row in review(client)["records"]}
+    assert all(row["status"] != "active" for row in review(client)["records"])
