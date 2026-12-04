@@ -89,8 +89,9 @@ class RuntimeTransaction:
             if changes:
                 self.write(**changes)
             return
-        revision = self.change(runtime_status=status, **changes)
-        self.emit("runtime.status_changed", {"status": status}, revision)
+        # A runtime handoff does not invalidate the character revision pinned by a wake command.
+        self.write(runtime_status=status, **changes)
+        self.emit("runtime.status_changed", {"status": status}, self.state["state_revision"])
 
     def emit(
         self,

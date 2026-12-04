@@ -93,7 +93,7 @@ def test_worker_preserves_checkpoint_and_inbound_when_stopped(database):
             },
         )
         assert received.status_code == 202
-        next_wake = post(client, "wake-next", "wake")
+        next_wake = post(client, "wake-next", "wake", revision=state["state_revision"])
         wait_for(lambda: list(launched), bool)
         assert client.get(next_wake, headers=ADMIN).json()["status"] == "queued"
         clock[0] = START + timedelta(seconds=4)
@@ -106,6 +106,9 @@ def test_worker_preserves_checkpoint_and_inbound_when_stopped(database):
         state = client.get(C + "/state", headers=ADMIN).json()
         assert accepts_schema("CharacterState", state) and state["sleep"]["phase"] == "awake"
         events = client.get(C + "/events", headers=ADMIN).json()["events"]
+        assert [
+            item["data"]["status"] for item in events if item["type"] == "runtime.status_changed"
+        ] == ["running", "stopping", "offline", "starting", "running"]
         assert sum(event["type"] == "message.received" for event in events) == 1
         assert all(accepts_schema("CharacterEvent", event) for event in events)
     with engine.connect() as connection:
