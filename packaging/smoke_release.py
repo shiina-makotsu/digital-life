@@ -156,12 +156,12 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
         url = f"http://127.0.0.1:{port}/v1/characters/test-roommate"
         opener = build_opener(ProxyHandler({}))
 
-        def api(path, *, token=owner, body=None, status=200):
+        def api(path, *, token=owner, body=None, status=200, method=None):
             request = Request(
                 url + path,
                 data=json.dumps(body).encode() if body is not None else None,
                 headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-                method="GET" if body is None else "PUT",
+                method=method or ("GET" if body is None else "PUT"),
             )
             try:
                 with opener.open(request, timeout=3) as response:
@@ -198,6 +198,14 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
             args = () if gui else ("start", "--headless")
             with start(command, stage, environment, "combined", *args) as combined:
                 initial = wait_for_state(url + "/state", owner, "running", combined)
+                update = api("/application-updates")
+                assert update["installed_version"] == archive.stem.split("-")[2]
+                assert update["automatic_check"] and update["automatic_update"]
+                saved = api(
+                    "/application-updates",
+                    body={"automatic_check": False, "automatic_update": True},
+                )
+                assert not saved["automatic_check"] and saved["automatic_update"]
                 listing = api("/presentation-plugins")
                 assert listing["desktop"]["enabled"]
                 assert [row["enabled"] for row in listing["plugins"]] == [True, False]

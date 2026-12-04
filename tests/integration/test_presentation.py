@@ -263,3 +263,29 @@ def test_combined_package_defaults_and_uninstall_do_not_affect_core(database):
         assert restored["installed"] and not restored["enabled"]
         assert set_plugin(client, PET_ID, True, 3).status_code == 200
         assert read_life(client)["runtime_status"] == "offline"
+
+
+def test_application_update_controls_are_owner_only_and_persistent(database, tmp_path):
+    _, _, _, previous = database
+    settings = replace(previous, update_directory=tmp_path, release_version="0.4.0")
+    path = ROOT + "/application-updates"
+    with start_http(settings) as client:
+        assert (
+            "application_updates"
+            in client.get("/v1/capabilities", headers=OWNER).json()["enabled_features"]
+        )
+        assert client.get(path, headers=READER).status_code == 403
+        defaults = client.get(path, headers=OWNER).json()
+        assert accepts_schema("ApplicationUpdate", defaults)
+        assert defaults["automatic_check"] and defaults["automatic_update"]
+        changed = client.put(
+            path, headers=OWNER, json={"automatic_check": False, "automatic_update": True}
+        ).json()
+        assert not changed["automatic_check"] and changed["automatic_update"]
+        assert client.post(path, headers=OWNER, json={"action": "check"}).status_code == 202
+        assert (tmp_path / "request-check").is_file()
+        assert client.post(path, headers=READER, json={"action": "download"}).status_code == 403
+        assert not (tmp_path / "request-download").exists()
+    with start_http(settings) as client:
+        status = client.get(path, headers=OWNER).json()
+        assert not status["automatic_check"] and status["automatic_update"]

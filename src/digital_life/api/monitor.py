@@ -21,7 +21,9 @@ _HEADERS = {
 }
 
 
-def mount_monitor(app: FastAPI, *, integrations: bool = True, presentation: bool = True) -> None:
+def mount_monitor(
+    app: FastAPI, *, integrations: bool = True, presentation: bool = True, updates: bool = False
+) -> None:
     if integrations:
 
         @app.get("/monitor", include_in_schema=False, name="monitor_home")
@@ -37,7 +39,8 @@ def mount_monitor(app: FastAPI, *, integrations: bool = True, presentation: bool
         .read_text(encoding="utf-8")
         .replace(
             "<main>",
-            f'<main data-integrations="{int(integrations)}" data-presentation="{int(presentation)}">',
+            f'<main data-integrations="{int(integrations)}" data-presentation="{int(presentation)}" '
+            f'data-updates="{int(updates)}">',
         )
     )
 

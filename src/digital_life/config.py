@@ -62,6 +62,8 @@ class Settings:
     model_rate_ceiling: int = 0
     cat_enabled: bool = False
     persona_path: Path | None = field(default=None, repr=False)
+    update_directory: Path | None = field(default=None, repr=False)
+    release_version: str | None = None
 
     @classmethod
     def from_environment(cls) -> "Settings":
@@ -115,6 +117,10 @@ class Settings:
             persona_path=Path(persona_path)
             if (persona_path := os.getenv("DL_PERSONA_FILE"))
             else None,
+            update_directory=Path(update_directory)
+            if (update_directory := os.getenv("DL_UPDATE_DIR"))
+            else None,
+            release_version=os.getenv("DL_RELEASE_VERSION"),
         )
 
     def authenticate(self, credential: str) -> str | None:

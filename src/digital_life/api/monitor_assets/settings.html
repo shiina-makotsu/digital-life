@@ -27,6 +27,7 @@
       <button id="show-models" aria-pressed="true">模型 API</button>
       <button id="show-chats" aria-pressed="false">会话存档</button>
       <button id="show-plugins" aria-pressed="false">展示插件</button>
+      <button id="show-updates" aria-pressed="false">应用更新</button>
     </nav>
     <section id="models" class="layout">
       <aside class="panel">
@@ -112,6 +113,20 @@
       <div class="row between"><h2>展示插件</h2><button id="refresh-plugins" type="button">刷新</button></div>
       <p class="dim">桌宠和生活壁纸可以单独启用、关闭、卸载和重新安装。桌面总开关关闭后，角色与聊天继续运行。</p>
       <div id="plugin-list" class="stack"></div>
+    </section>
+    <section id="updates" class="panel" hidden>
+      <h2>应用更新</h2>
+      <p id="update-status" role="status" aria-live="polite"></p>
+      <div class="row">
+        <button id="update-check-now" type="button">检查更新</button>
+        <button id="update-download" type="button" hidden>准备更新</button>
+      </div>
+      <form id="update-policy" class="row">
+        <label><input id="update-auto-check" type="checkbox">自动检查</label>
+        <label><input id="update-auto-install" type="checkbox">自动更新</label>
+        <button class="primary">保存</button>
+      </form>
+      <p class="dim">合包下载并校验后会在下次正常启动时更新。关闭自动检查后仍可手动检查。</p>
     </section>
   </div>
 </main>

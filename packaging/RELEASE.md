@@ -50,6 +50,10 @@ sh ./run.sh
 
 Windows 的「生活壁纸」打开预览。系统壁纸由托盘菜单单独开启，退出或卸载时会尝试复原。显示器暂时不可用时保留本机恢复记录。 [壁纸恢复](docs/windows-wallpaper.md)
 
+## 应用更新
+
+设置页中的「应用更新」包含独立的自动检查和自动更新开关，两项默认开启。应用会在后台校验并准备对应平台的版本，下次正常启动时使用新版本。关闭自动检查后仍可手动检查。 [更新与恢复](docs/application-updates.md)
+
 ## 升级已有安装
 
 先停止旧版核心与桌面，解压到新目录，再执行 `install`。复制原有 `.env`、自定义人设与渠道配置，沿用原数据库。旧包缺少展示凭证时，新版会补齐。数据库里的开关和卸载状态会延续。升级前可以按运维手册备份数据库。 [备份和恢复](docs/operations.md)
@@ -71,6 +75,6 @@ Windows 的「生活壁纸」打开预览。系统壁纸由托盘菜单单独开
 
 ## 从源码构建
 
-使用 CPython 3.12、uv 和 Node.js 24。先执行 `npm ci --prefix clients/desktop`，再运行 `python packaging/build_release.py`，Windows 构建还需要 .NET 8 SDK。输出在 `dist/releases/`。为新版本在 `packaging/release-notes/v<版本>.md` 写好更新说明、下载链接和迁移步骤。Release packages 工作流在四种目标环境通过包内验收后上传 ZIP、SHA-256 和说明，并将版本设为 GitHub 最新发布。
+使用 CPython 3.12、uv 和 Node.js 24。先执行 `npm ci --prefix clients/desktop`，再运行 `python packaging/build_release.py`，Windows 构建还需要 .NET 8 SDK。输出在 `dist/releases/`。为新版本在 `packaging/release-notes/v<版本>.md` 写好更新说明、下载链接和迁移步骤。Release packages 工作流在四种目标环境通过包内验收后上传 ZIP、SHA-256 和说明，并将版本设为 GitHub 最新发布。更新器按版本和平台选 ZIP，发布后需使用新的版本号分发后续改动。
 
 发布 CI 使用 PostgreSQL 16 验证每个平台。Intel Mac 的加密依赖 wheel 由发布 CI 从锁定源码构建，打包时记录其哈希。用户安装时直接使用包内 wheel。

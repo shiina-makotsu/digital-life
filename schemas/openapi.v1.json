@@ -2432,6 +2432,262 @@
         }
       }
     },
+    "/v1/characters/{character_id}/application-updates": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "get": {
+        "summary": "管理员读取合包更新状态和策略",
+        "operationId": "getApplicationUpdate",
+        "security": [
+          {
+            "serviceBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "已提交状态。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationUpdate"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "管理员保存独立的检查与自动更新开关",
+        "operationId": "setApplicationUpdatePolicy",
+        "security": [
+          {
+            "serviceBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "已提交状态。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationUpdate"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplicationUpdatePolicy"
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "管理员手动检查或准备下次启动更新",
+        "operationId": "requestApplicationUpdate",
+        "security": [
+          {
+            "serviceBearer": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "请求已进入本机启动器队列。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationUpdate"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplicationUpdateRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/characters/{character_id}/desktop-plugin": {
       "parameters": [
         {
@@ -6912,6 +7168,106 @@
         ],
         "description": "evidence_ref 引用已登记且可由核心独立核验的证据。仅凭人工声明不能放行发送。"
       },
+      "ApplicationUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "installed_version": {
+            "type": "string"
+          },
+          "available_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prepared_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prepared_automatically": {
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "idle",
+              "checking",
+              "up_to_date",
+              "available",
+              "downloading",
+              "ready",
+              "error"
+            ]
+          },
+          "checked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "automatic_check": {
+            "type": "boolean",
+            "default": true
+          },
+          "automatic_update": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": [
+          "installed_version",
+          "available_version",
+          "prepared_version",
+          "prepared_automatically",
+          "state",
+          "checked_at",
+          "error",
+          "automatic_check",
+          "automatic_update"
+        ]
+      },
+      "ApplicationUpdatePolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "automatic_check": {
+            "type": "boolean",
+            "default": true
+          },
+          "automatic_update": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": [
+          "automatic_check",
+          "automatic_update"
+        ]
+      },
+      "ApplicationUpdateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "check",
+              "download"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
       "DesktopPluginSetting": {
         "type": "object",
         "additionalProperties": false,
@@ -8768,6 +9124,15 @@
       "created",
       "edited",
       "deleted"
+    ]
+  },
+  "x-application-update-profile": {
+    "name": "packaged_local_update",
+    "enabled_when": "the bundled launcher supervises the API and updater",
+    "operation_ids": [
+      "getApplicationUpdate",
+      "setApplicationUpdatePolicy",
+      "requestApplicationUpdate"
     ]
   },
   "x-presentation-profile": {

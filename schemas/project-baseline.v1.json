@@ -56,7 +56,7 @@
   },
   "public_api": {
     "version": "0.7.0",
-    "operations": 42,
+    "operations": 45,
     "contract": "schemas/openapi.v1.json"
   },
   "profiles": {
@@ -69,6 +69,12 @@
     "D-08": "B: 短期原文和长期可溯源摘要",
     "model_validation": "本地规则与模拟模型，无真人渠道或计费模型调用",
     "D-09": "A+C：明确表态自动记，授权行为按多日独立证据学习"
+  },
+  "release_update": {
+    "automatic_check_default": true,
+    "automatic_update_default": true,
+    "source": "GitHub Releases Latest",
+    "activation": "next_start_after_package_verification"
   },
   "release_targets": [
     "windows-x86_64",

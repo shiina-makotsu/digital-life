@@ -5,10 +5,12 @@ const uri = encodeURIComponent;
 const page = document.querySelector("main").dataset;
 const integrationsEnabled = page.integrations === "1";
 const presentationEnabled = page.presentation === "1";
+const updatesEnabled = page.updates === "1";
 el("monitor-link").hidden = !integrationsEnabled;
 el("show-models").hidden = !integrationsEnabled;
 el("show-chats").hidden = !integrationsEnabled;
 el("show-plugins").hidden = !presentationEnabled;
+el("show-updates").hidden = !updatesEnabled;
 const state = {
   session: null, models: null, provider: null, catalog: [], picked: new Set(),
   accounts: [], account: null, chat: null, allow: new Set(), before: null, archiveRequest: 0, memoryRequest: 0, socialRequest: 0,
@@ -30,6 +32,10 @@ const errors = {
   invalid_social_deferral: "延后时间超出了计划有效期。",
   plugin_connection_changed: "插件设置已被其他操作修改，列表已刷新。",
   plugin_not_installed: "请先重新安装插件。",
+};
+const updateStates = {
+  idle: "待检查", checking: "正在检查", up_to_date: "已是最新版本", available: "发现新版本",
+  downloading: "正在下载、校验并安装依赖", ready: "已准备更新", error: "更新检查或下载失败",
 };
 const media = {image: "识图", video: "视频", audio: "音频"};
 const probeLabels = {
@@ -346,8 +352,10 @@ el("connect").addEventListener("submit", event => {
       if (integrationsEnabled) {
         await loadModels();
         selectProvider(state.models.providers[0]?.provider_id || null);
-      } else {
+      } else if (presentationEnabled) {
         await loadPlugins();
+      } else {
+        renderUpdate(await api("/application-updates"), true);
       }
     } catch (error) {
       disconnect();
@@ -358,7 +366,7 @@ el("connect").addEventListener("submit", event => {
     el("connect").hidden = true;
     el("connected").hidden = false;
     el("workspace").hidden = false;
-    showSection(integrationsEnabled ? "models" : "plugins");
+    showSection(integrationsEnabled ? "models" : presentationEnabled ? "plugins" : "updates");
   }, event.submitter);
 });
 function disconnect() {
@@ -373,7 +381,7 @@ function disconnect() {
   clearArchive();
 }
 function showSection(section) {
-  for (const id of ["models", "chats", "plugins"]) {
+  for (const id of ["models", "chats", "plugins", "updates"]) {
     el(id).hidden = section !== id;
     el("show-" + id).setAttribute("aria-pressed", String(section === id));
   }
@@ -389,6 +397,49 @@ el("show-plugins").addEventListener("click", () => {
   void perform(loadPlugins);
 });
 el("refresh-plugins").addEventListener("click", (event) => void perform(loadPlugins, event.currentTarget));
+
+function renderUpdate(info, preferences = false) {
+  if (preferences) {
+    el("update-auto-check").checked = info.automatic_check;
+    el("update-auto-install").checked = info.automatic_update;
+  }
+  const status = ["当前 v" + info.installed_version, updateStates[info.state] || "待检查"];
+  if (info.prepared_version) {
+    const paused = info.prepared_automatically && !info.automatic_update;
+    status.push("v" + info.prepared_version + (paused ? " 暂停自动应用" : " 将在下次启动时使用"));
+  } else if (info.available_version) {
+    status.push("v" + info.available_version);
+  }
+  el("update-status").textContent = status.join(" · ");
+  el("update-check-now").disabled = ["checking", "downloading"].includes(info.state);
+  el("update-download").hidden = !info.available_version && !info.prepared_version;
+  el("update-download").disabled = el("update-check-now").disabled;
+}
+
+async function requestUpdate(action) {
+  renderUpdate(await api("/application-updates", "POST", {action}));
+  message(action === "check" ? "正在请求检查。" : "已请求在后台准备更新。");
+}
+
+el("show-updates").addEventListener("click", () => {
+  showSection("updates");
+  void perform(async () => renderUpdate(await api("/application-updates"), true));
+});
+el("update-check-now").addEventListener("click", event =>
+  void perform(() => requestUpdate("check"), event.currentTarget));
+el("update-download").addEventListener("click", event =>
+  void perform(() => requestUpdate("download"), event.currentTarget));
+el("update-policy").addEventListener("submit", event => {
+  event.preventDefault();
+  void perform(async () => renderUpdate(await api("/application-updates", "PUT", {
+    automatic_check: el("update-auto-check").checked,
+    automatic_update: el("update-auto-install").checked,
+  }), true), event.submitter);
+});
+if (updatesEnabled) setInterval(() => {
+  if (!state.session || el("workspace").hidden || el("updates").hidden) return;
+  void api("/application-updates").then(info => renderUpdate(info)).catch(() => {});
+}, 2500);
 
 function pluginControl(label, name, path, changes, revision) {
   const control = button(label, event => void perform(async () => {

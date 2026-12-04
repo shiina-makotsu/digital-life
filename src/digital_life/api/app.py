@@ -18,6 +18,7 @@ from digital_life.adapters.models.live_chat import ConfiguredChat
 from digital_life.adapters.storage.database import make_engine, verify_database
 from digital_life.adapters.storage.outbox import Outbox
 from digital_life.adapters.storage.repository import Repository, utc_text
+from digital_life.api.app_updates import mount_app_updates
 from digital_life.api.chat_settings import setup_chat_routes
 from digital_life.api.delivery import mount_delivery_routes
 from digital_life.api.event_stream import event_view, mount_stream_route
@@ -36,6 +37,7 @@ from digital_life.errors import ApplicationError
 from digital_life.plugins.presentation import LIFE_PERMISSION
 from digital_life.runtime.control import ControlPlane, LocalLauncher
 from digital_life.runtime.store import RuntimeTransaction, alarm_view, read_alarm, world_time_at
+from digital_life.update_records import version_key
 
 CHARACTER = "/v1/characters/{character_id}"
 LOGGER = logging.getLogger(__name__)
@@ -209,6 +211,8 @@ def create_app(
                 features.append("life_projection")
             if "character.admin" in permissions:
                 features.append("presentation_plugins")
+        if update_enabled and "character.admin" in permissions:
+            features.append("application_updates")
         return {
             "api_version": OPENAPI["info"]["version"],
             "adapter_protocol": 1,
@@ -377,9 +381,23 @@ def create_app(
     if settings.life_enabled:
         mount_presentation_routes(app, repository, codec, authenticated_subject, clock)
 
-    if settings.integrations_enabled or settings.life_enabled:
+    update_enabled = settings.update_directory is not None and bool(
+        version_key(settings.release_version)
+    )
+    if update_enabled:
+        mount_app_updates(
+            app,
+            repository,
+            authenticated_subject,
+            settings.update_directory,
+            settings.release_version,
+        )
+    if settings.integrations_enabled or settings.life_enabled or update_enabled:
         mount_monitor(
-            app, integrations=settings.integrations_enabled, presentation=settings.life_enabled
+            app,
+            integrations=settings.integrations_enabled,
+            presentation=settings.life_enabled,
+            updates=update_enabled,
         )
 
     return app

@@ -21,7 +21,12 @@ from urllib.error import URLError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from zipfile import ZipFile
 
+from update_manager import boot_version
+from update_records import write_record
+
 ROOT = Path(__file__).resolve().parent
+CONFIG_ROOT = Path(os.environ.get("DIGITAL_LIFE_CONFIG_DIR", ROOT)).resolve()
+UPDATE_DIR = CONFIG_ROOT / "updates"
 VENV = ROOT / ".venv"
 EXECUTABLES = VENV / ("Scripts" if os.name == "nt" else "bin")
 PYTHON = EXECUTABLES / ("python.exe" if os.name == "nt" else "python")
@@ -63,7 +68,7 @@ def verify_target() -> dict:
 
 def read_environment() -> dict[str, str]:
     result = os.environ.copy()
-    config_file = ROOT / ".env"
+    config_file = CONFIG_ROOT / ".env"
     seen: set[str] = set()
     lines = (
         config_file.read_text(encoding="utf-8-sig").splitlines() if config_file.is_file() else []
@@ -80,7 +85,7 @@ def read_environment() -> dict[str, str]:
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
             value = value[1:-1]
         result.setdefault(key, value)
-    cached_tokens = ROOT / ".env.desktop.json"
+    cached_tokens = CONFIG_ROOT / ".env.desktop.json"
     if cached_tokens.is_file():
         stored = json.loads(cached_tokens.read_text(encoding="utf-8"))
         for key in DESKTOP_TOKENS:
@@ -114,7 +119,7 @@ def configure(database_url: str | None) -> None:
                 line = f"{key}={database_url}"
         lines.append(line)
     try:
-        descriptor = os.open(ROOT / ".env", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        descriptor = os.open(CONFIG_ROOT / ".env", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
         raise SystemExit(".env already exists; edit the existing file or use it as is.") from None
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
@@ -122,9 +127,9 @@ def configure(database_url: str | None) -> None:
     print("Created .env with local fixture credentials.")
 
 
-def run(*args: str, env: dict[str, str] | None = None) -> None:
+def run(*args: str, env: dict[str, str] | None = None, cwd: Path = ROOT) -> None:
     try:
-        subprocess.run(args, cwd=ROOT, env=env, check=True)
+        subprocess.run(args, cwd=cwd, env=env, check=True)
     except KeyboardInterrupt:
         raise SystemExit(130) from None
     except subprocess.CalledProcessError as error:
@@ -161,10 +166,12 @@ def desktop_environment() -> dict[str, str]:
         return environment
     # 旧包没有自动配置两条展示令牌。补齐缺项，沿用现有配置和其他凭证。
     tokens = {key: secrets.token_urlsafe(36) for key in DESKTOP_TOKENS if not environment.get(key)}
-    cache = ROOT / ".env.desktop.json"
+    cache = CONFIG_ROOT / ".env.desktop.json"
     if cache.is_file():
         tokens = {**json.loads(cache.read_text(encoding="utf-8")), **tokens}
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=ROOT, delete=False) as output:
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=CONFIG_ROOT, delete=False
+    ) as output:
         temp = Path(output.name)
         json.dump(tokens, output)
     try:
@@ -191,7 +198,7 @@ def spawn(
 ) -> subprocess.Popen:
     return subprocess.Popen(
         args,
-        cwd=ROOT,
+        cwd=CONFIG_ROOT,
         env=environment,
         stdin=subprocess.PIPE if stop_via_pipe else subprocess.DEVNULL,
         start_new_session=os.name != "nt",
@@ -216,7 +223,7 @@ def finish(process: subprocess.Popen) -> None:
 
 def sync_payload(surface: str, installed: bool, version: str) -> Path:
     desktop_dir = ROOT / "desktop"
-    target = desktop_dir / "installed" / surface
+    target = CONFIG_ROOT / "desktop" / "installed" / surface
     stamp = target / "release-version"
     if installed and stamp.is_file() and stamp.read_text(encoding="ascii") == version:
         return target
@@ -280,6 +287,7 @@ def sync_desktop(
 
 def start(info: dict, *, headless: bool, channel_config: str | None) -> None:
     environment = desktop_environment()
+    environment.update(DL_UPDATE_DIR=str(UPDATE_DIR), DL_RELEASE_VERSION=info["version"])
     port = int(environment.get("DL_PORT", "8765"))
     owner = environment.get("DL_FIXTURE_OWNER_TOKEN")
     if not owner:
@@ -292,7 +300,7 @@ def start(info: dict, *, headless: bool, channel_config: str | None) -> None:
     except ConnectionRefusedError:
         pass
     migrate(environment)
-    run(entrypoint("seed"), "--desktop-defaults", env=environment)
+    run(entrypoint("seed"), "--desktop-defaults", env=environment, cwd=CONFIG_ROOT)
     origin = f"http://127.0.0.1:{port}"
     url = origin + CHARACTER
     browser = build_opener(ProxyHandler({}), NoRedirect())
@@ -304,6 +312,7 @@ def start(info: dict, *, headless: bool, channel_config: str | None) -> None:
 
     services = {}
     desktop_processes = {}
+    updater = None
     try:
         services["api"] = spawn([entrypoint("api")], environment)
         until = time.monotonic() + 30
@@ -324,6 +333,18 @@ def start(info: dict, *, headless: bool, channel_config: str | None) -> None:
             services["channel"] = spawn(
                 [entrypoint("channel"), "--config", channel_config], environment
             )
+        # 新版本通过迁移和本地 API 启动后才记为当前版本。配置始终留在原安装目录。
+        write_record(UPDATE_DIR / "active.json", {"version": info["version"]})
+        updater = spawn(
+            [
+                sys.executable,
+                str(ROOT / "update_manager.py"),
+                str(UPDATE_DIR),
+                str(ROOT / "release.json"),
+            ],
+            os.environ.copy(),
+            stop_via_pipe=True,
+        )
         print(f"Digital Life settings: {origin}/settings", flush=True)
         previous_error = None
         while True:
@@ -353,12 +374,31 @@ def start(info: dict, *, headless: bool, channel_config: str | None) -> None:
                         previous_error = str(error)
             time.sleep(1)
     finally:
-        for process in reversed([*services.values(), *desktop_processes.values()]):
+        children = [
+            *services.values(),
+            *([updater] if updater is not None else []),
+            *desktop_processes.values(),
+        ]
+        for process in reversed(children):
             finish(process)
 
 
 def interrupt(_number, _frame) -> None:
     raise KeyboardInterrupt
+
+
+def forward_release(candidate: Path) -> None:
+    print(f"Launching {candidate.name}.", flush=True)
+    args = [sys.executable, str(candidate / "launcher.py"), *sys.argv[1:]]
+    environment = {**os.environ, "DIGITAL_LIFE_CONFIG_DIR": str(CONFIG_ROOT)}
+    if os.name != "nt":
+        os.execve(sys.executable, args, environment)
+    # Windows 的外层启动器等待新进程完成关停，避免中断壁纸还原。
+    with subprocess.Popen(args, cwd=CONFIG_ROOT, env=environment) as process:
+        try:
+            raise SystemExit(process.wait())
+        except KeyboardInterrupt:
+            raise SystemExit(process.wait(timeout=85)) from None
 
 
 def main() -> None:
@@ -383,6 +423,10 @@ def main() -> None:
     channel.add_argument("--check", action="store_true")
     args = parser.parse_args(sys.argv[1:] or ["start"])
     info = verify_target()
+    if args.action not in {"install", "init"}:
+        candidate = boot_version(UPDATE_DIR, info, starting=args.action == "start")
+        if candidate:
+            forward_release(candidate)
     if args.action == "install":
         install(info)
         return
@@ -395,7 +439,7 @@ def main() -> None:
         migrate(read_environment())
         return
     if args.action == "seed":
-        run(entrypoint("seed"), "--desktop-defaults", env=desktop_environment())
+        run(entrypoint("seed"), "--desktop-defaults", env=desktop_environment(), cwd=CONFIG_ROOT)
         return
     if args.action == "start":
         signal.signal(signal.SIGTERM, interrupt)
@@ -410,7 +454,7 @@ def main() -> None:
         arguments.extend(["--config", args.config, "--host", args.host, "--port", str(args.port)])
         if args.check:
             arguments.append("--check")
-    run(*arguments, env=read_environment())
+    run(*arguments, env=read_environment(), cwd=CONFIG_ROOT)
 
 
 if __name__ == "__main__":

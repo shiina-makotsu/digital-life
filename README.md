@@ -4,7 +4,7 @@
 
 ## 下载 0.4.0
 
-核心、Makotsu 桌宠和生活壁纸在同一个 ZIP。按系统和处理器选一个包，首次启动默认显示桌宠。从本机设置页可以关闭桌面总开关，也可以分别卸载和重新安装两个内置插件。 [最新发布与更新说明](https://github.com/shiina-makotsu/digital-life/releases/latest) · [安装与升级](packaging/RELEASE.md)
+核心、Makotsu 桌宠和生活壁纸在同一个 ZIP。按系统和处理器选一个包，首次启动默认显示桌宠。从本机设置页可以管理桌面插件、自动检查和自动更新。 [最新发布与更新说明](https://github.com/shiina-makotsu/digital-life/releases/latest) · [安装与升级](packaging/RELEASE.md) · [应用更新](docs/application-updates.md)
 
 ## 当前功能
 

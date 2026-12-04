@@ -130,6 +130,7 @@ def build_release(output: Path, expected_target: str | None) -> Path:
             "clients/desktop/README.md",
             "config/.env.example",
             "config/channel.example.toml",
+            "docs/application-updates.md",
             "docs/blog.md",
             "docs/channel-connectors.md",
             "docs/connection-settings.md",
@@ -140,6 +141,7 @@ def build_release(output: Path, expected_target: str | None) -> Path:
             "docs/dialogue-recall.md",
             "docs/memory-learning.md",
             "docs/next-core-requirements.md",
+            "docs/images/application-updates.png",
             "docs/images/core-replay-eco.png",
             "docs/images/desktop-pet.png",
             "docs/images/desktop-plugins-default.png",
@@ -172,10 +174,12 @@ def build_release(output: Path, expected_target: str | None) -> Path:
         )
         for source, dest in (
             ("launcher.py", "launcher.py"),
+            ("update_manager.py", "update_manager.py"),
             ("RELEASE.md", "README.md"),
             ("run.cmd", "run.cmd") if target.startswith("windows") else ("run.sh", "run.sh"),
         ):
             shutil.copyfile(ROOT / "packaging" / source, stage / dest)
+        shutil.copyfile(ROOT / "src/digital_life/update_records.py", stage / "update_records.py")
         subprocess.run(
             [
                 sys.executable,

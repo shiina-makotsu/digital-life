@@ -40,9 +40,14 @@ def stage_desktop(build: Path, *, bundled: bool) -> Path:
     if not architecture or sys.platform not in TARGETS:
         raise ValueError(f"Unsupported desktop package target: {sys.platform} {platform.machine()}")
     output = ROOT / "dist"
+    electron = ROOT / "node_modules" / "electron"
+    distribution = electron / "dist"
+    if not distribution.is_dir():
+        # 当前 Electron 的 npm 依赖按需下载二进制，npm ci 本身只安装脚本。
+        subprocess.run(["node", str(electron / "install.js")], cwd=ROOT, check=True)
     if build.exists():
         shutil.rmtree(build)
-    shutil.copytree(ROOT / "node_modules/electron/dist", build, symlinks=True)
+    shutil.copytree(distribution, build, symlinks=True)
 
     bundle = build / "Electron.app"
     if sys.platform == "darwin":
