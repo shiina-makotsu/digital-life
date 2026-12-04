@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>账号登录 · 数字生命</title>
+  <link rel="stylesheet" href="/console/assets/console.css">
+  <script defer src="/console/assets/console-login.js"></script>
+</head>
+<body class="console-login">
+  <main>
+    <div class="login-brand"><span class="brand-mark" aria-hidden="true">✦</span>数字生命</div>
+    <h1>账号登录</h1>
+    <p class="subtle">用角色所有者令牌进入控制台。</p>
+    <form id="console-login" class="console-form" method="post" action="/console/api/session" autocomplete="off">
+      <label>角色 ID<input name="character_id" value="test-roommate" maxlength="128" required></label>
+      <label>所有者令牌<input name="token" type="password" minlength="32" maxlength="512" required autocomplete="off"></label>
+      <button class="solid">登录</button>
+    </form>
+    <p id="login-notice" class="notice" role="alert" hidden></p>
+  </main>
+</body>
+</html>

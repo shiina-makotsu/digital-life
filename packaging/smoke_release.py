@@ -156,7 +156,8 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
             if line.startswith("DL_") and "=" in line
         )
         owner = entries["DL_FIXTURE_OWNER_TOKEN"]
-        url = f"http://127.0.0.1:{port}/v1/characters/test-roommate"
+        origin = f"http://127.0.0.1:{port}"
+        url = origin + "/v1/characters/test-roommate"
         opener = build_opener(ProxyHandler({}))
 
         def api(path, *, token=owner, body=None, status=200, method=None):
@@ -174,6 +175,45 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
                 if error.code != status:
                     raise
                 return json.load(error)
+
+        def console_smoke():
+            with opener.open(origin + "/console", timeout=3) as response:
+                assert b"/console/scene/index.html" in response.read()
+            with opener.open(
+                origin + "/console/scene/assets/makotsu/makotsu_idle_front.png", timeout=4
+            ) as response:
+                assert response.read(8) == b"\x89PNG\r\n\x1a\n"
+            login = Request(
+                origin + "/console/api/session",
+                data=json.dumps({"character_id": "test-roommate", "token": owner}).encode(),
+                headers={"Content-Type": "application/json", "Origin": origin},
+            )
+            with opener.open(login, timeout=3) as response:
+                cookie = response.headers["Set-Cookie"].split(";", 1)[0]
+            request = Request(origin + "/console/api/snapshot", headers={"Cookie": cookie})
+            with opener.open(request, timeout=3) as response:
+                snapshot = json.load(response)
+            assert (
+                snapshot["display"] == "desktop" and snapshot["life"]["runtime_status"] == "running"
+            )
+            request = Request(origin + "/console/api/server", headers={"Cookie": cookie})
+            with opener.open(request, timeout=3) as response:
+                assert json.load(response)["max_calls_per_round"] == 5
+            return cookie
+
+        def console_command(cookie, kind):
+            request = Request(
+                origin + "/console/api/server/commands",
+                data=json.dumps({"type": kind, "args": {}}).encode(),
+                headers={
+                    "Cookie": cookie,
+                    "Content-Type": "application/json",
+                    "Origin": origin,
+                    "Idempotency-Key": "package-console-" + kind,
+                },
+            )
+            with opener.open(request, timeout=3) as response:
+                assert response.status == 202
 
         log = stage / "combined.log"
         install_dir = stage / "desktop/installed"
@@ -208,6 +248,7 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
             args = () if gui else ("start", "--headless")
             with start(command, stage, environment, "combined", *args) as combined:
                 initial = wait_for_state(url + "/state", owner, "running", combined)
+                console_cookie = console_smoke()
                 update = api("/application-updates")
                 assert update["installed_version"] == archive.stem.split("-")[2]
                 assert update["automatic_check"] and update["automatic_update"]
@@ -291,6 +332,16 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
                         ),
                     )
                 assert api("/life", token=pet_token)["sleep_phase"] == initial["sleep"]["phase"]
+                assert api("/state")["runtime_status"] == "running"
+                console_command(console_cookie, "prepare_shutdown")
+                offline = wait_for_state(url + "/state", owner, "offline", combined)
+                assert offline["sleep"]["phase"] == "forced_sleep"
+                console_command(console_cookie, "wake")
+                wait_for(
+                    "role awake after console wake",
+                    combined,
+                    lambda: api("/state")["sleep"]["phase"] == "awake",
+                )
                 assert api("/state")["runtime_status"] == "running"
                 setting(None, False)
                 if gui:

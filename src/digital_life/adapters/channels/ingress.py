@@ -56,6 +56,15 @@ class OneBotReverseTransport:
             if not future.done():
                 future.set_exception(ChannelError("OneBot socket disconnected"))
 
+    async def disconnect(self) -> None:
+        # 连接器热重载时关闭旧接入，防止旧令牌继续接收事件。
+        for socket in {self.socket, self.event_socket} - {None}:
+            self.detach(socket)
+            try:
+                await socket.close(1012)
+            except (RuntimeError, OSError, WebSocketDisconnect):
+                pass
+
     def response(self, socket: WebSocket, message: JsonObject) -> bool:
         echo = message.get("echo")
         if self.socket is not socket or not isinstance(echo, str):
@@ -199,6 +208,8 @@ def channel_router(
         try:
             while route.connector.enabled:
                 raw = await socket.receive_text()
+                if not route.connector.enabled:
+                    return
                 if len(raw.encode()) > MAX_EVENT_BYTES:
                     await socket.close(1009)
                     return

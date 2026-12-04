@@ -1,0 +1,65 @@
+"use strict";
+(() => {
+  const shell = document.querySelector('#console-sidebar');
+  if (!shell) return;
+  const current = document.body.dataset.page;
+  const flags = document.body.dataset;
+  const entries = [
+    ['overview', '/console', '◈', '生活总览'],
+    ['settings', '/console/settings', '⚙', '模型设置', flags.integrations === '1'],
+    ['accounts', '/console/accounts', '♧', '账号与会话', flags.integrations === '1'],
+    ['plugins', '/console/plugins', '▦', '插件'],
+    ['skills', '/console/skills', '✧', 'Skill'],
+    ['server', '/console/server', '≋', '服务器管理'],
+    ['updates', '/console/updates', '↑', '应用更新', flags.updates === '1'],
+  ];
+  const node = (tag, value, className) => {
+    const el = document.createElement(tag);
+    if (value) el.textContent = value;
+    if (className) el.className = className;
+    return el;
+  };
+  const brand = node('a', '', 'console-brand');
+  brand.href = '/console';
+  brand.append(node('span', '✦', 'brand-mark'), node('span', '数字生命'));
+  const nav = node('nav', '', 'console-nav');
+  nav.setAttribute('aria-label', '控制台');
+  for (const [page, href, icon, label, visible] of entries) {
+    if (visible === false) continue;
+    const link = node('a');
+    link.href = href;
+    const marker = node('span', icon, 'nav-mark');
+    marker.setAttribute('aria-hidden', 'true');
+    link.append(marker, node('span', label));
+    if (page === current) link.setAttribute('aria-current', 'page');
+    nav.append(link);
+  }
+  const bottom = node('div', '', 'console-sidebar-footer');
+  const release = node('small', '', 'console-release');
+  const logout = node('button', '退出账号', 'nav-logout');
+  logout.type = 'button';
+  bottom.append(release, logout);
+  shell.append(brand, nav, bottom);
+  window.consoleSession = fetch('/console/api/session', {mode: 'same-origin', cache: 'no-store'})
+    .then(async response => {
+      if (response.status === 401) {
+        location.replace('/login');
+        return null;
+      }
+      if (!response.ok) throw Error('控制台会话暂时不可用。');
+      const data = await response.json();
+      release.textContent = 'v' + data.release;
+      return data;
+    }).catch(error => {
+      const notice = document.querySelector('#page-notice') || document.querySelector('#notice');
+      if (notice) {
+        notice.hidden = false;
+        notice.textContent = error.message;
+      }
+      return null;
+    });
+  logout.addEventListener('click', async () => {
+    const response = await fetch('/console/api/session', {method: 'DELETE', mode: 'same-origin'});
+    if (response.ok || response.status === 401) location.replace('/login');
+  });
+})();

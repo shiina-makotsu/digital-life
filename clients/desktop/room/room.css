@@ -181,9 +181,81 @@ button:focus-visible { outline: 2px solid #554299; outline-offset: 2px; }
 [data-surface='wallpaper'][data-place='desk'] .pet-avatar { right: 40%; }
 [data-surface='wallpaper'][data-place='counter'] .pet-avatar { right: 10%; }
 [data-surface='wallpaper'][data-place='rest'] .pet-avatar { right: 24%; }
-.wall-game { position: absolute; inset: auto 10% 32% auto; display: flex; gap: .35rem; padding: .5rem;
+.wall-game { position: absolute; inset: auto 10% 42% auto; display: flex; gap: .35rem; padding: .5rem;
   background: #302d54; color: #fbf7ff; border-radius: .6rem; font-size: .82rem; }
 .wall-game span { min-width: 2.3rem; display: grid; place-items: center; background: #484373; border-radius: .3rem; padding: .2rem; }
+
+.room-furnishings { display: none; }
+[data-surface='wallpaper'] .room-furnishings { display: block; }
+[data-surface='wallpaper'] .window::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent 48%, #fcf4ffb0 48% 51%, transparent 51%),
+    linear-gradient(180deg, transparent 51%, #fcf4ffb0 51% 54%, transparent 54%);
+}
+.room-rug {
+  position: absolute; left: 23%; bottom: 10%; width: 51%; height: 20%; border-radius: 50%;
+  border: 4px solid #fff6; background: #ad92c736; box-shadow: inset 0 0 0 5px #fbecf65e;
+}
+.room-shelf {
+  position: absolute; display: flex; gap: 4px; align-items: end; padding: 0 5%;
+  inset: 25% 12% auto auto; width: 28%; height: 15%; border-bottom: 6px solid #9988ac;
+}
+.room-shelf i { width: 17%; height: 68%; border-radius: 3px 3px 0 0; background: linear-gradient(90deg, #a486b3, #bea0ca 70%); }
+.room-shelf i:nth-child(2) { height: 82%; background: #7895bf; }
+.room-shelf i:nth-child(3) { height: 62%; background: #cd949d; }
+.room-shelf i:nth-child(4) { height: 72%; transform: rotate(-11deg); transform-origin: bottom; background: #8caea8; }
+.room-counter {
+  position: absolute; border-block-start: 6px solid #a585ac; border-radius: 5px 5px 0 0;
+  inset: auto 7% 13% auto; width: 24%; height: 14%; background: repeating-linear-gradient(90deg, #bfabd0 0 46%, #c9b4da 46% 49%);
+}
+.room-kettle {
+  position: absolute; inset: auto 18% 100% auto; width: 29%; height: 57%; border-radius: 46% 46% 25% 25%;
+  background: linear-gradient(130deg, #f9eff7, #c7accd); border: 1px solid #ebe0f2;
+}
+.room-kettle::before { content: ''; position: absolute; right: -29%; top: 31%; width: 26%; height: 50%; border: 2px solid #9e829f; border-radius: 0 60% 60% 0; }
+[data-kettle='on'] .room-kettle::after {
+  content: ''; position: absolute; left: 26%; bottom: 92%; width: 17%; height: 75%;
+  border-radius: 70% 30% 70% 30%; background: #fff9; box-shadow: 6px -5px 0 1px #fff5;
+}
+
+.desktop-preview-dock { display: none; }
+[data-embed='console'] .view { min-height: 100dvh; }
+[data-surface='desktop-preview'] body { padding: 0; }
+[data-surface='desktop-preview'] .room { max-width: none; }
+[data-surface='desktop-preview'] .view {
+  min-height: 100vh;
+  border: 0;
+  border-radius: 0;
+  background: radial-gradient(ellipse at 64% 22%, #f2cced 0%, transparent 56%),
+    radial-gradient(ellipse at 8% 70%, #9aaeee 0%, transparent 63%),
+    linear-gradient(140deg, #4f568b, #9e81ba 67%, #f0afd1);
+}
+[data-surface='desktop-preview'][data-world-period='night'] .view {
+  background: radial-gradient(ellipse at 64% 22%, #72548f 0%, transparent 56%),
+    linear-gradient(140deg, #252c56, #262948 65%, #674474);
+}
+[data-surface='desktop-preview'] header, [data-surface='desktop-preview'] footer,
+[data-surface='desktop-preview'] .window, [data-surface='desktop-preview'] .desk,
+[data-surface='desktop-preview'] #motion-preview, [data-surface='desktop-preview'] #notice { display: none; }
+[data-surface='desktop-preview'] .pet-avatar { right: 21%; bottom: 16%; }
+[data-surface='desktop-preview'] .activity { bottom: 15%; }
+[data-surface='desktop-preview'] .wall-game { inset: 20% 10% auto auto; }
+[data-surface='desktop-preview'] .desktop-preview-dock {
+  position: absolute;
+  display: flex;
+  gap: 8px;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border: 1px solid #fffd;
+  border-radius: 15px;
+  background: #fcf4f5b8;
+}
+.desktop-preview-dock i { width: 21px; height: 21px; border-radius: 7px; background: #706f9e; }
+.desktop-preview-dock i:nth-child(2) { background: #8176c4; }
+.desktop-preview-dock i:nth-child(3) { background: #618ca1; }
+.desktop-preview-dock i:nth-child(4) { background: #b57596; }
 
 @keyframes breathe { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 @media (prefers-reduced-motion: reduce) { .resident { animation: none; } }

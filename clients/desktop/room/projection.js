@@ -1,0 +1,56 @@
+export const projectionVersion = 1
+
+const runtimeStatuses = new Set(['starting', 'running', 'stopping', 'offline', 'recovering', 'unknown'])
+const sleepPhases = new Set(['awake', 'sleeping', 'forced_sleep'])
+const activityStatuses = new Set(['running', 'paused', 'completed', 'failed', 'cancelled'])
+
+export function projectState(raw, character) {
+  if (raw?.character_id !== character || !Number.isSafeInteger(raw.state_revision)
+    || raw.state_revision < 1 || !Number.isFinite(Date.parse(raw.world_time))
+    || !Number.isFinite(Date.parse(raw.observed_at)) || typeof raw.event_cursor !== 'string'
+    || !raw.event_cursor || raw.event_cursor.length > 4096) throw new Error('invalid_snapshot')
+  const current = raw.activity
+  const activity = current && typeof current.kind === 'string' && activityStatuses.has(current.status)
+    ? { kind: current.kind.slice(0, 64), status: current.status }
+    : null
+  return {
+    character_id: character,
+    room_id: 'room-one',
+    state_revision: raw.state_revision,
+    world_time: raw.world_time,
+    observed_at: raw.observed_at,
+    world_timezone: typeof raw.world_timezone === 'string' ? raw.world_timezone.slice(0, 80) : 'UTC',
+    runtime_status: runtimeStatuses.has(raw.runtime_status) ? raw.runtime_status : 'unknown',
+    sleep_phase: sleepPhases.has(raw.sleep?.phase) ? raw.sleep.phase : 'unknown',
+    activity,
+  }
+}
+
+export function lifeSnapshot(raw, character) {
+  if (raw?.projection_version !== projectionVersion || !Array.isArray(raw.events)
+    || typeof raw.has_more !== 'boolean') throw new Error('invalid_life_projection')
+  const state = projectState({
+    ...raw, event_cursor: raw.next_cursor, sleep: { phase: raw.sleep_phase }, activity: raw.primary_activity,
+  }, character)
+  try {
+    const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23',
+      timeZone: state.world_timezone }).format(new Date(state.world_time)))
+    state.world_period = hour >= 7 && hour < 19 ? 'day' : 'night'
+  } catch {
+    state.world_period = 'day'
+  }
+  const id = raw.primary_activity?.activity_id
+  if (state.activity && typeof id === 'string' && id.length <= 128) state.activity.id = id
+  if (Array.isArray(raw.background_activities)) {
+    state.background = raw.background_activities.slice(0, 16)
+      .filter(item => item?.status === 'running' && typeof item.kind === 'string')
+      .map(item => item.kind.slice(0, 64))
+  }
+  const game = raw.primary_activity?.game
+  if (state.activity?.kind === 'game' && game?.app === 'lane_dodge'
+    && ['frame', 'total', 'lane', 'blocked_lane', 'hand_inputs', 'collisions'].every((key) => Number.isSafeInteger(game[key]) && game[key] >= 0)
+    && game.frame >= 1 && game.frame <= game.total && game.lane < 3 && game.blocked_lane < 3) {
+    state.activity.game = Object.fromEntries(['app', 'frame', 'total', 'lane', 'blocked_lane', 'hand_inputs', 'collisions'].map((key) => [key, game[key]]))
+  }
+  return state
+}

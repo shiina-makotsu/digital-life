@@ -1,0 +1,346 @@
+"""Browser shell and owner-only views over the committed character state."""
+
+import re
+from importlib.metadata import version
+from importlib.resources import files
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, Request, Response
+from fastapi.responses import RedirectResponse
+from pydantic import Field, StringConstraints
+from sqlalchemy import text
+
+from digital_life.adapters.storage.presentation import DESKTOP_SWITCH, read_setting, set_setting
+from digital_life.api.channel_accounts import mount_channel_accounts
+from digital_life.api.console_auth import ConsoleSessions, LoginForm
+from digital_life.api.model_settings import Form
+from digital_life.api.server_management import mount_server_management
+from digital_life.cursors import CursorScope
+from digital_life.errors import ApplicationError
+from digital_life.plugins.console import CONSOLE_PLUGINS, SKILLS, require_enabled
+from digital_life.world.projection import read_life_page
+
+ASSETS = files(__package__).joinpath("monitor_assets")
+SCENE = files("digital_life").joinpath("web_scene")
+SCENE_SOURCE = Path(__file__).resolve().parents[3] / "clients" / "desktop" / "room"
+WEB_HEADERS = {
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; "
+    "img-src 'self' data:; connect-src 'self'; frame-src 'self'; "
+    "frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+}
+PAGES = {"overview": "生活总览", "plugins": "插件", "skills": "Skill", "server": "服务器管理"}
+SCENE_FILES = {
+    "index.html": "text/html",
+    "activity-labels.js": "application/javascript",
+    "room.css": "text/css",
+    "room.js": "application/javascript",
+    "pet.js": "application/javascript",
+    "projection.js": "application/javascript",
+}
+SPRITES = {
+    "desk.png",
+    "fidgets.png",
+    "gestures.png",
+    "kitchen.png",
+    "makotsu_idle_front.png",
+    "makotsu_walk.png",
+    "movement.png",
+    "postures.png",
+    "relaxed-postures.png",
+    "rest.png",
+}
+TextTerm = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+
+
+class PluginForm(Form):
+    enabled: bool = Field(strict=True)
+    if_revision: int = Field(strict=True, ge=1)
+
+
+class SkillForm(Form):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+    description: str = Field(default="", max_length=240)
+    triggers: list[TextTerm] = Field(min_length=1, max_length=12)
+    instructions: str = Field(min_length=1, max_length=6000)
+    enabled: bool = True
+    if_revision: int = Field(ge=0)
+
+
+def scene_root():
+    return SCENE if SCENE.is_dir() else SCENE_SOURCE
+
+
+def mount_console(
+    app: FastAPI, sessions: ConsoleSessions, codec, *, updates: bool, managed=None
+) -> None:
+    repository, settings, clock = sessions.repository, sessions.settings, sessions.clock
+    flags = {
+        "integrations": settings.integrations_enabled,
+        "presentation": settings.life_enabled,
+        "updates": updates,
+    }
+    flags_text = " ".join(f'data-{key}="{int(value)}"' for key, value in flags.items())
+
+    def require_session(request: Request) -> dict:
+        result = sessions.session(request)
+        if result is None:
+            raise ApplicationError(401, "authentication_required")
+        return result
+
+    browser = Depends(require_session)
+    mount_server_management(app, require_session, repository, clock)
+    if settings.integrations_enabled:
+        mount_channel_accounts(app, require_session, repository, settings, managed)
+
+    @app.get("/", include_in_schema=False)
+    def root() -> Response:
+        return RedirectResponse("/console", status_code=302)
+
+    @app.get("/login", include_in_schema=False)
+    def login_page() -> Response:
+        return Response(
+            ASSETS.joinpath("console-login.html").read_bytes(),
+            media_type="text/html",
+            headers=WEB_HEADERS,
+        )
+
+    @app.post("/console/api/session", include_in_schema=False)
+    def sign_in(request: Request, response: Response, form: LoginForm) -> dict:
+        return sessions.login(request, response, form)
+
+    @app.get("/console/api/session", include_in_schema=False)
+    def whoami(session: dict = browser) -> dict:
+        return {
+            "character_id": session["character_id"],
+            "release": settings.release_version or version("digital-life"),
+        }
+
+    @app.delete("/console/api/session", include_in_schema=False)
+    def sign_out(request: Request, response: Response) -> dict:
+        return sessions.logout(request, response)
+
+    def view(page: str) -> Response:
+        outer = ASSETS.joinpath("console.html").read_text(encoding="utf-8")
+        panel = ASSETS.joinpath(f"console-{page}.html").read_text(encoding="utf-8")
+        return Response(
+            outer.replace("{{PAGE}}", page)
+            .replace("{{TITLE}}", PAGES[page])
+            .replace("{{FLAGS}}", flags_text)
+            .replace("{{CONTENT}}", panel),
+            media_type="text/html",
+            headers=WEB_HEADERS,
+        )
+
+    @app.get("/console", include_in_schema=False)
+    def overview() -> Response:
+        return view("overview")
+
+    @app.get("/console/{page}", include_in_schema=False)
+    def pane(page: str) -> Response:
+        if page in PAGES and page != "overview":
+            return view(page)
+        if page in {"settings", "accounts", "updates"}:
+            if (page in {"settings", "accounts"} and not settings.integrations_enabled) or (
+                page == "updates" and not updates
+            ):
+                raise ApplicationError(404, "not_found")
+            legacy = ASSETS.joinpath("settings.html").read_text(encoding="utf-8")
+            title = {"settings": "模型设置", "accounts": "账号与会话", "updates": "应用更新"}[page]
+            styles = '<link rel="stylesheet" href="/console/assets/console.css">'
+            scripts = '<script defer src="/console/assets/console-shell.js"></script>'
+            markup = (
+                legacy.replace("</head>", styles + scripts + "</head>")
+                .replace(
+                    "<body>",
+                    f'<body class="console settings-shell" data-page="{page}" {flags_text}>',
+                )
+                .replace(
+                    "<main>",
+                    f'<aside id="console-sidebar"></aside><main class="console-main" data-console-page="{page}" {flags_text}>',
+                )
+                .replace("<h1>接入与存档</h1>", f"<h1>{title}</h1>")
+                .replace(
+                    "<title>数字生命 · 接入与存档</title>", f"<title>{title} · 数字生命</title>"
+                )
+            )
+            if page == "accounts":
+                markup = markup.replace(
+                    '<section id="chats"',
+                    ASSETS.joinpath("console-accounts.html").read_text(encoding="utf-8")
+                    + '<section id="chats"',
+                )
+                markup = markup.replace(
+                    '<select id="account"',
+                    '<p id="empty-accounts" class="dim" hidden>等待连接器登记平台账号。</p><select id="account"',
+                )
+            return Response(markup, media_type="text/html", headers=WEB_HEADERS)
+        raise ApplicationError(404, "not_found")
+
+    @app.get("/console/assets/{filename}", include_in_schema=False)
+    def asset(filename: str) -> Response:
+        files = {
+            "console.css": "text/css",
+            "console.js": "application/javascript",
+            "console-shell.js": "application/javascript",
+            "console-login.js": "application/javascript",
+        }
+        if filename not in files:
+            raise ApplicationError(404, "not_found")
+        return Response(
+            ASSETS.joinpath(filename).read_bytes(),
+            media_type=files[filename],
+            headers={"X-Content-Type-Options": "nosniff"},
+        )
+
+    @app.get("/console/scene/{asset:path}", include_in_schema=False)
+    def room_asset(asset: str) -> Response:
+        root = scene_root()
+        if asset.startswith("assets/makotsu/") and asset.removeprefix("assets/makotsu/") in SPRITES:
+            return Response(root.joinpath(*asset.split("/")).read_bytes(), media_type="image/png")
+        if asset not in SCENE_FILES:
+            raise ApplicationError(404, "not_found")
+        headers = {
+            **WEB_HEADERS,
+            "Content-Security-Policy": WEB_HEADERS["Content-Security-Policy"].replace(
+                "frame-ancestors 'none'", "frame-ancestors 'self'"
+            ),
+        }
+        return Response(
+            root.joinpath(asset).read_bytes(), media_type=SCENE_FILES[asset], headers=headers
+        )
+
+    @app.get("/console/api/snapshot", include_in_schema=False)
+    def snapshot(session: dict = browser) -> dict:
+        character = session["character_id"]
+        key = {"character": character}
+        with repository.read() as connection:
+            grant = repository.get_grant(
+                connection, character, session["subject_id"], "character.admin"
+            )
+            state = repository.get_state(connection, character)
+            scope = CursorScope(
+                session["subject_id"], character, grant["scope_revision"], "console:life"
+            )
+            life = read_life_page(
+                connection,
+                character,
+                state,
+                scope=scope,
+                codec=codec,
+                now=clock(),
+                cursor=None,
+                limit=12,
+            )
+            affect = connection.execute(
+                text("SELECT state FROM cognition_state WHERE character_id=:character"),
+                key,
+            ).scalar_one_or_none()
+            body = connection.execute(
+                text("SELECT body FROM room_states WHERE character_id=:character"),
+                key,
+            ).scalar_one_or_none()
+            desktop = read_setting(connection, character, DESKTOP_SWITCH, default_enabled=True)
+            pet = read_setting(connection, character, "builtin.desktop-pet")
+            return {
+                "life": life,
+                "mode": state["mode"],
+                "display": "desktop"
+                if settings.life_enabled and desktop["enabled"] and pet["enabled"]
+                else "room",
+                "wellbeing": {
+                    "affect": {
+                        key: affect.get(key)
+                        for key in ("mood", "boredom", "pressure", "social_energy")
+                    }
+                    if affect
+                    else None,
+                    "body": {key: body.get(key) for key in ("hunger", "energy", "bathroom_need")}
+                    if body
+                    else None,
+                },
+            }
+
+    @app.get("/console/api/plugins", include_in_schema=False)
+    def plugins(session: dict = browser) -> dict:
+        with repository.read() as connection:
+            return {
+                "plugins": [
+                    {
+                        "plugin_id": key,
+                        "name": item[0],
+                        "description": item[1],
+                        "page": item[2],
+                        **read_setting(
+                            connection, session["character_id"], key, default_enabled=True
+                        ),
+                    }
+                    for key, item in CONSOLE_PLUGINS.items()
+                ]
+            }
+
+    @app.put("/console/api/plugins/{plugin_id}", include_in_schema=False)
+    def set_plugin(plugin_id: str, form: PluginForm, session: dict = browser) -> dict:
+        if plugin_id not in CONSOLE_PLUGINS:
+            raise ApplicationError(404, "plugin_not_found")
+        with repository.engine.begin() as connection:
+            return set_setting(
+                connection,
+                session["character_id"],
+                plugin_id,
+                **form.model_dump(),
+                now=clock(),
+                default_enabled=True,
+            )
+
+    @app.get("/console/api/skills", include_in_schema=False)
+    def skills(session: dict = browser) -> dict:
+        character = session["character_id"]
+        with repository.read() as connection:
+            require_enabled(connection, character, SKILLS)
+            return {
+                "skills": [
+                    dict(row)
+                    for row in connection.execute(
+                        text("""
+                SELECT skill_id, name, description, triggers, instructions, enabled, revision
+                FROM console_skills WHERE character_id=:character ORDER BY name, skill_id
+            """),
+                        {"character": character},
+                    ).mappings()
+                ]
+            }
+
+    @app.put("/console/api/skills/{skill_id}", include_in_schema=False)
+    def save_skill(skill_id: str, form: SkillForm, session: dict = browser) -> dict:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", skill_id) or not form.instructions.strip():
+            raise ApplicationError(422, "invalid_skill")
+        character = session["character_id"]
+        key = {"character": character, "id": skill_id}
+        with repository.engine.begin() as connection:
+            repository.lock_stream(connection, character)
+            require_enabled(connection, character, SKILLS)
+            revision = (
+                connection.execute(
+                    text("""
+                SELECT revision FROM console_skills WHERE character_id=:character AND skill_id=:id
+            """),
+                    key,
+                ).scalar_one_or_none()
+                or 0
+            )
+            if revision != form.if_revision:
+                raise ApplicationError(409, "console_settings_changed")
+            connection.execute(
+                text("""
+                INSERT INTO console_skills(character_id, skill_id, name, description, triggers, instructions, enabled, revision)
+                VALUES (:character, :id, :name, :description, :triggers, :instructions, :enabled, :revision)
+                ON CONFLICT (character_id, skill_id) DO UPDATE SET name=EXCLUDED.name,
+                    description=EXCLUDED.description, triggers=EXCLUDED.triggers,
+                    instructions=EXCLUDED.instructions, enabled=EXCLUDED.enabled, revision=EXCLUDED.revision
+            """),
+                {**key, **form.model_dump(exclude={"if_revision"}), "revision": revision + 1},
+            )
+        return {"skill_id": skill_id, "revision": revision + 1}

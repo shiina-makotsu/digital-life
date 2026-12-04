@@ -1,0 +1,12 @@
+<section class="panel" id="account-enrollment" hidden>
+  <div class="row between"><h2>连接平台账号</h2><span id="account-state" class="pill"></span></div>
+  <p id="account-hint" class="dim"></p>
+  <form id="account-config" class="form-grid" autocomplete="off">
+    <label>平台<select id="account-platform"><option value="telegram">Telegram</option><option value="onebot">OneBot · QQ</option></select></label>
+    <label>显示名<input id="account-display-name" maxlength="80" placeholder="可选"></label>
+    <label id="onebot-id-field" hidden>机器人 QQ 号<input id="onebot-id" inputmode="numeric" maxlength="24"></label>
+    <label><span id="account-secret-label">Bot Token</span><input id="account-secret" type="password" maxlength="512" autocomplete="new-password"></label>
+    <div id="onebot-endpoint-field" hidden><p>反向 WebSocket 地址</p><code id="onebot-endpoint"></code><p class="dim">在 OneBot 网关选择通用连接，填入同一访问令牌。</p></div>
+    <div class="row actions"><label class="row"><input id="account-enabled" type="checkbox" checked>启用连接</label><button class="primary">保存连接</button></div>
+  </form>
+</section>

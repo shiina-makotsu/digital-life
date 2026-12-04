@@ -40,13 +40,13 @@ from digital_life.adapters.channels.telegram import TelegramAdapter
 _LOG = logging.getLogger(__name__)
 
 
-def _secret(settings: dict, field: str, *, optional: bool = False) -> str:
+def _secret(settings: dict, field: str, *, optional: bool = False, read_secret=os.getenv) -> str:
     env_name = settings.get(field)
     if optional and env_name is None:
         return ""
     if not isinstance(env_name, str) or not env_name.isidentifier():
         raise ValueError(f"configure an environment variable name via {field}")
-    secret = os.getenv(env_name)
+    secret = read_secret(env_name)
     if not secret:
         raise ValueError(f"required channel credential is missing from {env_name}")
     return secret
@@ -102,10 +102,18 @@ def _load_config(config_path: Path) -> tuple[dict, list[dict]]:
 
 def create_channel_service(config_path: Path) -> FastAPI:
     config, enabled = _load_config(config_path)
+    return build_channel_service(
+        enabled, config_path.parent / config.get("state_file", "channel-state.sqlite")
+    )
+
+
+def build_channel_service(enabled: list[dict], database: Path, *, read_secret=os.getenv) -> FastAPI:
+    def credential(row, field, *, optional=False):
+        return _secret(row, field, optional=optional, read_secret=read_secret)
+
     onebot, telegram, workloads = [], [], []
     diagnostics: dict[str, tuple[ChannelHealth, str]] = {}
     if enabled:
-        database = config_path.parent / config.get("state_file", "channel-state.sqlite")
         database.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         journal = SqliteReceiptJournal(database)
         history = SqliteConversationHistory(database)
@@ -127,7 +135,7 @@ def create_channel_service(config_path: Path) -> FastAPI:
             core = CoreApiGateway(
                 row.get("core_url", "http://127.0.0.1:8765"),
                 account.character_id,
-                _secret(row, "core_token_env"),
+                credential(row, "core_token_env"),
             )
             directory_enabled = row.get("discover_conversations", True)
             if type(directory_enabled) is not bool:
@@ -148,7 +156,7 @@ def create_channel_service(config_path: Path) -> FastAPI:
             diagnostics[account.channel_id] = (health, core.token)
 
             if account.platform == "onebot":
-                access_token = _secret(row, "access_token_env")
+                access_token = credential(row, "access_token_env")
                 if mode == "http":
                     platform_transport = OneBotHttpTransport(row["platform_url"], access_token)
                 elif mode == "reverse_ws":
@@ -164,7 +172,7 @@ def create_channel_service(config_path: Path) -> FastAPI:
                     enabled=True,
                     directory_enabled=directory_enabled,
                 )
-                post_secret = _secret(row, "post_secret_env", optional=mode == "reverse_ws")
+                post_secret = credential(row, "post_secret_env", optional=mode == "reverse_ws")
                 onebot.append(OneBotIngress(connector, access_token, post_secret.encode()))
                 link = VerifiedLink(
                     connector, health, platform_transport if mode == "reverse_ws" else None
@@ -172,7 +180,7 @@ def create_channel_service(config_path: Path) -> FastAPI:
             elif account.platform == "telegram":
                 platform = TelegramAdapter(
                     account,
-                    _secret(row, "bot_token_env"),
+                    credential(row, "bot_token_env"),
                     ingress_mode=mode,
                 )
                 connector = ChannelConnector(
@@ -198,10 +206,12 @@ def create_channel_service(config_path: Path) -> FastAPI:
 
                     workloads.append((account.channel_id, "polling", poll, 0.2, health))
                 else:
-                    telegram.append(TelegramIngress(connector, _secret(row, "webhook_secret_env")))
+                    telegram.append(
+                        TelegramIngress(connector, credential(row, "webhook_secret_env"))
+                    )
 
             else:
-                platform = DiscordAdapter(account, _secret(row, "bot_token_env"))
+                platform = DiscordAdapter(account, credential(row, "bot_token_env"))
                 connector = ChannelConnector(
                     platform,
                     core,
@@ -257,9 +267,15 @@ def create_channel_service(config_path: Path) -> FastAPI:
         try:
             yield
         finally:
+            for route in onebot:
+                route.connector.enabled = False
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+            for route in onebot:
+                transport = route.connector.platform.transport
+                if isinstance(transport, OneBotReverseTransport):
+                    await transport.disconnect()
 
     app = FastAPI(
         title="Digital Life channel connectors",
@@ -268,6 +284,7 @@ def create_channel_service(config_path: Path) -> FastAPI:
         redoc_url=None,
         lifespan=lifespan,
     )
+    app.state.channel_health = {name: health for name, (health, _) in diagnostics.items()}
     app.include_router(channel_router(tuple(onebot), tuple(telegram)))
 
     @app.get("/channels/status/{channel_id}")

@@ -1,0 +1,22 @@
+<header class="page-heading">
+  <div><p class="overline">扩展</p><h1>Skill</h1></div>
+  <button id="new-skill" class="solid" type="button" hidden>添加 Skill</button>
+</header>
+<div class="workspace-grid" id="skills-workspace" hidden>
+  <section class="section-card">
+    <div class="card-head"><h2>技能库</h2></div>
+    <div id="skill-items" class="skill-items"></div>
+  </section>
+  <section class="section-card">
+    <div class="card-head"><h2 id="skill-heading">编辑 Skill</h2></div>
+    <form id="skill-form" class="console-form">
+      <label>技能标识<input id="skill-id" name="id" maxlength="40" required pattern="[a-z0-9][a-z0-9\-]{0,39}" placeholder="例如 chat-style"></label>
+      <label>名称<input name="name" maxlength="80" required></label>
+      <label>用途<input name="description" maxlength="240"></label>
+      <label>触发词<input name="triggers" maxlength="980" required placeholder="多个词用逗号分隔"></label>
+      <label>Markdown 指令<textarea name="instructions" rows="8" maxlength="6000" required></textarea></label>
+      <label class="inline-check">读取 SKILL.md<input id="import-skill" type="file" accept=".md,text/markdown,text/plain"></label>
+      <div class="form-actions"><label class="inline-check"><input name="enabled" type="checkbox" checked>启用</label><button class="solid">保存 Skill</button></div>
+    </form>
+  </section>
+</div>

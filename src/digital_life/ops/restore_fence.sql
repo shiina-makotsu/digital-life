@@ -49,6 +49,10 @@ WHERE a.character_id = g.character_id AND a.channel_id = g.channel_id
 UPDATE public.presentation_plugins
 SET enabled = false, connection_revision = connection_revision + 1, changed_at = current_timestamp;
 
+DELETE FROM public.console_sessions;
+
+UPDATE public.console_channel_accounts SET enabled = false, revision = revision + 1;
+
 UPDATE public.wake_alarms
 SET status = 'cancelled', resolved_at = current_timestamp
 WHERE status = 'armed';

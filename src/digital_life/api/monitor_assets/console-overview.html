@@ -1,0 +1,34 @@
+<header class="page-heading overview-heading">
+  <div><p class="overline">生活总览</p><h1>Makotsu<span class="heading-dot">.</span></h1></div>
+  <div class="heading-status">
+    <span id="snapshot-status" class="status-chip" data-tone="neutral">正在连接</span>
+    <span id="world-clock" class="world-clock" aria-label="世界时间">—</span>
+  </div>
+</header>
+<div class="overview-grid">
+  <section class="surface-card">
+    <div class="card-head surface-heading">
+      <div><h2 id="scene-heading">房间画面</h2><p id="scene-context" class="subtle">等待角色状态</p></div>
+      <span id="scene-revision" class="small-chip">—</span>
+    </div>
+    <div class="scene-frame">
+      <iframe id="scene" src="/console/scene/index.html?embed=console" title="Makotsu 当前生活画面" sandbox="allow-scripts allow-same-origin"></iframe>
+    </div>
+    <div class="scene-foot"><strong id="current-activity">等待同步</strong><span id="current-detail" class="subtle"></span></div>
+  </section>
+  <div class="status-stack">
+    <section class="section-card">
+      <div class="card-head"><h2>心情</h2><span class="small-chip" id="sleep-phase">—</span></div>
+      <p class="mood-reading" id="mood-reading">等待状态</p>
+      <div id="mood-meters" class="meter-list"></div>
+    </section>
+    <section class="section-card">
+      <div class="card-head"><h2>身体状况</h2><span class="small-chip">模拟角色</span></div>
+      <div id="body-meters" class="meter-list"></div>
+    </section>
+  </div>
+</div>
+<section class="section-card timeline-card">
+  <div class="card-head"><h2>最近动态</h2><span id="observed-at" class="subtle"></span></div>
+  <ol id="life-events" class="timeline-list"><li class="subtle">等待活动记录。</li></ol>
+</section>

@@ -20,6 +20,8 @@ from digital_life.adapters.storage.outbox import Outbox
 from digital_life.adapters.storage.repository import Repository, utc_text
 from digital_life.api.app_updates import mount_app_updates
 from digital_life.api.chat_settings import setup_chat_routes
+from digital_life.api.console import mount_console
+from digital_life.api.console_auth import ConsoleSessions
 from digital_life.api.delivery import mount_delivery_routes
 from digital_life.api.event_stream import event_view, mount_stream_route
 from digital_life.api.memory import mount_memory_routes
@@ -30,10 +32,11 @@ from digital_life.api.presentation import mount_presentation_routes
 from digital_life.api.problem import problem_response
 from digital_life.api.social import mount_social_routes
 from digital_life.cognition.runtime import maintain_memory
-from digital_life.config import Settings
+from digital_life.config import FIXTURE_CHARACTER, Settings
 from digital_life.contracts import OPENAPI, PROFILE, accepts_schema
 from digital_life.cursors import CursorCodec, CursorScope
 from digital_life.errors import ApplicationError
+from digital_life.plugins.channel_accounts import ManagedChannels
 from digital_life.plugins.presentation import LIFE_PERMISSION
 from digital_life.runtime.control import ControlPlane, LocalLauncher
 from digital_life.runtime.store import RuntimeTransaction, alarm_view, read_alarm, world_time_at
@@ -90,8 +93,14 @@ def create_app(
         tuple(inbound_profile["inbound_kinds"]),
     )
     codec = CursorCodec(settings.cursor_key)
+    managed = (
+        ManagedChannels(repository, settings)
+        if settings.integrations_enabled and settings.managed_channel_dir is not None
+        else None
+    )
 
     outbox = Outbox(storage_engine, codec)
+    local_launcher = LocalLauncher() if launch_worker is None else None
 
     def maintenance(tx: RuntimeTransaction) -> None:
         if settings.life_enabled:
@@ -102,7 +111,7 @@ def create_app(
     async def run_control(stop: asyncio.Event) -> None:
         control = ControlPlane(
             storage_engine,
-            LocalLauncher() if launch_worker is None else launch_worker,
+            local_launcher if launch_worker is None else launch_worker,
             alarm_grace=timedelta(seconds=settings.alarm_grace_seconds),
             launch_lease=timedelta(seconds=settings.lease_seconds),
             maintenance=maintenance,
@@ -120,18 +129,26 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         stop = asyncio.Event()
-        control_task = None
+        tasks = []
         try:
             verify_database(storage_engine)
             if settings.runtime_enabled:
-                control_task = asyncio.create_task(run_control(stop))
+                if settings.boot_local_worker and local_launcher is not None:
+                    await asyncio.to_thread(local_launcher, FIXTURE_CHARACTER)
+                tasks.append(asyncio.create_task(run_control(stop)))
+            if managed is not None:
+                tasks.append(asyncio.create_task(managed.run(stop)))
             yield
         finally:
             stop.set()
-            if control_task is not None:
-                await control_task
-            if engine is None:
-                storage_engine.dispose()
+            try:
+                if tasks:
+                    await asyncio.gather(*tasks)
+            finally:
+                if local_launcher is not None:
+                    await asyncio.to_thread(local_launcher.close)
+                if engine is None:
+                    storage_engine.dispose()
 
     app = FastAPI(
         title="Digital Life",
@@ -142,9 +159,15 @@ def create_app(
         redoc_url=None,
     )
 
-    def authenticated_subject(authorization: str | None = Header(default=None)) -> str:
+    console = ConsoleSessions(repository, settings, clock)
+
+    def authenticated_subject(
+        request: Request, authorization: str | None = Header(default=None)
+    ) -> str:
         scheme, _, credential = (authorization or "").partition(" ")
         subject = settings.authenticate(credential) if scheme.lower() == "bearer" else None
+        if authorization is None and (browser := console.session(request)):
+            subject = browser["subject_id"]
         if subject is None:
             raise ApplicationError(401, "authentication_required")
         return subject
@@ -399,5 +422,9 @@ def create_app(
             presentation=settings.life_enabled,
             updates=update_enabled,
         )
+        mount_console(app, console, codec, updates=update_enabled, managed=managed)
+
+    if managed is not None:
+        app.mount("/bridge", managed)
 
     return app

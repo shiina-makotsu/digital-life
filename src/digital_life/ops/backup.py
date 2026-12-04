@@ -47,6 +47,10 @@ TABLES = (
     "model_budget_requests",
     "observations",
     "presentation_plugins",
+    "console_sessions",
+    "console_runtime_limits",
+    "console_skills",
+    "console_channel_accounts",
 )
 FORMAT_VERSION = 1
 TLS_OPTIONS = {

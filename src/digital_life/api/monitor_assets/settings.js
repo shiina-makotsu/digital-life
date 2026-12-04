@@ -32,6 +32,15 @@ const errors = {
   invalid_social_deferral: "延后时间超出了计划有效期。",
   plugin_connection_changed: "插件设置已被其他操作修改，列表已刷新。",
   plugin_not_installed: "请先重新安装插件。",
+  console_plugin_disabled: "账号连接插件已关闭，可在插件页面重新开启。",
+  console_settings_changed: "账号配置已更新，请刷新页面后再保存。",
+  channel_account_mismatch: "此连接器已绑定其他账号，请先备份旧会话并更换连接器配置。",
+  invalid_channel_credential: "请核对 Bot Token、机器人 QQ 号及访问令牌。QQ 访问令牌至少 12 位。",
+  telegram_token_rejected: "Telegram 拒绝了 Bot Token，请检查凭证。",
+  telegram_account_unverified: "无法验证 Telegram Bot 身份，请检查凭证。",
+  telegram_webhook_already_registered: "该 Bot 已注册 Webhook。要启用轮询，请先在原有服务中解除 Webhook。",
+  telegram_webhook_info_unavailable: "无法核对 Telegram Webhook，请检查服务器到 Telegram 的连接。",
+  operation_unconfirmed: "未能确认平台响应，请检查连接后重试。",
 };
 const updateStates = {
   idle: "待检查", checking: "正在检查", up_to_date: "已是最新版本", available: "发现新版本",
@@ -66,7 +75,7 @@ function button(label, onClick, className) {
 async function api(path, method = "GET", body) {
   const session = state.session;
   if (!session) throw new Error("请先连接角色。");
-  const headers = {Authorization: "Bearer " + session.token};
+  const headers = session.token ? {Authorization: "Bearer " + session.token} : {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const response = await fetch(session.root + path, {
     method, headers, signal: session.controller.signal,
@@ -215,9 +224,74 @@ async function loadChats(keep = false) {
   const result = await api("/chat-settings");
   state.accounts = result.accounts;
   el("account").replaceChildren(...state.accounts.map(item =>
-    option(item.channel_id, item.label + " · " + item.account_id)));
+    option(item.channel_id, (managedAccounts?.accounts.find(account => account.platform === item.platform
+      && account.account_id === item.account_id)?.display_name || item.label) + " · " + item.account_id)));
+  const empty = el("empty-accounts");
+  if (empty) empty.hidden = state.accounts.length > 0;
   selectAccount(keep && currentAccount() ? state.account : state.accounts[0]?.channel_id,
     keep ? state.chat : null);
+}
+
+let managedAccounts;
+const accountCodes = {
+  onebot_waiting_api_socket: "等待 OneBot 网关连接", onebot_waiting_event_socket: "等待 OneBot 事件连接",
+  telegram_webhook_already_registered: "Webhook 已被其他服务使用",
+  channel_credential_unavailable: "凭据不可用 · 请重新填入", core_account_conflict: "与原连接的账号不同",
+};
+
+async function accountsRequest(platform = "", body) {
+  const path = "/console/api/accounts" + (platform ? "/" + uri(platform) : "");
+  const response = await fetch(path, {
+    method: body ? "PUT" : "GET", mode: "same-origin", cache: "no-store",
+    headers: body ? {"Content-Type": "application/json"} : {},
+    body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(11000),
+  });
+  if (response.status === 401) location.replace("/login");
+  const result = await response.json();
+  if (!response.ok) {
+    const error = Error(errors[result.code] || "账号配置请求失败（" + (result.code || response.status) + "）。");
+    error.code = result.code;
+    throw error;
+  }
+  return result;
+}
+
+function accountStatus(platform) {
+  const item = managedAccounts.accounts.find(account => account.platform === platform);
+  const statuses = {pending: "等待连接", ready: "已连接", disabled: "已停用", waiting: "连接待核对", error: "凭据不可用"};
+  el("account-state").textContent = accountCodes[item?.code] || statuses[item?.status] || "未配置";
+  return item;
+}
+
+function drawAccountForm() {
+  const platform = el("account-platform").value;
+  const qq = platform === "onebot";
+  const item = accountStatus(platform);
+  el("account-display-name").value = item?.display_name || "";
+  el("account-enabled").checked = item?.enabled ?? true;
+  el("account-secret-label").textContent = qq ? "网关访问令牌" : "Bot Token";
+  el("account-secret").value = "";
+  el("account-secret").required = !item;
+  el("account-secret").placeholder = item ? "留空保留现有凭据" : "";
+  el("onebot-id-field").hidden = !qq;
+  el("onebot-id").required = qq;
+  el("onebot-id").value = qq ? item?.account_id || "" : "";
+  el("onebot-endpoint-field").hidden = !qq;
+  el("onebot-endpoint").textContent = managedAccounts.onebot_endpoint;
+  el("account-hint").textContent = qq ? "请在已登录 QQ 的 OneBot 网关中配置反向连接。"
+    : "连接后会把收到过消息的会话加入列表。也可以手工补充会话号。";
+  el("account-config").dataset.revision = item?.revision || 0;
+}
+
+async function loadConsoleAccounts() {
+  managedAccounts = await accountsRequest();
+  el("account-enrollment").hidden = false;
+  el("account-config").hidden = !managedAccounts.managed;
+  if (!managedAccounts.managed) {
+    el("account-hint").textContent = "当前服务使用独立连接器。连接器登记的账号和会话在下方显示。";
+    return;
+  }
+  drawAccountForm();
 }
 function selectAccount(id, previousChat = null) {
   state.account = id;
@@ -340,34 +414,36 @@ async function loadArchive(earlier = false) {
   el("more-messages").hidden = !data.before;
 }
 
+async function connect(character, token, section) {
+  state.session = {token, root: "/v1/characters/" + uri(character), controller: new AbortController()};
+  try {
+    if (section === "models") {
+      await loadModels();
+      selectProvider(state.models.providers[0]?.provider_id || null);
+    } else if (section === "chats") {
+      await loadConsoleAccounts();
+      await loadChats();
+    } else if (section === "plugins") {
+      await loadPlugins();
+    } else {
+      renderUpdate(await api("/application-updates"), true);
+    }
+  } catch (error) {
+    disconnect();
+    throw error;
+  }
+  el("token").value = "";
+  el("connection-label").textContent = "已连接 " + character;
+  el("connect").hidden = true;
+  el("connected").hidden = false;
+  el("workspace").hidden = false;
+  showSection(section);
+}
+
 el("connect").addEventListener("submit", event => {
   event.preventDefault();
-  void perform(async () => {
-    const character = el("character").value.trim();
-    state.session = {
-      token: el("token").value.trim(), root: "/v1/characters/" + uri(character),
-      controller: new AbortController(),
-    };
-    try {
-      if (integrationsEnabled) {
-        await loadModels();
-        selectProvider(state.models.providers[0]?.provider_id || null);
-      } else if (presentationEnabled) {
-        await loadPlugins();
-      } else {
-        renderUpdate(await api("/application-updates"), true);
-      }
-    } catch (error) {
-      disconnect();
-      throw error;
-    }
-    el("token").value = "";
-    el("connection-label").textContent = "已连接 " + character;
-    el("connect").hidden = true;
-    el("connected").hidden = false;
-    el("workspace").hidden = false;
-    showSection(integrationsEnabled ? "models" : presentationEnabled ? "plugins" : "updates");
-  }, event.submitter);
+  const section = integrationsEnabled ? "models" : presentationEnabled ? "plugins" : "updates";
+  void perform(() => connect(el("character").value.trim(), el("token").value.trim(), section), event.submitter);
 });
 function disconnect() {
   state.session?.controller.abort();
@@ -700,3 +776,43 @@ async function loadSocialReview() {
 el("social-pane").addEventListener("toggle", () => {
   if (el("social-pane").open && !el("social-pane").hidden) void perform(loadSocialReview);
 });
+
+if (page.consolePage) document.addEventListener("DOMContentLoaded", async () => {
+  const session = await window.consoleSession;
+  if (!session) return;
+  const section = {settings: "models", accounts: "chats", updates: "updates"}[page.consolePage];
+  void perform(() => connect(session.character_id, null, section));
+}, {once: true});
+
+if (page.consolePage === "accounts") {
+  el("account-platform").addEventListener("change", drawAccountForm);
+  el("account-config").addEventListener("submit", event => {
+    event.preventDefault();
+    void perform(async () => {
+      const platform = el("account-platform").value;
+      await accountsRequest(platform, {
+        account_id: el("onebot-id").value.trim(), display_name: el("account-display-name").value.trim(),
+        credential: el("account-secret").value.trim(), enabled: el("account-enabled").checked,
+        if_revision: Number(el("account-config").dataset.revision),
+      });
+      el("account-secret").value = "";
+      await loadConsoleAccounts();
+      await loadChats(true);
+      message("已保存连接。会话目录由连接器同步。");
+    }, event.submitter);
+  });
+  setInterval(async () => {
+    if (document.hidden || !managedAccounts?.managed || !state.session) return;
+    try {
+      const latest = await accountsRequest();
+      // 状态刷新只改状态胶囊，保留输入中的内容和原保存版本。
+      managedAccounts = latest;
+      accountStatus(el("account-platform").value);
+    } catch (error) {
+      if (error.code === "console_plugin_disabled") {
+        el("workspace").hidden = true;
+        message(error.message, true);
+      }
+    }
+  }, 5000);
+}

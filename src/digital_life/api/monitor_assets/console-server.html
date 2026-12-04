@@ -1,0 +1,36 @@
+<header class="page-heading"><div><p class="overline">内置插件</p><h1>服务器管理</h1></div></header>
+<div id="server-workspace" class="server-grid" hidden>
+  <section class="section-card">
+    <div class="card-head"><h2>运行状态</h2><span id="server-status" class="status-chip">—</span></div>
+    <dl class="info-list">
+      <div><dt>接入服务已运行</dt><dd id="server-uptime">—</dd></div>
+      <div><dt>当前模式</dt><dd id="server-current-mode">—</dd></div>
+      <div><dt>角色状态</dt><dd id="server-sleep">—</dd></div>
+    </dl>
+    <form id="server-mode-form" class="mode-form">
+      <label>运行模式<select id="server-mode">
+        <option value="brain_only">仅大脑</option><option value="on_demand">按需</option>
+        <option value="normal">常规</option><option value="eco">省电</option>
+      </select></label>
+      <button class="outline">应用模式</button>
+    </form>
+    <div id="server-commands" class="form-actions">
+      <button type="button" data-command="wake">唤醒 / 启动</button>
+      <button type="button" data-command="force_sleep">休眠</button>
+      <button type="button" data-command="prepare_shutdown">停止角色</button>
+    </div>
+  </section>
+  <section class="section-card">
+    <div class="card-head"><h2>模型调用限制</h2></div>
+    <form class="console-form" id="server-limits">
+      <label>每轮最大调用步数
+        <input name="max_calls_per_round" type="number" min="1" max="32" step="1" required>
+      </label>
+      <p class="subtle" id="background-limit"></p>
+      <button class="solid">保存限制</button>
+    </form>
+    <div class="section-divider"></div>
+    <h3>今日用量</h3>
+    <div id="server-usage" class="usage-grid"></div>
+  </section>
+</div>

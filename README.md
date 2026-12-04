@@ -18,7 +18,7 @@
 
 默认使用合成角色、账户和场景。可选模型是本地测试替身，计量费用为零。真实 OneBot 和 Telegram 验收、正式人设与真实聊天数据的保留期限需要对应部署配置。
 
-[项目基线](schemas/project-baseline.v1.json) · [公开契约](schemas/openapi.v1.json) · [聊天适配](docs/channel-connectors.md) · [模型、白名单和存档](docs/connection-settings.md) · [对话召回](docs/dialogue-recall.md) · [对话与行为记忆](docs/memory-learning.md) · [自主发言](docs/social-agenda.md) · [备份与恢复](docs/operations.md) · [博客草稿](docs/blog.md) · [实验包参考审阅](docs/experimental-reference.md) · [发布包](https://github.com/shiina-makotsu/digital-life/releases)
+[Web 控制台与服务器部署](docs/web-console.md) · [项目基线](schemas/project-baseline.v1.json) · [公开契约](schemas/openapi.v1.json) · [聊天适配](docs/channel-connectors.md) · [模型、白名单和存档](docs/connection-settings.md) · [对话召回](docs/dialogue-recall.md) · [对话与行为记忆](docs/memory-learning.md) · [自主发言](docs/social-agenda.md) · [备份与恢复](docs/operations.md) · [博客草稿](docs/blog.md) · [实验包参考审阅](docs/experimental-reference.md) · [发布包](https://github.com/shiina-makotsu/digital-life/releases)
 
 ## 核心优先与桌面插件
 
@@ -50,7 +50,7 @@ uv run --locked digital-life-seed
 uv run --locked digital-life-api
 ```
 
-打开 [本地监控页](http://127.0.0.1:8765/monitor)，在页面里填入所有者测试值。初始角色是手动休眠。通过监控页的唤醒命令可让接入服务启动独立运行器；也可在另一终端加载相同配置并运行 `uv run --locked digital-life-worker`。直接启动运行器仍保留初始手动休眠。
+打开 [本地 Web 控制台](http://127.0.0.1:8765/console)，用所有者令牌登录即可查看角色画面、活动和身体指标。初始角色处于手动休眠，在「服务器管理」中点「唤醒 / 启动」可让接入服务启动独立运行器。也可以在另一终端加载相同配置并运行 `uv run --locked digital-life-worker`。
 
 从 W1 的已初始化测试数据库升级后，可以通过 `digital-life-seed --upgrade-fixture-channel` 显式授予原合成频道发件权限。真实账号使用单独配置和凭证。日常模拟主动聊天可通过 `DL_SIMULATED_SOCIAL=1` 启用，范围限于已有来信及明确授权的合成会话。
 

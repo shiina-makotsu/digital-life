@@ -1,7 +1,7 @@
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
-SCHEMA_REVISION = "0013_presentation_installation"
+SCHEMA_REVISION = "0014_web_console"
 
 
 def make_engine(url: str) -> Engine:

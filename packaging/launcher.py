@@ -17,6 +17,7 @@ import sys
 import tempfile
 import time
 import venv
+import webbrowser
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -342,7 +343,14 @@ def reuse_linux_sandbox() -> None:
 
 def start(info: dict, *, headless: bool, channel_config: str | None) -> None:
     environment = desktop_environment()
-    environment.update(DL_UPDATE_DIR=str(UPDATE_DIR), DL_RELEASE_VERSION=info["version"])
+    # 运行器由 API 管理，角色停止或再次启动都只改变角色进程。
+    environment.update(
+        DL_UPDATE_DIR=str(UPDATE_DIR), DL_RELEASE_VERSION=info["version"], DL_BOOT_LOCAL_WORKER="1"
+    )
+    if channel_config:
+        environment.pop("DL_MANAGED_CHANNEL_DIR", None)
+    else:
+        environment.setdefault("DL_MANAGED_CHANNEL_DIR", str(CONFIG_ROOT / "channels"))
     port = int(environment.get("DL_PORT", "8765"))
     owner = environment.get("DL_FIXTURE_OWNER_TOKEN")
     if not owner:
@@ -389,9 +397,6 @@ def start(info: dict, *, headless: bool, channel_config: str | None) -> None:
                 if time.monotonic() > until:
                     raise SystemExit("The local API did not finish startup.") from None
                 time.sleep(0.2)
-        services["worker"] = spawn(
-            [entrypoint("worker")], {**environment, "DL_MANAGED_WORKER": "1"}, stop_via_pipe=True
-        )
         if channel_config:
             services["channel"] = spawn(
                 [entrypoint("channel"), "--config", channel_config], environment
@@ -408,7 +413,12 @@ def start(info: dict, *, headless: bool, channel_config: str | None) -> None:
             os.environ.copy(),
             stop_via_pipe=True,
         )
-        print(f"Digital Life settings: {origin}/settings", flush=True)
+        print(f"Digital Life console: {origin}/console", flush=True)
+        if not headless:
+            try:
+                webbrowser.open(f"{origin}/console")
+            except (OSError, webbrowser.Error):
+                pass  # 无本机默认浏览器时，仍可通过已输出的地址打开控制台。
         previous_error = None
         while True:
             channel = services.get("channel")

@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
 from digital_life.adapters.models.policy import POLICIES, Lane, Mode
+from digital_life.adapters.storage.model_limits import model_limits
 from digital_life.adapters.storage.repository import Repository
 
 BudgetStatus = Literal["reserved", "existing", "deferred"]
@@ -280,6 +281,19 @@ class BudgetLedger:
                         "A model request ID was reused with different parameters"
                     )
                 return Reservation("existing", existing["status"])
+            # 与 Token / 计费预留共用角色事务，重试和并发调用不会绕过步数上限。
+            max_calls = model_limits(connection, character_id)["max_calls_per_round"]
+            if request.lane == "background":
+                max_calls = min(max_calls, POLICIES[request.mode].background_steps)
+            used = connection.execute(
+                text("""
+                    SELECT count(*) FROM model_budget_requests
+                    WHERE character_id=:character AND round_id=:round AND status<>'cancelled'
+                """),
+                {"character": character_id, "round": request.round_id},
+            ).scalar_one()
+            if used >= max_calls:
+                return Reservation("deferred", "round_calls")
             timezone = Repository.get_state(connection, character_id)["world_timezone"]
             day, tomorrow = _day_bounds(now.astimezone(ZoneInfo(timezone)).date(), timezone)
             hour = now.replace(minute=0, second=0, microsecond=0)

@@ -1,0 +1,8 @@
+// 房间、壁纸与网页使用同一组活动名称。
+window.lifeActivities = new Map(Object.entries({
+  draft: '写草稿', boil_water: '烧水', prepare_noodles: '煮泡面', eat_noodles: '吃泡面',
+  brew_tea: '泡茶', drink_tea: '喝茶', read: '看书', clean: '收拾房间', craft: '做手工',
+  use_phone: '玩手机', use_computer: '用电脑', bathroom: '去洗手间',
+  cook: '准备饭菜', order_food: '等外卖', eat_meal: '用餐', game: '玩内置游戏',
+  assemble_model: '在拼胶', maintain_server: '维护虚拟服务器', feed_cat: '喂虚拟猫', play_with_cat: '逗虚拟猫',
+}))

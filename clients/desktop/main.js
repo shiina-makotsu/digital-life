@@ -269,7 +269,7 @@ function trayMenu() {
       },
     }] : []),
     ...(managed && plugins.has(managedSurface) ? [{ label: '管理桌面插件', click: () => {
-      const url = new URL('/settings', plugins.get(managedSurface).config.endpoint)
+      const url = new URL('/console/plugins', plugins.get(managedSurface).config.endpoint)
       void shell.openExternal(url.href).catch(() => {})
     } }] : []),
     { type: 'separator' },

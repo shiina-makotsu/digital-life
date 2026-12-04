@@ -24,6 +24,8 @@ class LocalLauncher:
     def __call__(self, character: str) -> None:
         existing = self.children.get(character)
         if existing is None or existing.poll() is not None:
+            if existing is not None:
+                existing.stdin.close()
             self.children[character] = subprocess.Popen(
                 [
                     sys.executable,
@@ -32,13 +34,26 @@ class LocalLauncher:
                     "--character-id",
                     character,
                 ],
-                stdin=subprocess.DEVNULL,
+                stdin=subprocess.PIPE,
+                env={**os.environ, "DL_MANAGED_WORKER": "1"},
                 **(
                     {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
                     if os.name == "nt"
                     else {"start_new_session": True}
                 ),
             )
+
+    def close(self) -> None:
+        # API 退出时关闭管道，唤醒后重新启动的运行器也会正常释放租约。
+        for child in self.children.values():
+            child.stdin.close()
+        for child in self.children.values():
+            try:
+                child.wait(timeout=6)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+        self.children.clear()
 
 
 class ControlPlane:

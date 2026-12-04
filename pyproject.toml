@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "digital-life"
-version = "0.4.0"
+version = "0.5.0"
 description = "A persistent virtual-character runtime"
 requires-python = ">=3.12,<3.13"
 license = "MIT"
@@ -38,6 +38,7 @@ packages = ["src/digital_life"]
 [tool.hatch.build.targets.wheel.force-include]
 "schemas/openapi.v1.json" = "digital_life/specifications/openapi.v1.json"
 "schemas/project-baseline.v1.json" = "digital_life/specifications/project-baseline.v1.json"
+"clients/desktop/room" = "digital_life/web_scene"
 
 [tool.ruff]
 target-version = "py312"

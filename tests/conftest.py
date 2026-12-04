@@ -3,6 +3,7 @@ import socket
 import threading
 import time
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
@@ -67,7 +68,7 @@ def start_http(settings, *, clock=lambda: START, launch_worker=None):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         address, port = listener.getsockname()
-        app = create_app(settings, clock=clock, launch_worker=launch_worker)
+        app = create_app(replace(settings, api_port=port), clock=clock, launch_worker=launch_worker)
         server = uvicorn.Server(
             uvicorn.Config(app, log_level="critical", timeout_graceful_shutdown=2)
         )

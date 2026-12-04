@@ -7,6 +7,7 @@
   <title>数字生命 · 房间</title>
   <link rel="stylesheet" href="room.css">
   <script src="pet.js" defer></script>
+  <script src="activity-labels.js" defer></script>
   <script src="room.js" defer></script>
 </head>
 <body>
@@ -15,6 +16,12 @@
     <section class="view" aria-label="角色当前状态">
       <div class="window" aria-hidden="true"></div>
       <div class="desk" aria-hidden="true"></div>
+      <div class="room-furnishings" aria-hidden="true">
+        <div class="room-rug"></div>
+        <div class="room-shelf"><i></i><i></i><i></i><i></i></div>
+        <div class="room-counter"><div class="room-kettle"></div></div>
+      </div>
+      <div class="desktop-preview-dock" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <div class="resident" aria-hidden="true"><span class="expression"></span></div>
       <canvas id="pet-avatar" class="pet-avatar" width="256" height="256" role="img" aria-label="Makotsu" hidden></canvas>
       <span id="preview-label" role="status" hidden></span>

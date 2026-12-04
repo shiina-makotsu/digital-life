@@ -1,0 +1,409 @@
+import '/console/scene/activity-labels.js';
+import {lifeSnapshot, projectionVersion} from '/console/scene/projection.js';
+
+const el = id => document.getElementById(id);
+const pane = document.body.dataset.page;
+const modes = {brain_only: '仅大脑', on_demand: '按需', normal: '常规', eco: '省电'};
+const sleepLabels = {awake: '清醒', sleeping: '睡眠中', forced_sleep: '强制休眠'};
+const runtimeLabels = {running: '运行中', starting: '正在启动', stopping: '准备停止', offline: '离线', recovering: '正在恢复'};
+const activityStatuses = {running: '正在进行', completed: '已完成', paused: '已暂停', failed: '失败', cancelled: '已取消'};
+const errors = {
+  console_plugin_disabled: '此插件已关闭，可在插件页面重新开启。',
+  console_settings_changed: '配置已被其他窗口修改，请刷新页面后再保存。',
+  plugin_connection_changed: '插件设置已变化，页面已同步最新配置。',
+  plugin_not_installed: '请先安装插件。',
+  invalid_skill: '请检查技能标识、触发词和指令。',
+};
+let characterPath;
+
+function node(tag, label, className) {
+  const item = document.createElement(tag);
+  if (label) item.textContent = label;
+  if (className) item.className = className;
+  return item;
+}
+
+function notice(label = '', error = false) {
+  const target = el('page-notice');
+  target.hidden = !label;
+  target.textContent = label;
+  target.dataset.tone = error ? 'error' : 'info';
+}
+
+async function request(path, {method = 'GET', body, headers = {}} = {}) {
+  const response = await fetch(path, {
+    method, headers: {...headers, ...(body !== undefined ? {'Content-Type': 'application/json'} : {})},
+    body: body === undefined ? undefined : JSON.stringify(body), mode: 'same-origin', cache: 'no-store',
+    signal: AbortSignal.timeout(8000),
+  });
+  if (response.status === 401) {
+    location.replace('/login');
+    throw Error('请重新登录。');
+  }
+  if (!response.ok) {
+    const result = await response.json().catch(() => ({}));
+    const error = new Error(errors[result.code] || '请求失败（' + (result.code || response.status) + '）。');
+    error.code = result.code;
+    throw error;
+  }
+  return response.json();
+}
+
+async function act(action, control) {
+  if (control) control.disabled = true;
+  notice();
+  try {
+    await action();
+  } catch (error) {
+    notice(error.message, true);
+  } finally {
+    if (control) control.disabled = false;
+  }
+}
+
+function button(label, title, callback) {
+  const control = node('button', label);
+  control.type = 'button';
+  control.setAttribute('aria-label', title);
+  control.addEventListener('click', () => void act(callback, control));
+  return control;
+}
+
+function activityName(kind) {
+  return window.lifeActivities.get(kind) || (kind ? '其他活动' : '暂时空闲');
+}
+
+function formatTime(time, timezone, options) {
+  return new Intl.DateTimeFormat('zh-CN', {hourCycle: 'h23', timeZone: timezone, ...options})
+    .format(new Date(time));
+}
+
+function drawMeters(id, rows, values, factor) {
+  el(id).replaceChildren(...rows.map(([key, label]) => {
+    const raw = values?.[key];
+    const percentage = Number.isFinite(raw) ? Math.round(raw * factor) : null;
+    const row = node('div');
+    const caption = node('div', '', 'meter-info');
+    caption.append(node('span', label), node('strong', percentage === null ? '—' : percentage + '%'));
+    row.append(caption);
+    if (percentage !== null) {
+      const progress = document.createElement('progress');
+      progress.max = 100;
+      progress.value = percentage;
+      progress.dataset.meter = key;
+      progress.setAttribute('aria-label', label);
+      row.append(progress);
+    }
+    return row;
+  }));
+}
+
+function drawTimeline(life) {
+  const timeline = el('life-events');
+  const rows = life.events.slice(-8).reverse().map(event => {
+    const {type, data} = event;
+    const label = type === 'activity.changed' || type === 'room.background_changed'
+      ? activityName(data.kind) + ' · ' + (activityStatuses[data.status] || '状态变化')
+      : type === 'sleep.changed' ? sleepLabels[data.phase] : runtimeLabels[data.status];
+    const row = node('li');
+    const time = node('time', formatTime(event.occurred_at, life.world_timezone, {
+      month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit',
+    }));
+    time.dateTime = event.occurred_at;
+    row.append(node('span', '', 'timeline-marker'), node('strong', label || '状态已更新'), time);
+    return row;
+  });
+  timeline.replaceChildren(...(rows.length ? rows : [node('li', '暂无活动记录。', 'subtle')]));
+}
+
+function drawOverview(data) {
+  const {life, display, wellbeing} = data;
+  const desktop = display === 'desktop';
+  const running = life.runtime_status === 'running';
+  const sleeping = life.sleep_phase === 'sleeping' || life.sleep_phase === 'forced_sleep';
+  const mood = wellbeing.affect?.mood;
+  const activity = life.primary_activity;
+  el('snapshot-status').textContent = runtimeLabels[life.runtime_status] || '状态未知';
+  el('snapshot-status').dataset.tone = running ? 'up' : 'neutral';
+  el('world-clock').textContent = formatTime(life.world_time, life.world_timezone, {hour: '2-digit', minute: '2-digit'});
+  el('world-clock').title = life.world_timezone;
+  el('scene-heading').textContent = desktop ? '桌面画面' : '房间画面';
+  el('scene-context').textContent = desktop ? '桌宠 · 活动投影' : '房间 01 · 生活投影';
+  el('scene-revision').textContent = '状态 #' + life.state_revision;
+  el('current-activity').textContent = sleeping ? sleepLabels[life.sleep_phase] : activityName(activity?.kind);
+  const parallel = life.background_activities.map(item => activityName(item.kind));
+  el('current-detail').textContent = parallel.length ? '同时进行 · ' + parallel.join('、')
+    : activity && !sleeping ? (activityStatuses[activity.status] || '') : '';
+  el('sleep-phase').textContent = sleepLabels[life.sleep_phase] || '未知';
+  el('mood-reading').textContent = !Number.isFinite(mood) ? '等待状态' : mood > .12 ? '心情不错' : mood < -.12 ? '略显低落' : '心情平静';
+  drawMeters('mood-meters', [['boredom', '无聊度'], ['pressure', '压力'], ['social_energy', '社交精力']], wellbeing.affect, 100);
+  drawMeters('body-meters', [['energy', '体力'], ['hunger', '饥饿度'], ['bathroom_need', '如厕需求']], wellbeing.body, 1);
+  el('observed-at').textContent = '观测于 ' + formatTime(life.observed_at, life.world_timezone, {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+  drawTimeline(life);
+}
+
+function loadOverview(session) {
+  const frame = el('scene');
+  let packet;
+  let refreshing = false;
+  const publish = () => {
+    if (packet) frame.contentWindow?.postMessage(packet, location.origin);
+  };
+  frame.addEventListener('load', publish);
+  // 快照失败时保留同一版本的指标和画面，只标记连接状态。
+  async function refresh() {
+    if (document.hidden || refreshing) return;
+    refreshing = true;
+    try {
+      const data = await request('/console/api/snapshot');
+      const snapshot = lifeSnapshot(data.life, session.character_id);
+      packet = {type: 'life-projection', display: data.display,
+        projection: {protocol_version: projectionVersion, connection: 'connected', snapshot}};
+      drawOverview(data);
+      publish();
+    } catch {
+      el('snapshot-status').textContent = packet ? '连接中断 · 上次记录' : '暂时无法获取状态';
+      el('snapshot-status').dataset.tone = 'neutral';
+    } finally {
+      refreshing = false;
+    }
+  }
+  document.addEventListener('visibilitychange', () => void refresh());
+  setInterval(() => void refresh(), 3000);
+  return refresh();
+}
+
+function pluginRow(name, description, enabled, actions, status) {
+  const row = node('article', '', 'plugin-row');
+  const overview = node('div');
+  overview.append(node('h3', name), node('p', description, 'subtle'));
+  const options = node('div', '', 'plugin-actions');
+  const badge = node('span', status || (enabled ? '已开启' : '已关闭'), 'status-chip');
+  badge.dataset.tone = enabled ? 'up' : 'neutral';
+  options.append(badge, ...actions);
+  row.append(overview, options);
+  return row;
+}
+
+function pluginSwitch(name, path, entry, label, changes) {
+  return button(label, label + name, async () => {
+    if (changes.installed === false && !confirm('卸载' + name + '？之后可以从当前包重新安装。')) return;
+    try {
+      await request(path, {method: 'PUT', body: {...changes, if_revision: entry.connection_revision}});
+    } finally {
+      await loadPlugins();
+    }
+  });
+}
+
+async function loadPlugins() {
+  const desktopList = el('desktop-plugins');
+  const desktopSection = desktopList.closest('section');
+  const hasDesktop = document.body.dataset.presentation === '1';
+  desktopSection.hidden = !hasDesktop;
+
+  const {plugins} = await request('/console/api/plugins');
+  el('console-plugins').replaceChildren(...plugins
+    .filter(entry => entry.page !== '/console/accounts' || document.body.dataset.integrations === '1')
+    .map(entry => {
+      const action = pluginSwitch(entry.name, '/console/api/plugins/' + entry.plugin_id, entry,
+        entry.enabled ? '关闭' : '开启', {enabled: !entry.enabled});
+      const link = node('a', '打开');
+      link.href = entry.page;
+      return pluginRow(entry.name, entry.description, entry.enabled, entry.enabled ? [link, action] : [action]);
+    }));
+  if (!hasDesktop) return;
+
+  const {desktop, plugins: surfaces} = await request(characterPath + '/presentation-plugins');
+  const masterLabel = desktop.enabled ? '关闭' : '开启';
+  const master = pluginRow('桌面总开关', '统一控制桌宠与生活壁纸。', desktop.enabled, [
+    pluginSwitch('桌面总开关', characterPath + '/desktop-plugin', desktop, masterLabel, {enabled: !desktop.enabled}),
+  ]);
+  const rows = surfaces.map(plugin => {
+    const {name, plugin_id: id} = plugin.manifest;
+    const path = characterPath + '/presentation-plugins/' + encodeURIComponent(id);
+    const description = id === 'builtin.desktop-pet'
+      ? 'Makotsu 在电脑桌面活动，可点击互动。开启后总览显示桌面活动。'
+      : '把当前房间和活动显示为生活壁纸。';
+    const actions = plugin.installed
+      ? [pluginSwitch(name, path, plugin, plugin.enabled ? '关闭' : '开启', {enabled: !plugin.enabled}),
+        pluginSwitch(name, path, plugin, '卸载', {enabled: false, installed: false})]
+      : [pluginSwitch(name, path, plugin, '安装', {enabled: false, installed: true})];
+    const status = !plugin.installed ? '已卸载' : plugin.enabled && !desktop.enabled ? '随桌面暂停' : '';
+    return pluginRow(name, description, desktop.enabled && plugin.enabled, actions, status);
+  });
+  desktopList.replaceChildren(master, ...rows);
+}
+
+function disabledPage(workspace, topButton) {
+  workspace.hidden = true;
+  if (topButton) topButton.hidden = true;
+  notice(errors.console_plugin_disabled);
+  const link = node('a', '前往插件');
+  link.href = '/console/plugins';
+  el('page-notice').append(' ', link);
+}
+
+async function loadSkills() {
+  const form = el('skill-form');
+  const fields = form.elements;
+  let selected;
+  let skills = [];
+
+  function edit(skill) {
+    selected = skill;
+    form.reset();
+    fields.id.readOnly = Boolean(skill);
+    if (skill) {
+      fields.id.value = skill.skill_id;
+      fields.name.value = skill.name;
+      fields.description.value = skill.description;
+      fields.triggers.value = skill.triggers.join('，');
+      fields.instructions.value = skill.instructions;
+      fields.enabled.checked = skill.enabled;
+    }
+    el('skill-heading').textContent = skill ? '编辑 Skill' : '添加 Skill';
+    const buttons = skills.map(item => {
+      const label = item.name + (item.enabled ? '' : ' · 已关闭');
+      const control = button(label, label, () => edit(item));
+      control.setAttribute('aria-pressed', String(skill?.skill_id === item.skill_id));
+      return control;
+    });
+    el('skill-items').replaceChildren(...(buttons.length ? buttons : [node('p', '暂无 Skill。', 'subtle')]));
+  }
+
+  try {
+    ({skills} = await request('/console/api/skills'));
+  } catch (error) {
+    if (error.code === 'console_plugin_disabled') return disabledPage(el('skills-workspace'), el('new-skill'));
+    throw error;
+  }
+  el('new-skill').addEventListener('click', () => {
+    notice();
+    edit(null);
+    fields.id.focus();
+  });
+  el('import-skill').addEventListener('change', () => void act(async () => {
+    const file = el('import-skill').files[0];
+    if (!file) return;
+    if (file.size > 24000) throw Error('文件太大，请选用不超过 6000 字的指令。');
+    const content = await file.text();
+    if (content.length > fields.instructions.maxLength) throw Error('文件内容超过 6000 字。');
+    fields.instructions.value = content;
+  }));
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    void act(async () => {
+      const id = fields.id.value;
+      const triggers = [...new Set(fields.triggers.value.split(/[，,\r\n]+/).map(term => term.trim()).filter(Boolean))];
+      if (!triggers.length || triggers.length > 12 || triggers.some(value => value.length > 80)) {
+        throw Error('请设置 1 到 12 个触发词，每个最多 80 字。');
+      }
+      await request('/console/api/skills/' + encodeURIComponent(id), {
+        method: 'PUT', body: {name: fields.name.value, description: fields.description.value,
+          triggers, instructions: fields.instructions.value, enabled: fields.enabled.checked,
+          if_revision: selected?.revision || 0},
+      });
+      ({skills} = await request('/console/api/skills'));
+      edit(skills.find(item => item.skill_id === id));
+      notice('Skill 已保存。');
+    }, event.submitter);
+  });
+  edit(skills[0]);
+  el('skills-workspace').hidden = false;
+  el('new-skill').hidden = false;
+}
+
+function formatDuration(seconds) {
+  if (seconds < 60) return seconds + ' 秒';
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds % 3600 / 60);
+  return (hours ? hours + ' 小时 ' : '') + minutes + ' 分钟';
+}
+
+async function loadServer() {
+  const limits = el('server-limits');
+  const field = limits.elements.max_calls_per_round;
+  let current;
+  async function render() {
+    const data = await request('/console/api/server');
+    current = data;
+    el('server-status').textContent = runtimeLabels[data.runtime_status] || '未知';
+    el('server-status').dataset.tone = data.runtime_status === 'running' ? 'up' : 'neutral';
+    el('server-uptime').textContent = formatDuration(data.uptime_seconds);
+    el('server-current-mode').textContent = modes[data.mode] || '—';
+    el('server-sleep').textContent = sleepLabels[data.sleep_phase] || '—';
+    el('server-mode').value = data.mode;
+    field.value = data.max_calls_per_round;
+    el('background-limit').textContent = '当前模式的后台每轮上限为 ' + data.background_max_calls + ' 步。';
+    el('server-mode-form').hidden = !data.commands.includes('set_mode');
+    for (const control of el('server-commands').querySelectorAll('button')) {
+      control.hidden = !data.commands.includes(control.dataset.command);
+    }
+    const usage = await request(characterPath + '/usage');
+    const counts = [['调用', usage.call_count], ['输入 token', usage.input_tokens], ['输出 token', usage.output_tokens],
+      ['缓存输入', usage.cached_input_tokens]];
+    if (usage.unreported_call_count) counts.push(['待统计', usage.unreported_call_count]);
+    const format = new Intl.NumberFormat('zh-CN');
+    el('server-usage').replaceChildren(...counts.map(([label, count]) => {
+      const item = node('div');
+      item.append(node('span', label, 'subtle'), node('strong', format.format(count)));
+      return item;
+    }));
+  }
+  try {
+    await render();
+  } catch (error) {
+    if (error.code === 'console_plugin_disabled') return disabledPage(el('server-workspace'));
+    throw error;
+  }
+
+  async function command(type, args = {}) {
+    const {status_url: path} = await request('/console/api/server/commands', {
+      method: 'POST', headers: {'Idempotency-Key': crypto.randomUUID()}, body: {type, args},
+    });
+    for (let index = 0; index < 20; index += 1) {
+      const result = await request(path);
+      if (result.status === 'failed') throw Error('角色指令失败（' + (result.code || result.error?.code || '请检查角色状态') + '）。');
+      if (result.status === 'succeeded') {
+        await render();
+        return notice('角色指令已执行。');
+      }
+      await new Promise(done => setTimeout(done, 450));
+    }
+    await render();
+    notice('指令已排队，等待运行器处理。');
+  }
+
+  limits.addEventListener('submit', event => {
+    event.preventDefault();
+    void act(async () => {
+      await request('/console/api/server/limits', {method: 'PUT',
+        body: {max_calls_per_round: field.valueAsNumber, if_revision: current.revision}});
+      await render();
+      notice('调用限制已保存，下一次模型调用即按新上限检查。');
+    }, event.submitter);
+  });
+  el('server-mode-form').addEventListener('submit', event => {
+    event.preventDefault();
+    void act(() => command('set_mode', {mode: el('server-mode').value}), event.submitter);
+  });
+  el('server-commands').addEventListener('click', event => {
+    const control = event.target.closest('[data-command]');
+    if (control) void act(() => command(control.dataset.command), control);
+  });
+  el('server-workspace').hidden = false;
+}
+
+async function start() {
+  const session = await window.consoleSession;
+  if (!session) return;
+  characterPath = '/v1/characters/' + encodeURIComponent(session.character_id);
+  const handlers = {overview: loadOverview, plugins: loadPlugins, skills: loadSkills, server: loadServer};
+  await act(() => handlers[pane]?.(session));
+}
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => void start(), {once: true});
+} else {
+  void start();
+}

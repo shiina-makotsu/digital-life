@@ -1,10 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 
-export const projectionVersion = 1
-
-const runtimeStatuses = new Set(['starting', 'running', 'stopping', 'offline', 'recovering', 'unknown'])
-const sleepPhases = new Set(['awake', 'sleeping', 'forced_sleep'])
-const activityStatuses = new Set(['running', 'paused', 'completed', 'failed', 'cancelled'])
+import { projectState, projectionVersion } from './room/projection.js'
+export { projectState, projectionVersion }
 
 export function connectionConfig(environment) {
   const url = new URL(environment.DL_DESKTOP_URL || 'http://127.0.0.1:8765')
@@ -17,28 +14,6 @@ export function connectionConfig(environment) {
   const token = environment.DL_DESKTOP_TOKEN || environment.DL_FIXTURE_READER_TOKEN || ''
   if (!/^[\x21-\x7e]{32,256}$/.test(token)) throw new Error('reader_token_required')
   return { endpoint: `${url.origin}/v1/characters/${encodeURIComponent(character)}`, character, token }
-}
-
-export function projectState(raw, character) {
-  if (raw?.character_id !== character || !Number.isSafeInteger(raw.state_revision)
-    || raw.state_revision < 1 || !Number.isFinite(Date.parse(raw.world_time))
-    || !Number.isFinite(Date.parse(raw.observed_at)) || typeof raw.event_cursor !== 'string'
-    || !raw.event_cursor || raw.event_cursor.length > 4096) throw new Error('invalid_snapshot')
-  const current = raw.activity
-  const activity = current && typeof current.kind === 'string' && activityStatuses.has(current.status)
-    ? { kind: current.kind.slice(0, 64), status: current.status }
-    : null
-  return {
-    character_id: character,
-    room_id: 'room-one',
-    state_revision: raw.state_revision,
-    world_time: raw.world_time,
-    observed_at: raw.observed_at,
-    world_timezone: typeof raw.world_timezone === 'string' ? raw.world_timezone.slice(0, 80) : 'UTC',
-    runtime_status: runtimeStatuses.has(raw.runtime_status) ? raw.runtime_status : 'unknown',
-    sleep_phase: sleepPhases.has(raw.sleep?.phase) ? raw.sleep.phase : 'unknown',
-    activity,
-  }
 }
 
 export async function* stateChanges(body) {

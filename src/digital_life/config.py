@@ -1,9 +1,11 @@
 import os
+import secrets
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from math import isfinite
 from pathlib import Path
 from secrets import compare_digest
+from urllib.parse import urlsplit
 
 from sqlalchemy.engine import make_url
 
@@ -64,6 +66,10 @@ class Settings:
     persona_path: Path | None = field(default=None, repr=False)
     update_directory: Path | None = field(default=None, repr=False)
     release_version: str | None = None
+    console_origin: str | None = None
+    managed_channel_dir: Path | None = field(default=None, repr=False)
+    api_port: int = 8765
+    boot_local_worker: bool = False
 
     @classmethod
     def from_environment(cls) -> "Settings":
@@ -100,6 +106,28 @@ class Settings:
             raise RuntimeError(
                 "Configure both positive live-chat budget values, or leave both zero."
             )
+        console_origin = os.getenv("DL_CONSOLE_ORIGIN", "").rstrip("/")
+        if console_origin:
+            origin = urlsplit(console_origin)
+            if (
+                not origin.hostname
+                or origin.path
+                or origin.query
+                or origin.fragment
+                or origin.username is not None
+                or (
+                    origin.scheme != "https"
+                    and not (
+                        origin.scheme == "http"
+                        and origin.hostname in {"localhost", "127.0.0.1", "::1"}
+                    )
+                )
+            ):
+                raise RuntimeError("Set DL_CONSOLE_ORIGIN to the browser's HTTPS origin.")
+        managed = os.getenv("DL_MANAGED_CHANNEL_DIR")
+        if managed and not any(subject == "fixture-telegram" for subject, _ in tokens):
+            # 内置网关与核心在同一进程部署，缺省时生成独立的内部授权令牌。
+            tokens += (("fixture-telegram", secrets.token_urlsafe(36).encode()),)
         return cls(
             database_url(),
             cursor_key,
@@ -121,6 +149,10 @@ class Settings:
             if (update_directory := os.getenv("DL_UPDATE_DIR"))
             else None,
             release_version=os.getenv("DL_RELEASE_VERSION"),
+            console_origin=console_origin or None,
+            managed_channel_dir=Path(managed).resolve() if managed else None,
+            api_port=int(os.getenv("DL_PORT", "8765")),
+            boot_local_worker=os.getenv("DL_BOOT_LOCAL_WORKER", "0") == "1",
         )
 
     def authenticate(self, credential: str) -> str | None:

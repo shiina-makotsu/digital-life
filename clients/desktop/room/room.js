@@ -1,10 +1,14 @@
+const activities = window.lifeActivities
+
 const bridge = window.roomDesktop
 const element = (id) => document.getElementById(id)
 const root = document.documentElement
 const query = new URLSearchParams(location.search)
 const surface = query.get('surface')
 const staticFrame = surface === 'wallpaper-frame'
-root.dataset.surface = staticFrame ? 'wallpaper' : ['pet', 'desktop', 'wallpaper'].includes(surface) ? surface : 'room'
+const consoleFrame = query.get('embed') === 'console' && location.origin !== 'null' && window.parent !== window
+root.dataset.surface = staticFrame || consoleFrame ? 'wallpaper' : ['pet', 'desktop', 'wallpaper'].includes(surface) ? surface : 'room'
+if (consoleFrame) root.dataset.embed = 'console'
 const pet = startPetPlayer(element('pet-avatar'), surface === 'desktop' && bridge?.readSprite ? bridge.readSprite : undefined)
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const preview = element('preview-motion')
@@ -20,13 +24,6 @@ const runtimeLabels = {
   running: '运行中', offline: '运行器离线', stopping: '准备停止',
   starting: '正在启动', recovering: '正在恢复', unknown: '状态待核对',
 }
-const activities = new Map(Object.entries({
-  draft: '写草稿', boil_water: '烧水', prepare_noodles: '煮泡面', eat_noodles: '吃泡面',
-  brew_tea: '泡茶', drink_tea: '喝茶', read: '看书', clean: '收拾房间', craft: '做手工',
-  use_phone: '玩手机', use_computer: '用电脑', bathroom: '去洗手间',
-  cook: '准备饭菜', order_food: '等外卖', eat_meal: '用餐', game: '玩内置游戏',
-  assemble_model: '在拼胶', maintain_server: '维护虚拟服务器', feed_cat: '喂虚拟猫', play_with_cat: '逗虚拟猫',
-}))
 const past = { paused: '暂停', completed: '完成', failed: '失败', cancelled: '取消' }
 const cooking = new Set(['boil_water', 'prepare_noodles', 'brew_tea', 'cook'])
 const working = new Set(['draft', 'read', 'craft', 'use_computer', 'game', 'maintain_server', 'assemble_model'])
@@ -86,8 +83,10 @@ function show(value) {
   sampledAt = now - age
   if (!wasQuiet || !canUseEverydayMotion(snapshot) || status !== 'connected') quietSince = now
   root.dataset.phase = snapshot?.sleep_phase || 'unknown'
+  root.dataset.stateRevision = snapshot ? String(snapshot.state_revision) : ''
   root.dataset.worldPeriod = snapshot?.world_period || 'day'
   const kind = snapshot?.activity?.status === 'running' ? snapshot.activity.kind : null
+  root.dataset.kettle = snapshot?.background?.includes('boil_water') || kind === 'boil_water' ? 'on' : 'off'
   root.dataset.place = snapshot && ['sleeping', 'forced_sleep'].includes(snapshot.sleep_phase)
     ? 'rest' : cooking.has(kind) ? 'counter' : working.has(kind) ? 'desk' : 'center'
   element('connection').textContent = labels[status] || labels.unconfigured
@@ -101,12 +100,12 @@ function show(value) {
     else if (snapshot.activity) {
       const label = activities.get(snapshot.activity.kind) || `活动 · ${snapshot.activity.kind}`
       activity = past[snapshot.activity.status] ? `${label} · ${past[snapshot.activity.status]}` : label
-    } else activity = '在房间休息'
+    } else activity = root.dataset.surface === 'desktop-preview' ? '在桌面休息' : '在房间休息'
   }
   element('activity').textContent = activity
   const game = snapshot?.activity?.game
   const board = element('wall-game')
-  board.hidden = root.dataset.surface !== 'wallpaper' || !game || snapshot.sleep_phase !== 'awake'
+  board.hidden = !['wallpaper', 'desktop-preview'].includes(root.dataset.surface) || !game || snapshot.sleep_phase !== 'awake'
   if (!board.hidden) {
     board.setAttribute('aria-label', `游戏第 ${game.frame} 帧，角色在第 ${game.lane + 1} 道`)
     board.replaceChildren(...[0, 1, 2].map((lane) => {
@@ -131,6 +130,13 @@ if (staticFrame) window.drawWallpaperFrame = async (value) => {
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
   return !element('pet-avatar').hidden
 }
+
+if (consoleFrame) window.addEventListener('message', (event) => {
+  // 网页与原生壁纸走同一个绘制入口。网页只接受同源父页面送出的展示投影。
+  if (event.origin !== location.origin || event.source !== window.parent || event.data?.type !== 'life-projection') return
+  root.dataset.surface = event.data.display === 'desktop' ? 'desktop-preview' : 'wallpaper'
+  show(event.data.projection)
+})
 
 if (root.dataset.surface === 'room') {
   for (const [key, label] of everydayMotions) preview.add(new Option(label, key))
