@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>数字生命 · 接入与存档</title>
+  <link rel="stylesheet" href="/monitor/assets/settings.css">
+  <script defer src="/monitor/assets/settings.js"></script>
+</head>
+<body>
+<main>
+  <header class="masthead">
+    <div><p class="eyebrow">数字生命</p><h1>接入与存档</h1></div>
+    <a href="/monitor">返回观测台</a>
+  </header>
+  <section class="panel connection" aria-label="连接角色">
+    <form id="connect" autocomplete="off">
+      <label>角色 ID<input id="character" value="test-roommate" required maxlength="128"></label>
+      <label>所有者令牌<input id="token" type="password" required maxlength="512" autocomplete="off"></label>
+      <button class="primary">连接</button>
+    </form>
+    <div id="connected" hidden><span id="connection-label"></span><button id="disconnect">断开</button></div>
+  </section>
+  <p id="notice" role="status" aria-live="polite"></p>
+  <div id="workspace" hidden>
+    <nav aria-label="接入设置">
+      <button id="show-models" aria-pressed="true">模型 API</button>
+      <button id="show-chats" aria-pressed="false">会话存档</button>
+    </nav>
+    <section id="models" class="layout">
+      <aside class="panel">
+        <div class="row between"><h2>供应商</h2><button id="new-provider">添加</button></div>
+        <div id="provider-list" class="stack"></div>
+      </aside>
+      <div class="stack">
+        <section class="panel">
+          <h2 id="provider-heading">添加供应商</h2>
+          <form id="provider-form" class="form-grid" autocomplete="off">
+            <label>供应商类型<select id="preset"></select></label>
+            <label>显示名称<input id="provider-name" placeholder="留空使用 URL 域名" maxlength="100"></label>
+            <label>API URL<input id="base-url" placeholder="https://example.com/v1" maxlength="1024"></label>
+            <label>API Key<input id="api-key" type="password" placeholder="填写供应商密钥" autocomplete="off"></label>
+            <div class="row actions"><button class="primary">保存并获取模型</button><button id="catalog-refresh" type="button" hidden>刷新模型列表</button></div>
+          </form>
+          <div id="catalog-pane" hidden>
+            <div class="row catalog-actions">
+              <input id="model-filter" type="search" placeholder="搜索模型" aria-label="搜索模型">
+              <button id="select-models">全选</button><button id="clear-models">全不选</button><button id="import-models" class="primary">添加选中模型</button>
+            </div>
+            <div id="model-catalog" class="catalog"></div>
+          </div>
+          <h3>已添加模型</h3>
+          <p class="dim">测试会发送内置样本，具体用量由供应商计费。</p>
+          <div id="saved-models" class="stack"></div>
+        </section>
+        <section class="panel">
+          <h2>配置模型</h2>
+          <form id="bindings"><div id="roles" class="form-grid"></div><button class="primary">保存配置</button></form>
+        </section>
+      </div>
+    </section>
+    <section id="chats" class="layout" hidden>
+      <aside class="panel">
+        <div class="row between"><h2>会话</h2><button id="refresh-chats">刷新</button></div>
+        <select id="account" aria-label="平台账号"></select>
+        <input id="chat-filter" type="search" placeholder="搜索名称或会话号" aria-label="搜索会话">
+        <div id="chat-list" class="stack"></div>
+      </aside>
+      <div class="stack">
+        <section class="panel" id="access-panel" hidden>
+          <h2>会话开放</h2>
+          <form id="access-form" class="stack">
+            <div class="row">
+              <label><input type="radio" name="access" value="closed"> 全部关闭</label>
+              <label><input type="radio" name="access" value="all"> 全部会话</label>
+              <label><input type="radio" name="access" value="selected"> 手动白名单</label>
+            </div>
+            <label><input type="checkbox" id="proactive"> 允许 Bot 主动发言</label>
+            <button class="primary">保存白名单</button>
+          </form>
+          <details><summary>按会话号添加</summary>
+            <form id="manual-chat" class="form-grid">
+              <label>类型<select id="chat-kind"><option value="group">群聊</option><option value="private">私聊</option><option value="channel">频道</option></select></label>
+              <label>会话号<input id="chat-id" required maxlength="24"></label>
+              <label>话题号<input id="topic-id" maxlength="24" placeholder="Telegram 话题可选"></label>
+              <label>名称<input id="chat-title" maxlength="160"></label>
+              <button>添加到目录</button>
+            </form>
+          </details>
+        </section>
+        <section class="panel" id="archive">
+          <div class="row between"><h2 id="archive-title">聊天记录</h2>
+            <select id="archive-view" aria-label="发言筛选">
+              <option value="all">全部发言</option><option value="bot">只看 Bot</option>
+            </select>
+          </div>
+          <div id="messages" class="stack"></div>
+          <button id="more-messages" hidden>加载更早发言</button>
+        </section>
+      </div>
+    </section>
+  </div>
+</main>
+</body>
+</html>

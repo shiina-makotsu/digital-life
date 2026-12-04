@@ -1,6 +1,6 @@
 # 聊天连接器与外部插件
 
-独立连接器只处理已登记的角色、平台账号和会话。示例配置全部关闭。复制 [配置样例](../config/channel.example.toml)，填写你的测试账号，把凭证放进配置所引用的环境变量。启动核心服务并为两条渠道分别配置有相应会话授权的核心凭证，再运行连接器：
+独立连接器按角色和平台账号登记会话。示例账号和新发现的会话默认关闭，进入[会话存档](connection-settings.md#会话开放和存档)选择白名单后开始处理。复制 [配置样例](../config/channel.example.toml)，填写你的测试账号，把凭证放进配置所引用的环境变量。启动核心服务并为两条渠道分别配置有相应会话授权的核心凭证，再运行连接器：
 
 ```console
 python -m digital_life.entrypoints.channel --config ./channel.local.toml
@@ -14,10 +14,11 @@ python -m digital_life.entrypoints.channel --config ./channel.local.toml
 | OneBot HTTP 上报 | `/channels/onebot/{channel_id}/events` | HTTP 签名和事件里的 `self_id` |
 | Telegram webhook | `/channels/telegram/{channel_id}/webhook` | 当前账号专用 webhook secret |
 | Telegram 轮询 | 连接器调用 `getUpdates` | Bot token；每个更新处理后推进已持久化的 offset |
+| Discord | Gateway 收件，频道 REST 接口递送 | Bot token、账号 ID、服务器频道权限及 Message Content intent |
 
 消息提交核心并受理后才返回 webhook 成功响应。轮询请求失败时沿用已保存的 offset。自己发送的回声不进入普通收件箱。临时 QQ 私聊和匿名群消息在首阶段自动忽略。Telegram 的子话题与父群使用不同会话映射。核心已有的消息或活动判断可以选择继续原安排，也可以送出明确的递送意图。
 
-- 在配置中给每个目标分别启用 `allow_outbound`。主动发送还须显式启用 `allow_proactive`。私聊须先收到该会话的来信，或由部署者确认已建立私聊。
+- 自动目录模式由所有者通过界面开启会话及主动发言。旧静态路由模式可通过配置明确启用，并为每个目标分别设置 `allow_outbound` 和 `allow_proactive`。私聊须先收到该会话的来信，或由部署者在静态路由中确认已建立私聊。
 - 发送前从核心领取任务并取得一次开始许可。只可回复同一会话内已接收并记录的消息，已撤回的引用失效。连接器仅保存有界的引用标识和已确认私聊标识，正文归核心保留规则管理。
 - 平台返回消息 ID 只表明受理。网络超时的结果进入未知状态并保留在原渠道核对。回执先写本地 SQLite，再提交核心；发布失败只重试回执。停用渠道会停止新领取和发送，已完成操作的回执仍可写入核心。
 - 默认发送纯文本。Telegram 的单图发送可由带作用域的媒体引用解析器启用。未配置媒体服务时，连接器保留有正文的入站事件，附件需要额外的登记器。

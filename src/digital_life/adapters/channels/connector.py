@@ -6,13 +6,14 @@ The receipt journal is independent from the delivery lease to allow retrying pub
 after a successful external call, even when the connector has since been disabled.
 """
 
+import asyncio
 import hashlib
 import json
 import sqlite3
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Protocol
@@ -29,6 +30,7 @@ from .models import (
     PlatformMessage,
     PlatformOutcome,
     instant,
+    numeric_id,
     utc_clock,
     utc_text,
 )
@@ -142,6 +144,7 @@ class ChannelConnector:
         history: ConversationHistory | None = None,
         known_reply: Callable[[Conversation, str], bool] | None = None,
         on_echo: Callable[[Account, PlatformMessage], Awaitable[None]] | None = None,
+        directory_enabled: bool = False,
     ) -> None:
         self.platform = platform
         self.core = core
@@ -151,6 +154,18 @@ class ChannelConnector:
         self.history = history
         self.known_reply = known_reply
         self.on_echo = on_echo
+        self.directory_enabled = directory_enabled
+        self.directory_lock = asyncio.Lock()
+        self.directory_observed: dict[tuple, str] = {}
+        self.directory_initial = tuple(
+            {
+                "conversation_id": route.conversation_id,
+                "kind": route.kind,
+                "platform_chat_id": route.platform_chat_id,
+                "topic_id": route.topic_id,
+            }
+            for route in platform.account.routes
+        )
         self.established: set[str] = set()
         self.message_keys: OrderedDict[tuple[str, str], None] = OrderedDict()
         self.resume_after: datetime | None = None
@@ -159,9 +174,111 @@ class ChannelConnector:
     def account(self) -> Account:
         return self.platform.account
 
+    async def sync_directory(self, observations=()) -> None:
+        if not self.directory_enabled:
+            return
+        async with self.directory_lock:
+            # 先同步启动配置，随后登记目录发现项。以核心回传的已授权路由为准。
+            rows = [*self.directory_initial, *observations]
+            result = None
+            for start in range(0, max(1, len(rows)), 2000):
+                result = await self.core.sync_directory(
+                    {
+                        "channel_id": self.account.channel_id,
+                        "account_id": self.account.bot_account_id,
+                        "platform": self.account.platform,
+                        "entries": rows[start : start + 2000],
+                    }
+                )
+            routes = tuple(
+                Conversation(
+                    row["conversation_id"],
+                    row["kind"],
+                    row["platform_chat_id"],
+                    row["topic_id"],
+                    allow_outbound=True,
+                    allow_proactive=result["allow_proactive"],
+                )
+                for row in result["routes"]
+            )
+            self.platform = replace(self.platform, account=replace(self.account, routes=routes))
+            self.directory_initial = ()
+
+    async def refresh_conversations(self) -> None:
+        if not self.directory_enabled:
+            return
+        discover = getattr(self.platform, "discover_conversations", None)
+        await self.sync_directory(await discover() if discover else ())
+
+    def observed_conversation(self, event: JsonObject) -> dict | None:
+        platform = self.account.platform
+        if platform == "telegram":
+            source = next(
+                (
+                    item
+                    for name in (
+                        "message",
+                        "edited_message",
+                        "channel_post",
+                        "edited_channel_post",
+                        "my_chat_member",
+                    )
+                    if isinstance(item := event.get(name), dict)
+                ),
+                None,
+            )
+            if source is None or type(event.get("update_id")) is not int:
+                return None
+            chat = source.get("chat")
+            if not isinstance(chat, dict):
+                return None
+            kind = {
+                "private": "private",
+                "group": "group",
+                "supergroup": "group",
+                "channel": "channel",
+            }.get(chat.get("type"))
+            chat_id = numeric_id(chat.get("id"))
+            topic = numeric_id(source.get("message_thread_id"))
+            title = chat.get("title") or chat.get("first_name")
+        elif platform == "discord":
+            if event.get("_discord_event") != "MESSAGE_CREATE":
+                return None
+            chat_id, topic = numeric_id(event.get("channel_id")), None
+            kind = "channel" if event.get("guild_id") else "private"
+            title = ""
+        else:
+            if (
+                numeric_id(event.get("self_id")) != self.account.bot_account_id
+                or event.get("post_type") != "message"
+                or event.get("anonymous")
+            ):
+                return None
+            kind, topic = event.get("message_type"), None
+            if kind == "private" and event.get("sub_type") != "friend":
+                return None
+            chat_id = numeric_id(event.get("group_id" if kind == "group" else "user_id"))
+            title = ""
+            kind = kind if kind in ("group", "private") else None
+        if not kind or chat_id in (None, "0") or (kind == "private" and int(chat_id) < 0):
+            return None
+        return {
+            "kind": kind,
+            "platform_chat_id": chat_id,
+            "topic_id": topic,
+            "title": title[:160] if isinstance(title, str) else "",
+        }
+
     async def ingest(self, event: JsonObject) -> JsonObject | None:
         if not self.enabled:
             return None
+        if self.directory_enabled and (observation := self.observed_conversation(event)):
+            key = (observation["kind"], observation["platform_chat_id"], observation["topic_id"])
+            if self.directory_observed.get(key) != observation["title"]:
+                await self.sync_directory([observation])
+                if len(self.directory_observed) >= 4096:
+                    self.directory_observed.clear()
+                self.directory_observed[key] = observation["title"]
         normalized = self.platform.normalize(event)
         if normalized is None:
             return None
@@ -169,7 +286,13 @@ class ChannelConnector:
             if self.on_echo is not None:
                 await self.on_echo(self.account, normalized)
             return None
-        accepted = await self.core.inbound(normalized.inbound(self.account))
+        try:
+            accepted = await self.core.inbound(normalized.inbound(self.account))
+        except CoreRejectedError as error:
+            if not self.directory_enabled or error.status != 404:
+                raise
+            # 白名单可能刚刚关闭。旧连接器缓存无权继续提交，也不阻塞平台更新游标。
+            return None
         route_id = normalized.route.conversation_id
         if self.history is not None:
             self.history.record(self.account.channel_id, normalized)

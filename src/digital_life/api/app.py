@@ -14,11 +14,14 @@ from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.exceptions import HTTPException
 
 from digital_life.adapters.models.budget import read_daily_usage
+from digital_life.adapters.models.live_chat import ConfiguredChat
 from digital_life.adapters.storage.database import make_engine, verify_database
 from digital_life.adapters.storage.outbox import Outbox
 from digital_life.adapters.storage.repository import Repository, utc_text
+from digital_life.api.chat_settings import setup_chat_routes
 from digital_life.api.delivery import mount_delivery_routes
 from digital_life.api.event_stream import event_view, mount_stream_route
+from digital_life.api.model_settings import setup_model_routes
 from digital_life.api.monitor import mount_monitor
 from digital_life.api.observations import mount_observation_route
 from digital_life.api.presentation import mount_presentation_routes
@@ -346,12 +349,26 @@ def create_app(
                 return alarm_view(alarm)
 
     if settings.integrations_enabled:
-        mount_delivery_routes(app, storage_engine, authenticated_subject, clock, codec)
+        chat_model = (
+            ConfiguredChat(
+                storage_engine,
+                settings.cursor_key,
+                settings.model_day_cost,
+                settings.model_rate_ceiling,
+            )
+            if settings.model_day_cost and settings.model_rate_ceiling
+            else None
+        )
+        mount_delivery_routes(app, storage_engine, authenticated_subject, clock, codec, chat_model)
         mount_stream_route(
             app, repository, codec, authenticated_subject, clock, settings.poll_seconds
         )
         mount_observation_route(app, storage_engine, authenticated_subject, clock)
         mount_monitor(app)
+        app.include_router(
+            setup_model_routes(repository, authenticated_subject, settings.cursor_key)
+        )
+        app.include_router(setup_chat_routes(repository, authenticated_subject))
 
     if settings.life_enabled:
         mount_presentation_routes(app, repository, codec, authenticated_subject, clock)

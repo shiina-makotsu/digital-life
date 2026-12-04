@@ -1,0 +1,80 @@
+:root {
+  color-scheme: light;
+  font-family: "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+  color: #262441;
+  background: #f5f4fb;
+  --muted: #67657d;
+  --border: #e3e0ef;
+  --blue: #48439b;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+main { width: min(1200px, 100% - 36px); margin: 30px auto 60px; }
+.masthead {
+  display: flex; align-items: center; justify-content: space-between; gap: 18px;
+  padding: 24px 28px; border-radius: 22px;
+  background: linear-gradient(125deg, #dfebff, #f8e1f0); border: 1px solid #e8e0f4;
+}
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: clamp(25px, 5vw, 36px); }
+h2 { font-size: 18px; }
+h3 { font-size: 15px; margin: 18px 0 10px; }
+.eyebrow { color: #515082; font-size: 13px; font-weight: 650; margin-bottom: 6px; }
+a { color: var(--blue); text-underline-offset: 3px; }
+.panel { background: #fff; border: 1px solid var(--border); border-radius: 18px; padding: 20px; min-width: 0; }
+.connection { margin-top: 14px; }
+.connection form, #connected { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; }
+.connection label { flex: 1 1 190px; }
+label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+button, input, select { font: inherit; }
+button, input:not([type=radio], [type=checkbox]), select {
+  border: 1px solid var(--border); border-radius: 10px; padding: 8px 11px; min-height: 38px; color: inherit; background: #fff; min-width: 0;
+}
+input:not([type=radio], [type=checkbox]), select { width: 100%; }
+button { cursor: pointer; }
+button:hover, button[aria-pressed=true] { background: #eeebfb; border-color: #cbc4ea; }
+button:disabled { opacity: .6; cursor: default; }
+button.primary { background: #474197; border-color: #474197; color: #fff; }
+button.primary:hover { background: #38337e; }
+:focus-visible { outline: 2px solid #574fb4; outline-offset: 2px; }
+#notice { min-height: 24px; margin: 10px 0; font-size: 13px; color: #54448a; }
+#notice[data-error=true] { color: #9a2850; }
+nav { display: flex; gap: 8px; margin-bottom: 13px; }
+.layout { display: grid; grid-template-columns: minmax(255px, 320px) minmax(0, 1fr); gap: 14px; align-items: start; }
+.stack { display: grid; gap: 9px; min-width: 0; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.between { justify-content: space-between; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 13px 0; }
+.actions { grid-column: 1 / -1; }
+#provider-list, #chat-list, #messages { margin-top: 12px; }
+#chat-filter, #account { margin-top: 9px; }
+#chat-list { overflow-y: auto; max-height: 570px; }
+.catalog { max-height: 320px; overflow-y: auto; border: 1px solid var(--border); border-radius: 12px; margin-top: 10px; }
+.catalog-actions #model-filter { flex: 1 1 135px; }
+.item { text-align: left; display: grid; gap: 3px; overflow-wrap: anywhere; }
+.dim, small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.checkline { display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; gap: 8px; }
+.catalog label, .chat-check label, #access-form label { display: flex; align-items: center; gap: 5px; }
+.probe, .message { padding: 10px 12px; border-radius: 12px; background: #f7f6fb; overflow-wrap: anywhere; }
+.message[data-bot=true] { background: #ecedf9; }
+.message p, .message pre { white-space: pre-wrap; word-break: break-word; }
+.message p { margin-top: 6px; }
+.message pre { font-family: inherit; margin: 9px 0 0; font-size: 13px; }
+.pill { padding: 2px 8px; border-radius: 15px; background: #e6e3f9; font-size: 12px; }
+#archive-view { width: auto; }
+#access-form { margin: 12px 0; }
+#access-form button { justify-self: start; }
+#manual-chat { margin-top: 10px; }
+#more-messages { margin-top: 12px; }
+details { margin-top: 10px; }
+summary { cursor: pointer; color: var(--blue); }
+@media (max-width: 730px) {
+  main { width: calc(100% - 24px); margin-top: 12px; }
+  .layout { grid-template-columns: 1fr; }
+  .masthead, .panel { padding: 14px; }
+  #chat-list { max-height: 265px; }
+}
+@media (max-width: 430px) {
+  .form-grid { grid-template-columns: 1fr; }
+}

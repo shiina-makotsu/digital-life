@@ -1,7 +1,7 @@
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
-SCHEMA_REVISION = "0009_dialogue_cursor"
+SCHEMA_REVISION = "0010_connection_settings"
 
 
 def make_engine(url: str) -> Engine:

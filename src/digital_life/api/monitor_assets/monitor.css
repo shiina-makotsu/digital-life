@@ -107,3 +107,5 @@ pre {
   .snapshot article:last-child { grid-column: auto; }
   .clock-face { font-size: 2.1rem; }
 }
+
+.nav-link { color: #f0cf7d; text-underline-offset: 4px; }

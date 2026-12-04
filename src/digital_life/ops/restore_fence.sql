@@ -27,6 +27,15 @@ SET
 
 UPDATE public.actor_grants SET scope_revision = scope_revision + 1;
 
+UPDATE public.channel_accounts
+SET access_mode = 'closed', allow_proactive = false, revision = revision + 1;
+
+UPDATE public.actor_grants g
+SET conversation_ids = ARRAY[]::text[]
+FROM public.channel_accounts a
+WHERE a.character_id = g.character_id AND a.channel_id = g.channel_id
+  AND a.connector_subject = g.subject_id;
+
 UPDATE public.presentation_plugins
 SET enabled = false, connection_revision = connection_revision + 1, changed_at = current_timestamp;
 

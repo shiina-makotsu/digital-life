@@ -46,3 +46,20 @@ def test_presentation_operations_match_the_life_profile_contract():
 def test_empty_event_page_has_an_opaque_next_cursor():
     assert accepts_schema("EventPage", {"events": [], "next_cursor": "new", "has_more": False})
     assert not accepts_schema("EventPage", {"events": [], "next_cursor": "new", "has_more": True})
+
+
+def test_connection_settings_operations_are_listed_in_the_public_contract():
+    app = create_app(
+        Settings(
+            "postgresql+psycopg:///unused", Fernet.generate_key(), (), integrations_enabled=True
+        )
+    )
+    names = {
+        operation["operationId"]
+        for path in app.openapi()["paths"].values()
+        for operation in path.values()
+        if isinstance(operation, dict) and "operationId" in operation
+    }
+    present = set(OPENAPI["x-settings-profile"]["operation_ids"])
+    assert present <= names
+    assert OPENAPI["x-settings-profile"]["default_chat_access"] == "closed"

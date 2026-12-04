@@ -7,6 +7,7 @@ from typing import Literal
 from fastapi import Body, Depends, FastAPI, Header, Query
 from sqlalchemy.engine import Engine
 
+from digital_life.adapters.models.live_chat import ConfiguredChat
 from digital_life.adapters.storage.outbox import Outbox
 from digital_life.contracts import accepts_schema
 from digital_life.cursors import CursorCodec
@@ -30,6 +31,7 @@ def mount_delivery_routes(
     authenticated_subject: Callable,
     clock: Callable[[], datetime],
     cursor_codec: CursorCodec,
+    chat_model: ConfiguredChat | None = None,
 ) -> Outbox:
     outbox = Outbox(engine, cursor_codec)
     authenticated = Depends(authenticated_subject)
@@ -39,7 +41,17 @@ def mount_delivery_routes(
         character_id: str, body: object = Body(), subject: str = authenticated
     ) -> dict:
         request = body_for("ClaimRequest", body)
-        return outbox.claim(character_id, subject, request["channel_id"], request["limit"], clock())
+        result = outbox.claim(
+            character_id,
+            subject,
+            request["channel_id"],
+            1 if chat_model else request["limit"],
+            clock(),
+        )
+        if chat_model:
+            for item in result["deliveries"]:
+                chat_model.render(character_id, subject, item, clock)
+        return result
 
     @app.post(DELIVERIES + "/{delivery_id}/begin", operation_id="beginDelivery")
     def begin_delivery(

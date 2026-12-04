@@ -51,22 +51,36 @@ class TelegramAdapter:
         update_id = payload.get("update_id")
         if type(update_id) is not int or update_id < 0:
             return None
-        edited = "edited_message" in payload
-        message = payload.get("edited_message" if edited else "message")
+        key = next(
+            (
+                name
+                for name in ("message", "edited_message", "channel_post", "edited_channel_post")
+                if name in payload
+            ),
+            "",
+        )
+        edited = key.startswith("edited_")
+        message = payload.get(key)
         if not isinstance(message, dict):
             return None
         chat = message.get("chat")
         if not isinstance(chat, dict):
             return None
         chat_type = chat.get("type")
-        if chat_type not in ("private", "group", "supergroup"):
+        if chat_type not in ("private", "group", "supergroup", "channel"):
             return None
         chat_id = numeric_id(chat.get("id"))
         topic = numeric_id(message.get("message_thread_id"))
         if "message_thread_id" in message and (topic is None or int(topic) <= 0):
             return None
         route = self.account.from_platform(
-            "private" if chat_type == "private" else "group", chat_id, topic
+            "private"
+            if chat_type == "private"
+            else "channel"
+            if chat_type == "channel"
+            else "group",
+            chat_id,
+            topic,
         )
         message_id = numeric_id(message.get("message_id"))
         occurred_at = platform_instant(message.get("edit_date" if edited else "date"))
@@ -174,7 +188,17 @@ class TelegramAdapter:
             raise ChannelError("Telegram polling is disabled for this account")
         reply = await self._request(
             "getUpdates",
-            {"offset": offset, "timeout": 8, "allowed_updates": ["message", "edited_message"]},
+            {
+                "offset": offset,
+                "timeout": 8,
+                "allowed_updates": [
+                    "message",
+                    "edited_message",
+                    "channel_post",
+                    "edited_channel_post",
+                    "my_chat_member",
+                ],
+            },
         )
         updates = reply.payload.get("result")
         if (

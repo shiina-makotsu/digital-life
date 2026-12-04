@@ -17,6 +17,7 @@ FIXTURE_PRIVATE = "sim-private"
 FIXTURE_TELEGRAM = "sim-telegram-account"
 FIXTURE_TELEGRAM_GROUP = "sim-telegram-group"
 FIXTURE_TELEGRAM_PRIVATE = "sim-telegram-private"
+FIXTURE_DISCORD = "discord-account"
 FIXTURE_DESKTOP = "sim-desktop-account"
 FIXTURE_DESKTOP_PRIVATE = "sim-desktop-private"
 SUBJECTS = (
@@ -26,6 +27,7 @@ SUBJECTS = (
 )
 OPTIONAL_SUBJECTS = (
     ("fixture-telegram", "DL_FIXTURE_TELEGRAM_TOKEN"),
+    ("discord-connector", "DL_DISCORD_CORE_TOKEN"),
     ("fixture-sensor", "DL_FIXTURE_SENSOR_TOKEN"),
     ("fixture-desktop", "DL_FIXTURE_DESKTOP_TOKEN"),
 ) + tuple((plugin.subject, plugin.token_variable) for plugin in PRESENTATION_PLUGINS)
@@ -55,6 +57,8 @@ class Settings:
     poll_seconds: float = 0.4
     lease_seconds: float = 8
     alarm_grace_seconds: float = 1800
+    model_day_cost: int = 0
+    model_rate_ceiling: int = 0
 
     @classmethod
     def from_environment(cls) -> "Settings":
@@ -81,6 +85,16 @@ class Settings:
             0 < poll <= 30 and 2 * poll < lease <= 300 and 0 <= grace <= 86400
         ):
             raise RuntimeError("Invalid worker polling, lease or alarm grace setting.")
+        chat_cost = int(os.getenv("DL_MODEL_CHAT_DAY_MICROUNITS", "0"))
+        chat_rate = int(os.getenv("DL_MODEL_CHAT_RATE_CEILING", "0"))
+        if (
+            min(chat_cost, chat_rate) < 0
+            or max(chat_cost, chat_rate) > 10**12
+            or bool(chat_cost) != bool(chat_rate)
+        ):
+            raise RuntimeError(
+                "Configure both positive live-chat budget values, or leave both zero."
+            )
         return cls(
             database_url(),
             cursor_key,
@@ -92,6 +106,8 @@ class Settings:
             poll_seconds=poll,
             lease_seconds=lease,
             alarm_grace_seconds=grace,
+            model_day_cost=chat_cost,
+            model_rate_ceiling=chat_rate,
         )
 
     def authenticate(self, credential: str) -> str | None:

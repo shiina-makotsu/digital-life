@@ -62,3 +62,13 @@ platform_chat_id = "-1001234567890"
 # topic_id = "72" # set for a forum topic; there is no fallback to the parent group
 allow_outbound = false
 allow_proactive = false
+
+# Discord Bot。频道和接收到的私聊将在会话存档中出现，初始全部关闭。
+[[channels]]
+enabled = false
+platform = "discord"
+character_id = "test-roommate"
+channel_id = "discord-account"
+bot_account_id = "3456789"
+core_token_env = "DL_DISCORD_CORE_TOKEN"
+bot_token_env = "DL_DISCORD_BOT_TOKEN"

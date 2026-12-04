@@ -7,6 +7,7 @@ Execution = Literal["local", "mock_model", "defer"]
 Lane = Literal["background", "human"]
 
 SAFE_LOCAL = frozenset({"clock", "control", "ingress", "release_keys", "record_fact"})
+LOCAL_ACK = "我看到了。手头这件做完，我再回来聊。"
 TEXT_CAPABILITIES = frozenset({"brain.decide", "memory.search", "memory.summarize"})
 GAME_CAPABILITIES = frozenset({"game.observe", "brain.react", "hand.execute"})
 

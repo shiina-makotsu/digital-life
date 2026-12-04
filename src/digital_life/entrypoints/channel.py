@@ -18,6 +18,7 @@ from digital_life.adapters.channels.connector import (
     SqliteOffsetStore,
     SqliteReceiptJournal,
 )
+from digital_life.adapters.channels.discord import DiscordAdapter, DiscordGateway
 from digital_life.adapters.channels.history import SqliteConversationHistory
 from digital_life.adapters.channels.ingress import (
     OneBotIngress,
@@ -84,6 +85,7 @@ def create_channel_service(config_path: Path) -> FastAPI:
         offsets = SqliteOffsetStore(database)
         accounts = set()
         verified_at: dict[str, float] = {}
+        catalog_at: dict[str, float] = {}
         for row in enabled:
             account = Account(
                 character_id=row["character_id"],
@@ -101,6 +103,9 @@ def create_channel_service(config_path: Path) -> FastAPI:
                 account.character_id,
                 _secret(row, "core_token_env"),
             )
+            directory_enabled = row.get("discover_conversations", True)
+            if type(directory_enabled) is not bool:
+                raise ValueError("discover_conversations must be a boolean")
             if account.platform == "onebot":
                 access_token = _secret(row, "access_token_env")
                 outbound_transport = row.get("transport", "reverse_ws")
@@ -111,18 +116,32 @@ def create_channel_service(config_path: Path) -> FastAPI:
                 else:
                     raise ValueError("OneBot transport must be reverse_ws or http")
                 platform = OneBotAdapter(account, platform_transport)
-                connector = ChannelConnector(platform, core, journal, history=history, enabled=True)
+                connector = ChannelConnector(
+                    platform,
+                    core,
+                    journal,
+                    history=history,
+                    enabled=True,
+                    directory_enabled=directory_enabled,
+                )
                 post_secret = _secret(
                     row, "post_secret_env", optional=outbound_transport == "reverse_ws"
                 )
                 onebot.append(OneBotIngress(connector, access_token, post_secret.encode()))
-            else:
+            elif account.platform == "telegram":
                 platform = TelegramAdapter(
                     account,
                     _secret(row, "bot_token_env"),
                     ingress_mode=row.get("ingress", "webhook"),
                 )
-                connector = ChannelConnector(platform, core, journal, history=history, enabled=True)
+                connector = ChannelConnector(
+                    platform,
+                    core,
+                    journal,
+                    history=history,
+                    enabled=True,
+                    directory_enabled=directory_enabled,
+                )
                 if platform.ingress_mode == "polling":
 
                     async def poll(channel=connector):
@@ -131,6 +150,23 @@ def create_channel_service(config_path: Path) -> FastAPI:
                     workloads.append((account.channel_id, "polling", poll, 0.2))
                 else:
                     telegram.append(TelegramIngress(connector, _secret(row, "webhook_secret_env")))
+
+            else:
+                platform = DiscordAdapter(account, _secret(row, "bot_token_env"))
+                connector = ChannelConnector(
+                    platform,
+                    core,
+                    journal,
+                    history=history,
+                    enabled=True,
+                    directory_enabled=directory_enabled,
+                )
+                gateway = DiscordGateway()
+
+                async def receive(channel=connector, adapter=platform, stream=gateway):
+                    await stream.run(adapter, channel.ingest)
+
+                workloads.append((account.channel_id, "gateway", receive, 1.0))
 
             async def send(channel=connector, adapter=platform):
                 # Allow already observed receipts to drain after a provider loses connectivity.
@@ -142,7 +178,21 @@ def create_channel_service(config_path: Path) -> FastAPI:
                 if now >= verified_at.get(channel_id, float("-inf")) + 60.0:
                     await adapter.verify_account()
                     verified_at[channel_id] = now
+                await channel.sync_directory()
                 await channel.deliver_once()
+
+            async def catalog(channel=connector):
+                channel_id = channel.account.channel_id
+                now = asyncio.get_running_loop().time()
+                if now >= catalog_at.get(channel_id, float("-inf")) + 120.0:
+                    await channel.platform.verify_account()
+                    # 首次发现失败时仍把账号登记到界面，用户可以补填平台允许的会话号。
+                    await channel.sync_directory()
+                    await channel.refresh_conversations()
+                    catalog_at[channel_id] = now
+
+            if directory_enabled:
+                workloads.append((account.channel_id, "catalog", catalog, 8.0))
 
             workloads.append((account.channel_id, "outbound", send, 1.0))
 

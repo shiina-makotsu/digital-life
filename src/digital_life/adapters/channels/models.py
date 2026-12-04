@@ -8,7 +8,7 @@ from typing import Literal
 
 JsonObject = dict[str, object]
 Clock = Callable[[], datetime]
-Platform = Literal["onebot", "telegram"]
+Platform = Literal["onebot", "telegram", "discord"]
 EventKind = Literal["created", "edited", "deleted"]
 
 
@@ -53,7 +53,7 @@ def numeric_id(value: object) -> str | None:
 @dataclass(frozen=True)
 class Conversation:
     conversation_id: str
-    kind: Literal["private", "group"]
+    kind: Literal["private", "group", "channel"]
     platform_chat_id: str
     topic_id: str | None = None
     allow_outbound: bool = False
@@ -64,7 +64,7 @@ class Conversation:
         if (
             not self.conversation_id.strip()
             or len(self.conversation_id.encode()) > 512
-            or self.kind not in ("private", "group")
+            or self.kind not in ("private", "group", "channel")
             or numeric_id(self.platform_chat_id) != self.platform_chat_id
             or self.platform_chat_id == "0"
             or (self.kind == "private" and self.platform_chat_id.startswith("-"))
@@ -93,7 +93,7 @@ class Account:
             not self.character_id.strip()
             or not self.channel_id.strip()
             or len(self.channel_id.encode()) > 512
-            or self.platform not in ("onebot", "telegram")
+            or self.platform not in ("onebot", "telegram", "discord")
             or numeric_id(self.bot_account_id) != self.bot_account_id
             or int(self.bot_account_id) <= 0
         ):

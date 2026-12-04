@@ -154,6 +154,18 @@ class Outbox:
             {"character": tx.character, "channel": channel, "conversation": conversation},
         ).scalar_one()
 
+    @staticmethod
+    def permits_proactive(tx: RuntimeTransaction, channel_id: str) -> bool:
+        # 使用手动路由的旧连接器继续执行自身的主动发件许可。有目录的账号由核心再次校验。
+        result = tx.connection.execute(
+            text("""
+            SELECT allow_proactive FROM channel_accounts
+            WHERE character_id=:character AND channel_id=:channel
+            """),
+            {"character": tx.character, "channel": channel_id},
+        ).scalar_one_or_none()
+        return result is not False
+
     def enqueue(
         self,
         tx: RuntimeTransaction,
@@ -214,6 +226,8 @@ class Outbox:
             return delivery_view(existing)
         if expires_at <= tx.now:
             raise ApplicationError(422, "delivery_expired")
+        if reply_to_platform_message_id is None and not self.permits_proactive(tx, channel_id):
+            raise ApplicationError(403, "delivery_proactive_disabled")
         if not self.has_target_sender(tx, channel_id, conversation_id):
             raise ApplicationError(404, "not_found")
         row = (
@@ -358,9 +372,12 @@ class Outbox:
                 .all()
             )
             result = []
+            proactive = not queued or self.permits_proactive(tx, channel)
             for row in queued:
                 # 先验证再把正文交给适配器。领取后到开始发送之间还会再次验证。
-                if not bound_sources_are_current(tx, row, now):
+                if (
+                    not proactive and row["reply_to_platform_message_id"] is None
+                ) or not bound_sources_are_current(tx, row, now):
                     self.transition(tx, row, status="revoked", active_lease_id=None)
                     continue
                 lease_id = uuid4().hex
@@ -447,6 +464,10 @@ class Outbox:
                 or attempt["scope_revision"] != grant["scope_revision"]
             ):
                 raise ApplicationError(409, "lease_conflict")
+            if row["reply_to_platform_message_id"] is None and not self.permits_proactive(
+                tx, row["channel_id"]
+            ):
+                raise ApplicationError(409, "delivery_proactive_disabled")
             if not bound_sources_are_current(tx, row, now):
                 raise ApplicationError(409, "delivery_source_invalid")
             deadline = min(

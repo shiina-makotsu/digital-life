@@ -4,6 +4,7 @@ import hashlib
 import hmac
 from dataclasses import dataclass, field
 from typing import Protocol
+from uuid import uuid4
 
 from .models import (
     Account,
@@ -35,7 +36,13 @@ class OneBotHttpTransport:
             raise ValueError("OneBot HTTP requires an access token")
 
     async def request(self, action: str, params: JsonObject, echo: str) -> JsonObject:
-        if action not in ("send_private_msg", "send_group_msg", "get_login_info"):
+        if action not in (
+            "send_private_msg",
+            "send_group_msg",
+            "get_login_info",
+            "get_friend_list",
+            "get_group_list",
+        ):
             raise ChannelError("unsupported OneBot HTTP action")
         reply = await self.transport.post(
             f"{service_endpoint(self.base_url)}/{action}",
@@ -156,6 +163,29 @@ class OneBotAdapter:
         if route.kind == "private":
             return "send_private_msg", {"user_id": int(route.platform_chat_id), "message": message}
         return "send_group_msg", {"group_id": int(route.platform_chat_id), "message": message}
+
+    async def discover_conversations(self) -> list[JsonObject]:
+        found = []
+        for action, kind, key, label in (
+            ("get_friend_list", "private", "user_id", "nickname"),
+            ("get_group_list", "group", "group_id", "group_name"),
+        ):
+            response = await self.transport.request(action, {}, uuid4().hex)
+            rows = response.get("data")
+            if response.get("retcode") != 0 or not isinstance(rows, list):
+                raise ChannelError("OneBot conversation list unavailable")
+            for row in rows:
+                identifier = numeric_id(row.get(key)) if isinstance(row, dict) else None
+                if identifier and int(identifier) > 0:
+                    title = row.get(label)
+                    found.append(
+                        {
+                            "kind": kind,
+                            "platform_chat_id": identifier,
+                            "title": title[:160] if isinstance(title, str) else "",
+                        }
+                    )
+        return found
 
     async def verify_account(self) -> None:
         reply = await self.transport.request("get_login_info", {}, "account")

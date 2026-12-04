@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import text
 
 from digital_life.adapters.models.mock import BudgetedMockModel
+from digital_life.adapters.models.policy import LOCAL_ACK
 from digital_life.adapters.storage.outbox import DRAFT_PURPOSE, Outbox
 from digital_life.cognition.policy import SocialTarget
 from digital_life.cognition.runtime import advance_cognition
@@ -30,25 +31,28 @@ from digital_life.world.room import advance_room
 
 INCOMING_WINDOW = timedelta(minutes=3)
 MAX_CUE_CHARS = 480
-INCOMING_ACK = "我看到了。手头这件做完，我再回来聊。"
 
 
-def fixture_targets(tx: RuntimeTransaction) -> tuple[SocialTarget, ...]:
+def conversation_targets(
+    tx: RuntimeTransaction, *, simulated_social: bool
+) -> tuple[SocialTarget, ...]:
     quiet = not 7 <= tx.now.astimezone(ZoneInfo(tx.state["world_timezone"])).hour < 23
     rows = tx.connection.execute(
         text("""
         WITH latest AS (
             SELECT DISTINCT ON (e.channel_id, e.conversation_id)
-                e.character_id, e.channel_id, e.conversation_id, e.sequence, e.event_id, e.recorded_at
+                e.character_id, e.channel_id, e.conversation_id, e.sequence, e.event_id, e.recorded_at,
+                a.allow_proactive
             FROM events e LEFT JOIN memory_sources m USING (character_id, event_id)
+            LEFT JOIN channel_accounts a ON a.character_id=e.character_id AND a.channel_id=e.channel_id
             WHERE e.character_id = :character AND e.type = 'message.received'
               AND e.data->>'kind' IN ('created', 'edited')
               AND m.deleted_at IS NULL AND m.raw_pruned_at IS NULL
-              AND (
+              AND (a.channel_id IS NOT NULL OR (:simulated AND (
                 (e.channel_id = :onebot AND e.conversation_id = ANY(CAST(:onebot_chats AS text[])))
                 OR (e.channel_id = :telegram AND e.conversation_id = ANY(CAST(:telegram_chats AS text[])))
                 OR (e.channel_id = :desktop AND e.conversation_id = :desktop_conversation)
-              )
+              )))
               AND e.recorded_at BETWEEN :recent AND :now
               AND EXISTS (
                   SELECT 1 FROM actor_grants g WHERE g.character_id = e.character_id
@@ -61,7 +65,7 @@ def fixture_targets(tx: RuntimeTransaction) -> tuple[SocialTarget, ...]:
               )
             ORDER BY e.channel_id, e.conversation_id, e.sequence DESC
         )
-        SELECT e.channel_id, e.conversation_id, e.recorded_at AS heard_at, e.sequence, e.event_id,
+        SELECT e.channel_id, e.conversation_id, e.recorded_at AS heard_at, e.sequence, e.event_id, e.allow_proactive,
                (SELECT MAX(d.created_at) FROM deliveries d WHERE d.character_id = e.character_id
                 AND d.channel_id = e.channel_id AND d.conversation_id = e.conversation_id) AS last_sent,
                (SELECT COUNT(*) FROM deliveries d WHERE d.character_id = e.character_id
@@ -74,6 +78,7 @@ def fixture_targets(tx: RuntimeTransaction) -> tuple[SocialTarget, ...]:
             "now": tx.now,
             "recent": tx.now - timedelta(hours=3),
             "last_day": tx.now - timedelta(days=1),
+            "simulated": simulated_social,
             "onebot": FIXTURE_CHANNEL,
             "onebot_chats": [FIXTURE_GROUP, FIXTURE_PRIVATE],
             "telegram": FIXTURE_TELEGRAM,
@@ -85,6 +90,8 @@ def fixture_targets(tx: RuntimeTransaction) -> tuple[SocialTarget, ...]:
     targets = []
     for row in rows:
         incoming = tx.now - row["heard_at"] < INCOMING_WINDOW
+        if not incoming and row["allow_proactive"] is False:
+            continue
         targets.append(
             SocialTarget(
                 row["channel_id"],
@@ -138,7 +145,7 @@ def _incoming_reply(
         else None
     )
     records = ()
-    reply = INCOMING_ACK
+    reply = LOCAL_ACK
     if choice is not None and choice.action == "inspect_project":
         item = choice.records[0]
         records = (item.reference,)
@@ -160,7 +167,11 @@ def _incoming_reply(
 
 def advance_life(tx: RuntimeTransaction, *, simulated_social: bool = False) -> None:
     advance_room(tx)
-    targets = fixture_targets(tx) if simulated_social and tx.state["sleep_phase"] == "awake" else ()
+    targets = (
+        conversation_targets(tx, simulated_social=simulated_social)
+        if tx.state["sleep_phase"] == "awake"
+        else ()
+    )
     decision = advance_cognition(
         tx,
         model=BudgetedMockModel(tx.connection, tx.character, tx.state["mode"], tx.now),

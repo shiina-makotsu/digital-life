@@ -145,6 +145,11 @@ class CoreApiGateway:
     async def inbound(self, payload: JsonObject) -> JsonObject:
         return await self._post("/messages/inbound", payload, 202, "EventAccepted")
 
+    async def sync_directory(self, payload: JsonObject) -> JsonObject:
+        return await self._post(
+            "/chat-settings/directory/sync", payload, 200, "ChannelDirectorySyncResult"
+        )
+
     async def claim(self, channel_id: str, limit: int) -> list[JsonObject]:
         reply = await self._post(
             "/deliveries/claim", {"channel_id": channel_id, "limit": limit}, 200, "ClaimResult"

@@ -10,6 +10,7 @@ from digital_life.config import (
     FIXTURE_CHARACTER,
     FIXTURE_DESKTOP,
     FIXTURE_DESKTOP_PRIVATE,
+    FIXTURE_DISCORD,
     FIXTURE_GROUP,
     FIXTURE_OWNER,
     FIXTURE_PRIVATE,
@@ -80,6 +81,7 @@ def seed_fixture(
                     [FIXTURE_TELEGRAM_GROUP, FIXTURE_TELEGRAM_PRIVATE],
                 ),
                 ("fixture-sensor", ["sensor.write"], False, None, []),
+                ("discord-connector", channel_capabilities, False, FIXTURE_DISCORD, []),
             ]
         )
         if desktop_chat:

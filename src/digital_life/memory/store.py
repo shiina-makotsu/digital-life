@@ -95,6 +95,16 @@ def _redact_raw(connection: Connection, character_id: str, event_id: str) -> Non
         params,
     )
 
+    # 供应商返回的思考也是原文衍生物，原来信撤回或原文到期时一并清理。
+    connection.execute(
+        text("""
+        DELETE FROM delivery_reasoning r USING deliveries d
+        WHERE r.character_id=d.character_id AND r.delivery_id=d.delivery_id
+          AND d.character_id=:character AND d.memory_binding #>> '{cue,event_id}'=:event
+        """),
+        params,
+    )
+
 
 @dataclass(frozen=True)
 class MemoryStore:

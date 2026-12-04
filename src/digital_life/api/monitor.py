@@ -3,7 +3,12 @@ from importlib.resources import files
 from fastapi import FastAPI, HTTPException, Response
 
 _ASSETS = files(__package__).joinpath("monitor_assets")
-_TYPES = {"monitor.css": "text/css", "monitor.js": "application/javascript"}
+_TYPES = {
+    "monitor.css": "text/css",
+    "monitor.js": "application/javascript",
+    "settings.css": "text/css",
+    "settings.js": "application/javascript",
+}
 _POLICY = (
     "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -21,6 +26,12 @@ def mount_monitor(app: FastAPI) -> None:
     def home() -> Response:
         return Response(
             _ASSETS.joinpath("index.html").read_bytes(), media_type="text/html", headers=_HEADERS
+        )
+
+    @app.get("/settings", include_in_schema=False, name="settings_home")
+    def settings_home() -> Response:
+        return Response(
+            _ASSETS.joinpath("settings.html").read_bytes(), media_type="text/html", headers=_HEADERS
         )
 
     @app.get("/monitor/assets/{asset}", include_in_schema=False, name="monitor_asset")
