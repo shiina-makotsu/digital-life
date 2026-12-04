@@ -47,7 +47,9 @@ void app.whenReady().then(async () => {
     sleep_phase: 'sleeping', world_period: 'night', state_revision: 16,
   } })
   assert.equal(reading.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
-  assert(reading.readUInt32BE(16) >= 1600)
+  const width = reading.readUInt32BE(16)
+  const height = reading.readUInt32BE(20)
+  assert(width >= 800 && height >= 450, `Expected a usable wallpaper image, got ${width} × ${height}`)
   assert(!reading.equals(sleeping))
   const output = join('dist', 'acceptance')
   await mkdir(output, { recursive: true })

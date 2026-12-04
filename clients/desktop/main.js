@@ -84,7 +84,7 @@ function reportWallpaper(status) {
   if (tray && !quitPending) trayMenu()
 }
 
-function changeWallpaper(enabled) {
+function changeWallpaper(enabled, { preserveReader = false } = {}) {
   if (!systemWallpaper || wallpaperTransition || quitPending) return
   const job = async () => {
     if (enabled) {
@@ -95,7 +95,7 @@ function changeWallpaper(enabled) {
       startReader('wallpaper')
     } else {
       await systemWallpaper.stop()
-      if (!windows.get('wallpaper')?.isVisible()) stopReader('wallpaper')
+      if (!preserveReader && !windows.get('wallpaper')?.isVisible()) stopReader('wallpaper')
     }
   }
   wallpaperTransition = job().catch(() => reportWallpaper('wallpaper_unavailable')).finally(() => {
@@ -284,7 +284,7 @@ if (!app.requestSingleInstanceLock()) {
     tray.setToolTip('数字生命')
     trayMenu()
     // 异常退出的系统修改通过本机记录恢复。宿主每次启动仍需用户显式启用。
-    if (systemWallpaper) changeWallpaper(false)
+    if (systemWallpaper) changeWallpaper(false, { preserveReader: true })
     tray.on('click', () => legacy ? showSurface('room') : showPlugin('desktop'))
     action('room:projection', (_, surface) => projectionFor(surface))
     action('room:show', () => { if (legacy) showSurface('room') })
