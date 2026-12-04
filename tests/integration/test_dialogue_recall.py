@@ -59,11 +59,21 @@ def inbound(
     return response.json()
 
 
-def seed_project(engine, client, now, project_version, step, *, conversation=FIXTURE_GROUP):
+def seed_project(
+    engine,
+    client,
+    now,
+    project_version,
+    step,
+    *,
+    conversation=FIXTURE_GROUP,
+    project_id="reading-notes",
+    project_label="读书清单",
+):
     event = inbound(
         client,
         now,
-        f"history-{conversation}-{project_version}",
+        f"history-{conversation}-{project_id}-{project_version}",
         "已确认项目下一步",
         conversation=conversation,
     )
@@ -72,8 +82,8 @@ def seed_project(engine, client, now, project_version, step, *, conversation=FIX
         "合成项目记录",
         kind="fact",
         evidence_kind="confirmed",
-        project_id="reading-notes",
-        project_label="读书清单",
+        project_id=project_id,
+        project_label=project_label,
         project_version=project_version,
         fact_key="next-step",
         next_step=step,
@@ -215,7 +225,7 @@ def test_selected_reply_is_stopped_when_its_authority_is_deleted(dialogue, delet
     assert "核对第一版" in prepared["content"]["text"]
 
     clock[0] += timedelta(seconds=1)
-    source = "active-cue" if delete_cue else "history-sim-group-1"
+    source = "active-cue" if delete_cue else f"history-{FIXTURE_GROUP}-reading-notes-1"
     inbound(client, clock[0], "deletion", kind="deleted", platform_id=source)
     blocked = begin(client, prepared)
     assert blocked.status_code == 409 and blocked.json()["code"] == "delivery_source_invalid"
@@ -264,7 +274,7 @@ def test_ambiguous_versions_prompt_confirmation_and_preclaim_correction_blocks_o
     acknowledge(client, needs_confirmation, clock[0])
 
     clock[0] += timedelta(minutes=21)
-    inbound(client, clock[0], "explicit", "继续读书清单v2")
+    inbound(client, clock[0], "explicit", "第二版那个呢？")
     assert worker.tick(lease, clock[0])
     with engine.connect() as connection:
         queued = connection.execute(
@@ -288,3 +298,20 @@ def test_ambiguous_versions_prompt_confirmation_and_preclaim_correction_blocks_o
             .all()
         )
     assert statuses == ["delivered", "revoked"]
+
+
+def test_reading_list_version_cannot_resolve_to_another_projects_next_step(dialogue):
+    engine, client, clock = dialogue
+    seed_project(engine, client, clock[0], 1, "核对原来的阅读表")
+    seed_project(
+        engine, client, clock[0], 2, "检查联机权限", project_id="guide", project_label="联机手册"
+    )
+    clock[0] = START
+    worker, lease = wake_worker(engine, client, clock[0])
+    clock[0] += timedelta(seconds=1)
+    inbound(client, clock[0], "missing-version", "继续《读书清单》第二版吧")
+    assert worker.tick(lease, clock[0])
+    (reply,) = claim(client)
+    assert "给我一点线索" in reply["content"]["text"]
+    assert "检查联机权限" not in reply["content"]["text"]
+    acknowledge(client, reply, clock[0])

@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 
+import pytest
 from sqlalchemy import text
 
 from digital_life.adapters.storage.repository import Repository
@@ -7,7 +8,7 @@ from digital_life.config import FIXTURE_CHANNEL, FIXTURE_CHARACTER, FIXTURE_GROU
 from digital_life.contracts import accepts_schema
 from digital_life.runtime.store import RuntimeTransaction
 from digital_life.runtime.worker import RuntimeWorker
-from digital_life.world.room import advance_room
+from digital_life.world.room import Room, advance_room
 
 START = datetime.fromisoformat("2026-12-03T01:00:00Z")
 CHARACTER = {"character": FIXTURE_CHARACTER}
@@ -218,3 +219,54 @@ def test_w3_admin_wake_during_bedtime_remains_observable(database):
     assert tick(engine, wake_at, sleep="awake")["sleep_phase"] == "awake"
     assert tick(engine, wake_at + timedelta(minutes=1))["sleep_phase"] == "awake"
     assert tick(engine, wake_at + timedelta(minutes=30))["sleep_phase"] == "sleeping"
+
+
+@pytest.mark.parametrize(
+    ("action", "ingredients", "vouchers", "minutes"),
+    [("cook", 1, 1, 20), ("order_food", 0, 1, 25), (None, 0, 0, 25)],
+)
+def test_w3_meal_fallback_tracks_available_materials_and_real_completion(
+    database, action, ingredients, vouchers, minutes
+):
+    _, engine, _, _ = database
+    seed_awake(engine)
+    lunch = START + timedelta(hours=2)
+    with engine.begin() as connection:
+        room = Room.load(RuntimeTransaction(connection, FIXTURE_CHARACTER, lunch))
+        room.inventory.update(
+            instant_noodles=0, meal_ingredients=ingredients, meal_vouchers=vouchers
+        )
+        room.save()
+
+    tick(engine, lunch)
+    tick(engine, lunch)
+    inventory = snapshot(engine)["inventory"]
+    assert inventory["meal_ingredients"] == ingredients - int(action == "cook")
+    assert inventory["meal_vouchers"] == vouchers - int(action == "order_food")
+    assert inventory["ready_meals"] == 0
+    # 外卖的后台计时可在休眠中结算，炊事在到期前不会产生库存或完成回执。
+    if action == "order_food":
+        tick(engine, lunch + timedelta(minutes=1), sleep="forced_sleep", cause="manual")
+    finished_at = lunch + timedelta(minutes=minutes)
+    tick(engine, finished_at - timedelta(seconds=1))
+    assert snapshot(engine)["inventory"]["ready_meals"] == 0
+    tick(engine, finished_at)
+    if action is None:
+        assert snapshot(engine)["inventory"]["ready_meals"] == 0
+        assert snapshot(engine)["objects"]["meal_day"] is None
+    else:
+        assert snapshot(engine)["inventory"]["ready_meals"] == 1
+        first_bite = finished_at + timedelta(minutes=1)
+        state = tick(engine, first_bite, sleep="awake")
+        assert state["activity"]["kind"] == "eat_meal"
+        tick(engine, first_bite + timedelta(minutes=10))
+        assert snapshot(engine)["inventory"]["ready_meals"] == 0
+        assert snapshot(engine)["objects"]["meal_day"] == lunch.date().isoformat()
+    with engine.connect() as connection:
+        meals = connection.execute(
+            text("""
+            SELECT kind, status FROM room_activities
+            WHERE kind IN ('cook', 'order_food', 'eat_meal') ORDER BY started_at
+            """)
+        ).all()
+    assert meals == ([(action, "completed"), ("eat_meal", "completed")] if action else [])

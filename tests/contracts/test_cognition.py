@@ -1,6 +1,8 @@
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from digital_life.cognition.policy import (
     Affect,
     DecisionContext,
@@ -8,7 +10,7 @@ from digital_life.cognition.policy import (
     SocialTarget,
     choose_action,
 )
-from digital_life.memory.recall import choose_recall
+from digital_life.memory.recall import choose_recall, is_resume_cue
 from digital_life.memory.types import MemoryCue, MemoryRecord, MemoryReference
 
 NOW = datetime(2026, 12, 3, tzinfo=timezone.utc)
@@ -75,3 +77,58 @@ def test_half_sentence_does_not_resolve_two_namesakes_by_recency():
     )
     assert exact.action == "inspect_project" and exact.records == (one,)
     assert choose_recall(MemoryCue("今天的天气"), [one]).action == "wait"
+
+
+@pytest.mark.parametrize(
+    ("phrase", "expected"),
+    [
+        ("第二版那个呢？", True),
+        ("那就接上昨天那块吧", True),
+        ("Ｖ２。", True),
+        ("我昨天吃了泡面", False),
+        ("先不要继续写手册", False),
+        ("她说“继续吧”，然后就睡了", False),
+        ("> 继续写手册\n这只是原话", False),
+        ("v2.1", False),
+    ],
+)
+def test_resume_cue_distinguishes_context_from_mentions(phrase, expected):
+    assert is_resume_cue(phrase) is expected
+
+
+def test_recall_uses_explicit_names_and_preserves_conflicting_evidence():
+    short = MemoryRecord(
+        MemoryReference("m1", 1),
+        ("ev1",),
+        "我还看过另一份 beta 手册。",
+        "manual",
+        "手册",
+        2,
+        "confirmed",
+        "检查通用设置",
+        NOW,
+    )
+    full = replace(
+        short,
+        reference=MemoryReference("m2", 1),
+        project_id="beta",
+        project_label="联机手册",
+        project_version=12,
+        next_step="验证跨机同步",
+    )
+    candidates = [short, full]
+    for cue in ("接着看联机手册第十二版", "继续《联机手册》v12", "继续 beta 第12版"):
+        choice = choose_recall(MemoryCue(cue), candidates)
+        assert choice.action == "inspect_project" and choice.records == (full,)
+    for cue in (
+        "继续联机手册第二版",
+        "接着做旅游攻略",
+        "继续《旅游攻略》第2版",
+        "继续《手册》和《旅游攻略》",
+        "别接着写手册",
+        "继续" + "， " * 160 + "旅游攻略",
+    ):
+        assert choose_recall(MemoryCue(cue), candidates).action == "wait"
+    assert choose_recall(MemoryCue("继续手册和联机手册"), candidates).action == "clarify"
+    conflict = replace(full, reference=MemoryReference("m3", 1), next_step="先保留离线方案")
+    assert choose_recall(MemoryCue("续上联机手册"), [full, conflict]).action == "clarify"

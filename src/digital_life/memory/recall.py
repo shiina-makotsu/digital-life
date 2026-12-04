@@ -10,15 +10,27 @@ from digital_life.memory.store import MemoryStore
 from digital_life.memory.types import MemoryCue, MemoryRecord, MemoryScope, RecallChoice
 
 IDENTIFIER = re.compile(r"[a-z0-9][a-z0-9_-]*")
+CHINESE_DIGITS = "零一二三四五六七八九"
+CHINESE_NUMBER = rf"(?:[{CHINESE_DIGITS}]?十[{CHINESE_DIGITS}]?|[{CHINESE_DIGITS}两])"
 EXPLICIT_VERSION = re.compile(
-    r"(?:(?<![a-z0-9_-])(?:v|version)\s*|版本\s*)([0-9]+)(?![a-z0-9_])", re.I
+    rf"(?:(?<![a-z0-9_-])(?:version|v)\s*|版本\s*)([0-9]+)(?![a-z0-9_-]|\.[0-9])"
+    rf"|(?<![0-9.])(?:第\s*)?([0-9]+|{CHINESE_NUMBER})\s*版(?!本)"
 )
 RESUME_WORDS = re.compile(
-    r"继续|接着|续上|下一步|接下来|做到哪|进度到"
-    r"|(?:昨天|上次|刚才)(?:的|说的|提的)?(?:那|这)(?:个|件|份|版)"
+    r"继续|接着|接上|续上|下一步|接下来|做到哪|进度到"
+    r"|(?:昨天|上次|刚才|之前)(?:的|说的|提的)?(?:那|这)(?:个|件|份|版|块)"
     r"|(?:昨天|上次|刚才)(?:说|提)的(?:呢|吧|[。？?!！…]|$)"
+    r"|(?:还是)?按(?:昨天|上次|刚才|之前)的(?:来|做|走)"
     r"|\b(?:continue|resume)\b",
-    re.I,
+)
+NON_ACTIONABLE = re.compile(
+    r"(?:别|不|不用|无需|停止|取消)(?:再|要|用)?\s*(?:继续|接着|接上|续上)|\b(?:don['’]t|do not)\s+(?:continue|resume)\b"
+)
+PROJECT_TITLE = re.compile(r"《([^》]+)》|「([^」]+)」|『([^』]+)』")
+REPORTED_SPEECH = re.compile(r'“[^”]*”|"[^"\n]*"|`[^`\n]*`|(?m:^[ \t]*>[^\n]*)')
+BARE_CONTEXT = re.compile(
+    r"(?:[\s,，。？?!！…、]|那就|吧|呢|呀|啊|好的?|行|做|弄|看看|说的|提的|的|"
+    r"(?:昨天|上次|刚才|之前)(?:的|说的|提的)?|(?:那|这)(?:个|件|份|版|块|一项))*+"
 )
 MAX_PROJECT_VERSION = (1 << 63) - 1
 PROJECT_CANDIDATES_LIMIT = 50
@@ -29,41 +41,100 @@ def _normalize(value: str) -> str:
 
 
 def is_resume_cue(phrase: str) -> bool:
-    phrase = _normalize(phrase)
+    # 引号里的转述不是指令；书名号和项目名仍可作为实体线索。
+    phrase = _intent_text(_normalize(phrase))
     return bool(
-        RESUME_WORDS.search(phrase) or EXPLICIT_VERSION.fullmatch(phrase.rstrip("。？?!！…"))
+        not NON_ACTIONABLE.search(phrase)
+        and (
+            RESUME_WORDS.search(phrase)
+            or (EXPLICIT_VERSION.search(phrase) and _has_only_context(phrase))
+        )
     )
 
 
-def _requested_version(cue: MemoryCue) -> int | None:
+def _intent_text(phrase: str) -> str:
+    return PROJECT_TITLE.sub(" ", REPORTED_SPEECH.sub(" ", phrase)).strip()
+
+
+def _has_only_context(phrase: str) -> bool:
+    # 只有省略了项目名称的短句，才允许用当前会话里唯一的候选续接。
+    # 语气词匹配后不用回溯，连续标点或空白也能保持线性扫描。
+    return (
+        BARE_CONTEXT.fullmatch(RESUME_WORDS.sub("", EXPLICIT_VERSION.sub("", phrase))) is not None
+    )
+
+
+def _version_number(number: str) -> int:
+    if number.isascii():
+        number = number.lstrip("0") or "0"
+        return int(number) if len(number) <= 19 else 0
+    if number == "两":
+        return 2
+    if "十" not in number:
+        return CHINESE_DIGITS.index(number)
+    tens, units = number.split("十", 1)
+    return (CHINESE_DIGITS.index(tens) if tens else 1) * 10 + CHINESE_DIGITS.index(units or "零")
+
+
+def _requested_version(cue: MemoryCue, intent: str) -> int | None:
     if cue.project_version is not None:
         return cue.project_version if 1 <= cue.project_version <= MAX_PROJECT_VERSION else 0
-    matches = {item.lstrip("0") or "0" for item in EXPLICIT_VERSION.findall(_normalize(cue.phrase))}
+    matches = {
+        _version_number(prefix or ordinal) for prefix, ordinal in EXPLICIT_VERSION.findall(intent)
+    }
     if not matches:
         return None
     if len(matches) != 1:
         return 0
-    number = matches.pop()
-    if len(number) > 19:
-        return 0
-    value = int(number)
+    value = matches.pop()
     return value if value <= MAX_PROJECT_VERSION else 0
 
 
-def _matches(phrase: str, record: MemoryRecord, identifiers: set[str]) -> bool:
-    if record.project_id and _normalize(record.project_id) in identifiers:
-        return True
-    if record.project_label and _normalize(record.project_label) in phrase:
-        return True
-    return any(len(word) >= 3 and word in _normalize(record.summary) for word in identifiers)
+def _named_candidates(phrase: str, candidates: list[MemoryRecord]) -> list[MemoryRecord]:
+    titles = {
+        _normalize(title) for matches in PROJECT_TITLE.findall(phrase) for title in matches if title
+    }
+    if titles:
+        matched = set()
+        selected = []
+        for item in candidates:
+            names = titles & _project_names(item)
+            if names:
+                matched.update(names)
+                selected.append(item)
+        return selected if matched == titles else []
+    hits: dict[tuple[int, int], list[MemoryRecord]] = {}
+    for item in candidates:
+        for name in _project_names(item):
+            pattern = re.escape(name)
+            if IDENTIFIER.fullmatch(name):
+                pattern = rf"(?<![a-z0-9_-]){pattern}(?![a-z0-9_-])"
+            for match in re.finditer(pattern, phrase):
+                hits.setdefault(match.span(), []).append(item)
+    # 「联机手册」包含「手册」时，用覆盖同一位置的完整名称。并列出现的两个项目仍需确认。
+    selected = set()
+    farthest_end = 0
+    for start, end in sorted(hits, key=lambda span: (span[0], -span[1])):
+        if end > farthest_end:
+            farthest_end = end
+            selected.update(hits[(start, end)])
+    return [item for item in candidates if item in selected]
+
+
+def _project_names(item: MemoryRecord) -> set[str]:
+    return {
+        _normalize(name) for name in (item.project_id, item.project_label) if name and name.strip()
+    }
 
 
 def choose_recall(cue: MemoryCue, candidates: list[MemoryRecord]) -> RecallChoice:
-    phrase = _normalize(cue.phrase)
+    phrase = REPORTED_SPEECH.sub(" ", _normalize(cue.phrase)).strip()
     if not phrase:
         return RecallChoice("wait")
-    identifiers = set(IDENTIFIER.findall(phrase))
-    version = _requested_version(cue)
+    intent = _intent_text(phrase)
+    if NON_ACTIONABLE.search(intent):
+        return RecallChoice("wait")
+    version = _requested_version(cue, intent)
     if version == 0:
         return RecallChoice("clarify")
 
@@ -74,20 +145,24 @@ def choose_recall(cue: MemoryCue, candidates: list[MemoryRecord]) -> RecallChoic
         and item.project_version is not None
         and item.next_step
         and (cue.project_id is None or item.project_id == cue.project_id)
-        and (version is None or item.project_version == version)
     ]
-    explicit = [item for item in eligible if _matches(phrase, item, identifiers)]
-    if cue.project_id is not None:
-        eligible = explicit or eligible
-    elif explicit:
-        eligible = explicit
-    elif version is None and not RESUME_WORDS.search(phrase):
-        return RecallChoice("wait")
+    if cue.project_id is None:
+        named = _named_candidates(phrase, eligible)
+        if named:
+            eligible = named
+        elif (
+            PROJECT_TITLE.search(phrase)
+            or not is_resume_cue(phrase)
+            or not _has_only_context(phrase)
+        ):
+            return RecallChoice("wait")
+    # 先定项目再对版本，避免提到的项目缺少对应版本时，串到另一个同版本项目。
+    eligible = [item for item in eligible if version is None or item.project_version == version]
 
     if not eligible:
         return RecallChoice("wait")
     groups = {(item.project_id, item.project_version) for item in eligible}
-    if len(groups) != 1:
+    if len(groups) != 1 or len({item.next_step for item in eligible}) != 1:
         return RecallChoice("clarify", tuple(eligible[:4]))
     return RecallChoice("inspect_project", tuple(eligible[:2]))
 
@@ -95,14 +170,14 @@ def choose_recall(cue: MemoryCue, candidates: list[MemoryRecord]) -> RecallChoic
 def recall_project(
     connection: Connection, scope: MemoryScope, cue: MemoryCue, now: datetime
 ) -> RecallChoice:
-    version = _requested_version(cue)
+    version = _requested_version(cue, _intent_text(_normalize(cue.phrase)))
     # 先限制项目、版本和可用下一步，避免普通聊天摘要挤掉项目候选。
     candidates = MemoryStore().visible(
         connection,
         scope,
         now,
         project_id=cue.project_id,
-        project_version=version,
+        project_version=version if cue.project_id is not None else None,
         limit=PROJECT_CANDIDATES_LIMIT + 1,
         resumable_only=True,
     )

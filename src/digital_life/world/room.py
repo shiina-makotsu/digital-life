@@ -123,6 +123,19 @@ class Room:
         ).scalar_one_or_none()
         return recent is not None
 
+    def meal_in_progress(self) -> bool:
+        # 开工和开吃都会先扣库存。一餐还在制作、配送或食用时，库存为零也不能触发下一餐。
+        return self.tx.connection.execute(
+            text("""
+            SELECT EXISTS (
+                SELECT 1 FROM room_activities
+                WHERE character_id = :character AND status IN ('running', 'paused')
+                  AND kind IN ('cook', 'prepare_noodles', 'order_food', 'eat_noodles', 'eat_meal')
+            )
+            """),
+            {"character": self.tx.character},
+        ).scalar_one()
+
     def activities(self, lane: str, status: str = "running") -> list[dict]:
         rows = self.tx.connection.execute(
             text("""
@@ -394,7 +407,8 @@ def advance_awake(room: Room, local: datetime, active: dict | None) -> None:
     background = choose_background(room, local)
     if background:
         purpose = "tea" if room.objects["meal_day"] == day else "meal"
-        room.start(background, f"{background}:{day}:{purpose}")
+        if purpose == "tea" or not room.meal_in_progress():
+            room.start(background, f"{background}:{day}:{purpose}")
     if active and active["due_at"] <= room.tx.now:
         room.finish(active, day)
         return
