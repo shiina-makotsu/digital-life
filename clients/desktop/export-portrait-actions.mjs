@@ -17,7 +17,8 @@ const data = runInNewContext(player + `
 `, {labels})
 const output = new URL('../../src/digital_life/api/monitor_assets/makotsu-actions.json', import.meta.url)
 if (process.argv.includes('--check')) {
-  if (await readFile(output, 'utf8') !== data) throw Error('Update the built-in portrait actions manifest')
+  const current = await readFile(output, 'utf8')
+  if (current.replace(/\r\n/g, '\n') !== data) throw Error('Update the built-in portrait actions manifest')
 } else {
   await writeFile(output, data)
 }
