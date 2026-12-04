@@ -137,6 +137,8 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
             **{key: value for key, value in os.environ.items() if not key.startswith("DL_")},
             "DIGITAL_LIFE_PYTHON": sys.executable,
             "DL_PORT": str(port),
+            # GUI 构建机同时启动浏览器、Electron 和数据库，给验收角色留出调度余量。
+            "DL_RUNTIME_LEASE_SECONDS": "45",
             "PYTHONUNBUFFERED": "1",
         }
         for args in (("install",), ("init", "--database-url", database_url)):
@@ -218,6 +220,7 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
             with opener.open(request, timeout=25) as response:
                 assert response.headers["Content-Type"] == "image/gif"
                 assert response.read(6) in {b"GIF87a", b"GIF89a"}
+            wait_for_state(url + "/state", owner, "running", combined)
             request = Request(origin + "/console/api/snapshot", headers={"Cookie": cookie})
             with opener.open(request, timeout=3) as response:
                 snapshot = json.load(response)
@@ -426,7 +429,7 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
                         ),
                     )
                 assert api("/life", token=pet_token)["sleep_phase"] == initial["sleep"]["phase"]
-                assert api("/state")["runtime_status"] == "running"
+                wait_for_state(url + "/state", owner, "running", combined)
                 console_command(console_cookie, "prepare_shutdown")
                 offline = wait_for_state(url + "/state", owner, "offline", combined)
                 assert offline["sleep"]["phase"] == "forced_sleep"
@@ -436,7 +439,7 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
                     combined,
                     lambda: api("/state")["sleep"]["phase"] == "awake",
                 )
-                assert api("/state")["runtime_status"] == "running"
+                wait_for_state(url + "/state", owner, "running", combined)
                 setting(None, False)
                 if gui:
                     wait_for(
