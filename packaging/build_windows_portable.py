@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -57,16 +58,52 @@ def copy_python(target: Path, stage: Path, wheel: Path) -> None:
     )
 
 
-def copy_postgres(source: Path, target: Path, python: Path) -> None:
+def postgres_runtime() -> Path:
+    installer = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio" / "Installer"
+    installed = subprocess.check_output(
+        [
+            str(installer / "vswhere.exe"),
+            "-latest",
+            "-products",
+            "*",
+            "-requires",
+            "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+            "-property",
+            "installationPath",
+            "-utf8",
+        ],
+        encoding="utf-8",
+    ).strip()
+    root = Path(installed) / "VC" / "Redist" / "MSVC"
+    # PostgreSQL 的 ICU 传递依赖 msvcp140，在宿主机 PATH 中发现它不代表发行包完整。
+    candidates = (
+        item
+        for item in root.glob("*/x64/Microsoft.VC*.CRT")
+        if (item / "msvcp140.dll").is_file()
+        and all(part.isdecimal() for part in item.parent.parent.name.split("."))
+    )
+    selected = max(
+        candidates,
+        key=lambda item: tuple(map(int, item.parent.parent.name.split("."))),
+        default=None,
+    )
+    if selected is None:
+        raise RuntimeError(
+            "The Visual C++ x64 Redistributable files were not found in Visual Studio."
+        )
+    return selected
+
+
+def copy_postgres(source: Path, target: Path) -> None:
     bin_directory = target / "bin"
     bin_directory.mkdir(parents=True)
     for name in ("postgres.exe", "initdb.exe", "pg_ctl.exe"):
         shutil.copyfile(source / "bin" / name, bin_directory / name)
     for dll in (source / "bin").glob("*.dll"):
         shutil.copyfile(dll, bin_directory / dll.name)
-    for dll in python.glob("vcruntime*.dll"):
-        if not (bin_directory / dll.name).exists():
-            shutil.copyfile(dll, bin_directory / dll.name)
+    redist = postgres_runtime()
+    for name in ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
+        shutil.copyfile(redist / name, bin_directory / name)
     shutil.copytree(
         source / "lib", target / "lib", ignore=shutil.ignore_patterns("*.pdb", "*.lib", "*.a")
     )
@@ -122,7 +159,7 @@ def verify_staged_startup(stage: Path, python: Path) -> None:
 def build(stage: Path, wheel: Path, output: Path, postgres: Path, makensis: Path) -> Path:
     runtime = stage / "runtime"
     copy_python(runtime / "python", stage, wheel)
-    copy_postgres(postgres, runtime / "postgresql", runtime / "python")
+    copy_postgres(postgres, runtime / "postgresql")
     shutil.copyfile(PACKAGING / "portable_windows.py", stage / "portable_windows.py")
     if not any(
         path.is_file() and path.name.lower().startswith(("copyright", "license"))

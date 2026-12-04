@@ -90,6 +90,8 @@ Windows 的「生活壁纸」打开预览。在「插件」开启「场景」后
 
 使用 CPython 3.12、uv 和 Node.js 24。先执行 `npm ci --prefix clients/desktop`，再运行 `python packaging/build_release.py`。Windows 构建需要 .NET 8 SDK，生成便携 EXE 时额外指定 `--portable-postgres` 和 `--makensis`。输出在 `dist/releases/`。每个新版本在 `packaging/release-notes/v<版本>.md` 附上说明。各平台通过包内验收后发布 Windows EXE、四种 ZIP 以及相应 SHA-256。更新器根据当前平台和安装类型选包。
 
+Windows 构建机从 Visual Studio 的 x64 Redistributable 目录提取 PostgreSQL 需要的 C++ 运行库，和数据库程序放在同一个目录。 [Microsoft Visual C++ 再分发文件说明](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files)
+
 发布 CI 使用 PostgreSQL 16 验证每个平台。Intel Mac 的加密依赖 wheel 由发布 CI 从锁定源码构建，打包时记录其哈希。用户安装时直接使用包内 wheel。
 
 ## 参考资料
