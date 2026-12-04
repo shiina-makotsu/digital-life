@@ -15,8 +15,8 @@ const output = join('dist', 'acceptance')
 const result = {native: [], permission: false}
 let pilot, code = 0
 
-async function waitFor(condition, label) {
-  const end = Date.now() + 9000
+async function waitFor(condition, label, timeout = 9000) {
+  const end = Date.now() + timeout
   while (Date.now() < end) {
     const outcome = await condition()
     if (outcome) return outcome
@@ -43,7 +43,7 @@ async function smoke() {
   await window.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(`
     <!doctype html><meta charset="utf-8">
     <style>
-      body { margin: 0; font: 17px system-ui; background: #f7f5fe }
+      body { margin: 0; font: 17px system-ui; background: #f7f5fe; user-select: none }
       #source, #target { position: absolute; top: 74px; width: 136px; height: 116px;
         display: grid; place-content: center; border: 1px solid #bcadd5; border-radius: 14px; }
       #source { left: 34px; background: #e8ddf7; }
@@ -89,7 +89,8 @@ async function smoke() {
     await waitFor(() => !interactions.busy(), 'mouse action to finish')
     interactions.show('mouse')
     panel = await waitFor(() => BrowserWindow.getAllWindows().find(candidate =>
-      candidate.webContents.getURL().endsWith('/desktop-actions/index.html?view=mouse')), 'mouse panel')
+      candidate.isVisible() && !candidate.webContents.isLoadingMainFrame()
+      && candidate.webContents.getURL().endsWith('/desktop-actions/index.html?view=mouse')), 'mouse panel')
     const evaluate = script => panel.webContents.executeJavaScript(script)
     await waitFor(() => evaluate('!document.getElementById("mouse-start").disabled'), 'mouse controls')
     await evaluate(`(() => {
@@ -160,10 +161,11 @@ async function smoke() {
   await waitFor(async () => (await readEvents()).find(event =>
     event.trusted && event.type === 'mousedown' && event.id === 'source'), 'start hold')
   await pilot.move(convert({x: source.x + 34, y: source.y + 15}))
-  await waitFor(async () => (await readEvents()).find(event =>
-    event.trusted && event.type === 'mouseup' && event.id === 'source'), 'automatic release on pointer takeover')
+  // 原生拖动可以让窗口放弃 DOM mouseup。用系统键态判定，且必须早于五秒长按自然结束。
+  await waitFor(async () => !(await pilot.state()).busy, 'automatic release on pointer takeover', 1800)
   await waitFor(() => !interactions.busy(), 'hold cancellation')
-  assert.equal((await pilot.state()).busy, false)
+  await waitFor(() => panel.webContents.executeJavaScript(
+    'document.getElementById("notice").textContent.includes("光标位置变化")'), 'takeover notice')
   result.native.push('hold-cancel-release')
   await waitFor(() => panel.webContents.executeJavaScript(
     'document.getElementById("receipts").textContent.includes("拖拽")'), 'recorded mouse gesture')
