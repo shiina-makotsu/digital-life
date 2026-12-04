@@ -8,16 +8,45 @@ import os
 import platform
 import re
 import secrets
+import shutil
+import signal
+import socket
 import subprocess
 import sys
+import tempfile
+import time
 import venv
 from pathlib import Path
+from urllib.error import URLError
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parent
 VENV = ROOT / ".venv"
 EXECUTABLES = VENV / ("Scripts" if os.name == "nt" else "bin")
 PYTHON = EXECUTABLES / ("python.exe" if os.name == "nt" else "python")
 ENV_KEY = re.compile(r"DL_[A-Z0-9_]+")
+CHARACTER = "/v1/characters/test-roommate"
+PLUGINS = {
+    "builtin.desktop-pet": ("desktop", "DL_DESKTOP_PET_TOKEN"),
+    "builtin.life-wallpaper": ("wallpaper", "DL_LIFE_WALLPAPER_TOKEN"),
+}
+DESKTOP_TOKENS = tuple(token for _, token in PLUGINS.values())
+DESKTOP_SYSTEM_ENV = set(
+    """
+    PATH HOME USER LOGNAME SHELL TMPDIR TMP TEMP LANG LANGUAGE
+    SYSTEMROOT SYSTEMDRIVE WINDIR COMSPEC PATHEXT USERNAME USERPROFILE
+    APPDATA LOCALAPPDATA PROGRAMDATA HOMEDRIVE HOMEPATH
+    DISPLAY XAUTHORITY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
+    XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_DATA_DIRS
+    XDG_SESSION_TYPE XDG_CURRENT_DESKTOP __CF_USER_TEXT_ENCODING
+""".split()
+)
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
 
 
 def verify_target() -> dict:
@@ -35,10 +64,11 @@ def verify_target() -> dict:
 def read_environment() -> dict[str, str]:
     result = os.environ.copy()
     config_file = ROOT / ".env"
-    if not config_file.is_file():
-        return result
     seen: set[str] = set()
-    for number, raw in enumerate(config_file.read_text(encoding="utf-8-sig").splitlines(), 1):
+    lines = (
+        config_file.read_text(encoding="utf-8-sig").splitlines() if config_file.is_file() else []
+    )
+    for number, raw in enumerate(lines, 1):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
@@ -50,6 +80,12 @@ def read_environment() -> dict[str, str]:
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
             value = value[1:-1]
         result.setdefault(key, value)
+    cached_tokens = ROOT / ".env.desktop.json"
+    if cached_tokens.is_file():
+        stored = json.loads(cached_tokens.read_text(encoding="utf-8"))
+        for key in DESKTOP_TOKENS:
+            if not result.get(key) and key in stored:
+                result[key] = stored[key]
     return result
 
 
@@ -58,7 +94,12 @@ def configure(database_url: str | None) -> None:
         raise SystemExit("Database URL must be a single line.")
     fixture_tokens = {
         key: secrets.token_urlsafe(36)
-        for key in ("DL_FIXTURE_OWNER_TOKEN", "DL_FIXTURE_READER_TOKEN", "DL_FIXTURE_CHANNEL_TOKEN")
+        for key in (
+            "DL_FIXTURE_OWNER_TOKEN",
+            "DL_FIXTURE_READER_TOKEN",
+            "DL_FIXTURE_CHANNEL_TOKEN",
+            *DESKTOP_TOKENS,
+        )
     }
     fixture_tokens["DL_CURSOR_KEY"] = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(
         "ascii"
@@ -112,6 +153,214 @@ def install(info: dict) -> None:
     run(str(PYTHON), "-m", "pip", "check")
 
 
+def desktop_environment() -> dict[str, str]:
+    environment = read_environment()
+    if environment.get("DL_LIFE_ENABLED", "1") != "1" or all(
+        environment.get(key) for key in DESKTOP_TOKENS
+    ):
+        return environment
+    # 旧包没有自动配置两条展示令牌。补齐缺项，沿用现有配置和其他凭证。
+    tokens = {key: secrets.token_urlsafe(36) for key in DESKTOP_TOKENS if not environment.get(key)}
+    cache = ROOT / ".env.desktop.json"
+    if cache.is_file():
+        tokens = {**json.loads(cache.read_text(encoding="utf-8")), **tokens}
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=ROOT, delete=False) as output:
+        temp = Path(output.name)
+        json.dump(tokens, output)
+    try:
+        temp.replace(cache)
+    finally:
+        temp.unlink(missing_ok=True)
+    return read_environment()
+
+
+def entrypoint(name: str) -> str:
+    extension = ".exe" if os.name == "nt" else ""
+    entry = EXECUTABLES / f"digital-life-{name}{extension}"
+    if not entry.is_file():
+        raise SystemExit("Digital Life is not installed. Run install again.")
+    return str(entry)
+
+
+def migrate(environment: dict[str, str]) -> None:
+    run(str(PYTHON), "-m", "alembic", "-c", "alembic.ini", "upgrade", "head", env=environment)
+
+
+def spawn(
+    args: list[str], environment: dict[str, str], *, stop_via_pipe: bool = False
+) -> subprocess.Popen:
+    return subprocess.Popen(
+        args,
+        cwd=ROOT,
+        env=environment,
+        stdin=subprocess.PIPE if stop_via_pipe else subprocess.DEVNULL,
+        start_new_session=os.name != "nt",
+        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
+    )
+
+
+def finish(process: subprocess.Popen) -> None:
+    if process.stdin:
+        process.stdin.close()
+    if process.poll() is not None:
+        return
+    if not process.stdin:
+        process.terminate()
+    try:
+        process.wait(timeout=35 if process.stdin else 8)
+    except subprocess.TimeoutExpired:
+        print("Process did not exit within the shutdown window.", file=sys.stderr, flush=True)
+        process.kill()
+        process.wait(timeout=5)
+
+
+def sync_payload(surface: str, installed: bool, version: str) -> Path:
+    desktop_dir = ROOT / "desktop"
+    target = desktop_dir / "installed" / surface
+    stamp = target / "release-version"
+    if installed and stamp.is_file() and stamp.read_text(encoding="ascii") == version:
+        return target
+    if target.exists():
+        shutil.rmtree(target)
+    if installed:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=f".{surface}-", dir=target.parent) as temporary:
+            stage = Path(temporary) / "plugin"
+            with ZipFile(desktop_dir / "bundled" / f"{surface}.zip") as archive:
+                archive.extractall(stage)
+            (stage / stamp.name).write_text(version, encoding="ascii")
+            stage.replace(target)
+    return target
+
+
+def sync_desktop(
+    info: dict,
+    listing: dict,
+    environment: dict[str, str],
+    origin: str,
+    headless: bool,
+    running: dict[str, subprocess.Popen],
+) -> None:
+    for plugin in listing["plugins"]:
+        surface, token = PLUGINS[plugin["manifest"]["plugin_id"]]
+        allowed = (
+            not headless
+            and listing["desktop"]["enabled"]
+            and plugin["enabled"]
+            and plugin["installed"]
+        )
+        # 停止时走 Electron 正常退出，先恢复系统壁纸再删除其安装文件。
+        if not allowed and surface in running:
+            stopped = running.pop(surface)
+            finish(stopped)
+            print(f"Desktop plugin stopped: {surface}", flush=True)
+        location = sync_payload(surface, plugin["installed"], info["version"])
+        if not allowed or surface in running:
+            continue
+        desktop_env = {
+            key: value
+            for key, value in environment.items()
+            if key.upper() in DESKTOP_SYSTEM_ENV or key.startswith("LC_")
+        }
+        desktop_env.update(
+            {
+                token: environment[token],
+                "DL_DESKTOP_URL": origin,
+                "DL_DESKTOP_SURFACE": surface,
+                "DL_DESKTOP_PLUGIN_DIR": str(location),
+            }
+        )
+        if surface == "desktop" and environment.get("DL_FIXTURE_DESKTOP_TOKEN"):
+            desktop_env["DL_FIXTURE_DESKTOP_TOKEN"] = environment["DL_FIXTURE_DESKTOP_TOKEN"]
+        # 桌面进程只收到自己需要的令牌。用户从托盘退出后，本次运行不自动重开。
+        running[surface] = spawn(
+            [str(ROOT / info["desktop"]["executable"])], desktop_env, stop_via_pipe=True
+        )
+
+
+def start(info: dict, *, headless: bool, channel_config: str | None) -> None:
+    environment = desktop_environment()
+    port = int(environment.get("DL_PORT", "8765"))
+    owner = environment.get("DL_FIXTURE_OWNER_TOKEN")
+    if not owner:
+        raise SystemExit("Initialize .env or set DL_FIXTURE_OWNER_TOKEN before starting.")
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=1):
+            raise SystemExit(
+                f"Port {port} is already in use. Stop the previous API or choose DL_PORT."
+            )
+    except ConnectionRefusedError:
+        pass
+    migrate(environment)
+    run(entrypoint("seed"), "--desktop-defaults", env=environment)
+    origin = f"http://127.0.0.1:{port}"
+    url = origin + CHARACTER
+    browser = build_opener(ProxyHandler({}), NoRedirect())
+
+    def get(path: str) -> dict:
+        request = Request(url + path, headers={"Authorization": f"Bearer {owner}"})
+        with browser.open(request, timeout=2) as reply:
+            return json.load(reply)
+
+    services = {}
+    desktop_processes = {}
+    try:
+        services["api"] = spawn([entrypoint("api")], environment)
+        until = time.monotonic() + 30
+        while True:
+            if services["api"].poll() is not None:
+                raise SystemExit("The API process exited during startup.")
+            try:
+                get("/state")
+                break
+            except (URLError, TimeoutError):
+                if time.monotonic() > until:
+                    raise SystemExit("The local API did not finish startup.") from None
+                time.sleep(0.2)
+        services["worker"] = spawn(
+            [entrypoint("worker")], {**environment, "DL_MANAGED_WORKER": "1"}, stop_via_pipe=True
+        )
+        if channel_config:
+            services["channel"] = spawn(
+                [entrypoint("channel"), "--config", channel_config], environment
+            )
+        print(f"Digital Life settings: {origin}/settings", flush=True)
+        previous_error = None
+        while True:
+            channel = services.get("channel")
+            if channel and channel.poll() is not None:
+                print(
+                    f"Connector stopped with code {channel.returncode}; core is still running.",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                del services["channel"]
+            for name, process in services.items():
+                if process.poll() is not None:
+                    raise SystemExit(f"Service {name} exited with code {process.returncode}.")
+            if environment.get("DL_LIFE_ENABLED", "1") == "1":
+                try:
+                    listing = get("/presentation-plugins")
+                    sync_desktop(info, listing, environment, origin, headless, desktop_processes)
+                    previous_error = None
+                except (URLError, TimeoutError, OSError) as error:
+                    if str(error) != previous_error:
+                        print(
+                            f"Desktop plugin synchronization will retry: {error}",
+                            file=sys.stderr,
+                            flush=True,
+                        )
+                        previous_error = str(error)
+            time.sleep(1)
+    finally:
+        for process in reversed([*services.values(), *desktop_processes.values()]):
+            finish(process)
+
+
+def interrupt(_number, _frame) -> None:
+    raise KeyboardInterrupt
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
@@ -122,12 +371,17 @@ def main() -> None:
     actions.add_parser("seed", help="initialize the local fixture")
     actions.add_parser("api", help="start the API process")
     actions.add_parser("worker", help="start the independent worker process")
+    combined = actions.add_parser("start", help="start core and enabled desktop plugins together")
+    combined.add_argument("--headless", action="store_true", help="skip the GUI for this run")
+    combined.add_argument(
+        "--channel-config", help="also start configured Telegram and OneBot connectors"
+    )
     channel = actions.add_parser("channel", help="start or check Telegram and OneBot connectors")
     channel.add_argument("--config", required=True)
     channel.add_argument("--host", default="127.0.0.1")
     channel.add_argument("--port", default=8090, type=int)
     channel.add_argument("--check", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(sys.argv[1:] or ["start"])
     info = verify_target()
     if args.action == "install":
         install(info)
@@ -138,23 +392,20 @@ def main() -> None:
     if not PYTHON.is_file():
         raise SystemExit("Run install before starting Digital Life.")
     if args.action == "migrate":
-        run(
-            str(PYTHON),
-            "-m",
-            "alembic",
-            "-c",
-            "alembic.ini",
-            "upgrade",
-            "head",
-            env=read_environment(),
-        )
+        migrate(read_environment())
+        return
+    if args.action == "seed":
+        run(entrypoint("seed"), "--desktop-defaults", env=desktop_environment())
+        return
+    if args.action == "start":
+        signal.signal(signal.SIGTERM, interrupt)
+        try:
+            start(info, headless=args.headless, channel_config=args.channel_config)
+        except KeyboardInterrupt:
+            raise SystemExit(130) from None
         return
 
-    extension = ".exe" if os.name == "nt" else ""
-    entry = EXECUTABLES / f"digital-life-{args.action}{extension}"
-    if not entry.is_file():
-        raise SystemExit("Digital Life is not installed. Run install again.")
-    arguments = [str(entry)]
+    arguments = [entrypoint(args.action)]
     if args.action == "channel":
         arguments.extend(["--config", args.config, "--host", args.host, "--port", str(args.port)])
         if args.check:

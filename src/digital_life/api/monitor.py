@@ -21,18 +21,29 @@ _HEADERS = {
 }
 
 
-def mount_monitor(app: FastAPI) -> None:
-    @app.get("/monitor", include_in_schema=False, name="monitor_home")
-    def home() -> Response:
-        return Response(
-            _ASSETS.joinpath("index.html").read_bytes(), media_type="text/html", headers=_HEADERS
+def mount_monitor(app: FastAPI, *, integrations: bool = True, presentation: bool = True) -> None:
+    if integrations:
+
+        @app.get("/monitor", include_in_schema=False, name="monitor_home")
+        def home() -> Response:
+            return Response(
+                _ASSETS.joinpath("index.html").read_bytes(),
+                media_type="text/html",
+                headers=_HEADERS,
+            )
+
+    settings_page = (
+        _ASSETS.joinpath("settings.html")
+        .read_text(encoding="utf-8")
+        .replace(
+            "<main>",
+            f'<main data-integrations="{int(integrations)}" data-presentation="{int(presentation)}">',
         )
+    )
 
     @app.get("/settings", include_in_schema=False, name="settings_home")
     def settings_home() -> Response:
-        return Response(
-            _ASSETS.joinpath("settings.html").read_bytes(), media_type="text/html", headers=_HEADERS
-        )
+        return Response(settings_page, media_type="text/html", headers=_HEADERS)
 
     @app.get("/monitor/assets/{asset}", include_in_schema=False, name="monitor_asset")
     def asset_file(asset: str) -> Response:

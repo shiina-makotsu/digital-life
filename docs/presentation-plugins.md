@@ -1,29 +1,39 @@
 # 展示插件与只读生活轨迹
 
-项目基线修订 7。首批内置插件各自安装凭证、授权和关闭，可在设置的「展示插件」登记，即使角色运行器已经停止。核心以插件协议 1.1 的 `world.read_life` 能力提供生活投影。 [项目基线](../schemas/project-baseline.v1.json) · [OpenAPI](../schemas/openapi.v1.json)
+项目基线修订 9。核心和首批内置展示插件通过同一平台包分发。桌面总开关默认开启，桌宠与壁纸的安装和连接可各自管理。核心以插件协议 1.1 的 `world.read_life` 能力提供生活投影。 [项目基线](../schemas/project-baseline.v1.json) · [OpenAPI](../schemas/openapi.v1.json)
 
-| 内置插件 | 凭证环境变量 | 展示与交互 |
-| --- | --- | --- |
-| `builtin.desktop-pet` | `DL_DESKTOP_PET_TOKEN` | 透明桌宠位于系统桌面。角色可点击，点击后打开一个互动面板，拖动和透明区域穿透走系统宿主。 |
-| `builtin.life-wallpaper` | `DL_LIFE_WALLPAPER_TOKEN` | 沿用原生活场景和轨迹样式。预览跟随核心活动和时间，Windows 可额外启用系统图片。 [Windows 壁纸](windows-wallpaper.md) |
+| 内置插件 | 首次启动 | 凭证环境变量 | 展示与交互 |
+| --- | --- | --- | --- |
+| `builtin.desktop-pet` | 已启用 | `DL_DESKTOP_PET_TOKEN` | 透明桌宠位于系统桌面。点击可打开互动面板，支持拖动和透明区域穿透。 |
+| `builtin.life-wallpaper` | 已安装、已关闭 | `DL_LIFE_WALLPAPER_TOKEN` | 预览沿用原生活场景和轨迹样式，Windows 可在托盘另行启用系统图片。 [Windows 壁纸](windows-wallpaper.md) |
 
-插件连接默认关闭。部署时按需配置独立凭证，每条至少 32 字节。跑过数据库迁移后重新执行 `digital-life-seed`，为已配置凭证的合成主体建立 `life.read` 授权。插件凭证只读本角色的生活投影。桌宠打开的演练窗口使用独立会话授权。
+合包按角色分别初始化只读凭证。源码运行可自行配置独立凭证，每条至少 32 字节。运行 `digital-life-seed` 为配置凭证的主体建立 `life.read` 授权。桌宠打开的演练窗口使用独立会话授权。
 
 ## 开关和只读接口
 
 | 方法与路径 | 约定 |
 | --- | --- |
-| `GET /v1/characters/{character_id}/presentation-plugins` | 管理员读取两份连接声明、连接开关和版本。设置关闭且版本为 1 表示首次配置。 |
-| `PUT /v1/characters/{character_id}/presentation-plugins/{plugin_id}` | 管理员提交 `{"enabled": true, "if_revision": 1}`。当前版本必须匹配。真正改变开关才提升版本，返回 `409 plugin_connection_changed` 时应先重读。 |
+| `GET /v1/characters/{character_id}/presentation-plugins` | 管理员从同一快照读 `desktop` 总开关及两份插件的 `installed`、`enabled` 和修订。 |
+| `GET /v1/characters/{character_id}/desktop-plugin` | 管理员读取桌面总开关与修订。 |
+| `PUT /v1/characters/{character_id}/desktop-plugin` | 管理员用 `enabled` 和 `if_revision` 切换桌面总开关。 |
+| `PUT /v1/characters/{character_id}/presentation-plugins/{plugin_id}` | 管理员用 `enabled` 和 `if_revision` 保存开关，可额外发送 `installed`。关闭且 `installed: false` 表示卸载。界面重装会设置 `installed: true` 并保持关闭。 |
 | `GET /v1/characters/{character_id}/life` | 已启用的对应插件读取同一数据库快照里的角色时间、睡眠、运行状态、主活动、后台活动与已提交事件。请求的 `limit` 在 1 到 100 之间，默认 24。 |
 
-关闭连接后，该插件的下一次读请求返回 `403 plugin_disabled`。展示宿主收到拒绝后清理当前展示并停止续读。重新启用后从托盘重新显示，使用新游标。已有独立运行的作者进程自行处理启停，核心控制的是连接授权。关闭其中一个连接时，另一个连接和角色运行器都按各自的状态继续工作。
+开关或安装状态变更都会增加对应修订。`409 plugin_connection_changed` 表示修订不匹配，应先重读。启用已卸载的插件返回 `409 plugin_not_installed`。兼容旧调用者，省略 `installed` 会沿用当前值。
+
+总开关关闭、单项关闭或卸载后，对应投影立即返回 `403 plugin_disabled`。每个合包启动器通过管理接口同步本角色的设置，停止对应进程，再清理已卸载插件的正式安装文件。包内压缩安装来源可供离线重装。独立运行的源码桌面自行处理进程启停。角色运行器和聊天连接器持续运行。
+
+Windows 在停用生活壁纸进程时先尝试恢复原背景，遇到显示器缺失会保留恢复记录。重新启用壁纸后可从托盘重试。 [Windows 壁纸恢复](windows-wallpaper.md)
+
+![首次启动时，桌面总开关和桌宠开启，生活壁纸关闭](images/desktop-plugins-default.png)
+
+![卸载生活壁纸后显示重新安装，桌宠仍开启](images/desktop-plugins-uninstalled.png)
 
 ## 首次读取与续读
 
 - 首次读取不传 `after`，拿到最近一页已提交事件，按提交顺序排列。`history_truncated` 标记较早的记录已省略或不在保留范围。`next_cursor` 指向同一读事务看到的最新提交位置。
 - 后续用 `after=next_cursor`。如有 `has_more`，使用新游标继续读取。客户端按 `event_id` 去重，并读取每一页的快照。运行器启动、接管和停止可在同一角色修订号下提交不同事件，按游标消费这些变化。旧记录如尚无状态修订号，其 `state_revision` 为 `null`。
-- 游标与角色、插件主体、授权修订和连接修订绑定。过期、旧连接或其他主体的游标返回 `410 cursor_expired`，客户端重新读取快照。
+- 游标与角色、插件主体、授权修订、单项连接修订和桌面总开关修订绑定。任何相关开关变更都会使先前游标失效，客户端收到 `410 cursor_expired` 后重新读取快照。
 - 事件限于活动、后台活动、睡眠、运行状态及恢复。活动投影保留 ID、种类、状态和开始时间。离线时把当前快照标为最后已知状态，待有新的已提交事件再播放后续进度。
 
 外层可以自行播放眨眼、转头等姿势。壁纸的煮面、睡觉或项目进度由核心事件驱动，动画只表达对应事件。轨迹接口保持只读，渲染、切换开关和重新读取均不产生模型调用或角色动作。

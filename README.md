@@ -2,7 +2,11 @@
 
 数字生命是一个可持久化、可观察的虚拟角色。接入服务负责收件、事件、控制和递送，独立运行器负责角色状态和活动。角色休眠或停止时，接入服务仍可记录来信。
 
-## 0.2 预览版
+## 下载 0.4.0
+
+核心、Makotsu 桌宠和生活壁纸在同一个 ZIP。按系统和处理器选一个包，首次启动默认显示桌宠。从本机设置页可以关闭桌面总开关，也可以分别卸载和重新安装两个内置插件。 [最新发布与更新说明](https://github.com/shiina-makotsu/digital-life/releases/latest) · [安装与升级](packaging/RELEASE.md)
+
+## 当前功能
 
 | 模块 | 可运行能力 |
 | --- | --- |
@@ -22,7 +26,7 @@
 
 首轮真实渠道联调从 Telegram 和 OneBot 开始。Windows 系统壁纸可从托盘单独启用。 [双渠道联调清单](docs/telegram-onebot-acceptance.md) · [Windows 壁纸与恢复](docs/windows-wallpaper.md)
 
-桌宠和生活壁纸是可独立开关的内置插件。桌宠直接在系统桌面上活动，点击角色打开互动面板。生活壁纸沿用原来的场景样式，根据核心已提交的生活状态和轨迹展示。现有桌面原型保留作动画、聊天与平台验收参考。 [设计](docs/desktop-room.md) · [插件接口与启用方式](docs/presentation-plugins.md)
+桌宠直接在系统桌面上活动，点击角色打开互动面板。生活壁纸默认关闭，手动开启后按核心已提交的活动展示。两项使用各自的只读权限。 [设计](docs/desktop-room.md) · [插件接口与启用方式](docs/presentation-plugins.md)
 
 ## 本地启动
 

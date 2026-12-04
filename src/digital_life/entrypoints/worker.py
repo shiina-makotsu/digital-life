@@ -1,8 +1,10 @@
 import argparse
 import logging
+import os
 import signal
+import sys
 from datetime import UTC, datetime, timedelta
-from threading import Event
+from threading import Event, Thread
 
 from sqlalchemy.exc import DBAPIError
 
@@ -30,6 +32,16 @@ def main() -> None:
 
     signal.signal(signal.SIGINT, request_stop)
     signal.signal(signal.SIGTERM, request_stop)
+    if os.getenv("DL_MANAGED_WORKER") == "1":
+
+        def wait_for_launcher() -> None:
+            # Windows 的强制结束不会执行 finally。管道关闭后主动释放角色租约。
+            try:
+                os.read(sys.stdin.fileno(), 1)
+            finally:
+                stop.set()
+
+        Thread(target=wait_for_launcher, daemon=True).start()
 
     def life_tick(tx: RuntimeTransaction) -> None:
         advance_life(

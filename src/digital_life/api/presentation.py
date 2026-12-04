@@ -3,7 +3,13 @@ from datetime import datetime
 
 from fastapi import Body, Depends, FastAPI, Query
 
-from digital_life.adapters.storage.presentation import connection_view, set_connection
+from digital_life.adapters.storage.presentation import (
+    DESKTOP_SWITCH,
+    connection_view,
+    read_setting,
+    set_connection,
+    set_setting,
+)
 from digital_life.adapters.storage.repository import Repository
 from digital_life.contracts import accepts_schema
 from digital_life.cursors import CursorCodec, CursorScope
@@ -25,15 +31,41 @@ def mount_presentation_routes(
     plugins = {plugin.plugin_id: plugin for plugin in PRESENTATION_PLUGINS}
     subjects = {plugin.subject: plugin for plugin in PRESENTATION_PLUGINS}
 
+    def desktop_switch(connection, character_id: str) -> dict:
+        view = read_setting(connection, character_id, DESKTOP_SWITCH, default_enabled=True)
+        del view["installed"]
+        return view
+
+    @app.get(CHARACTER_ROOT + "/desktop-plugin", operation_id="getDesktopPlugin")
+    def get_desktop_plugin(character_id: str, subject: str = authenticated) -> dict:
+        with repository.read() as connection:
+            repository.get_grant(connection, character_id, subject, "character.admin")
+            return desktop_switch(connection, character_id)
+
+    @app.put(CHARACTER_ROOT + "/desktop-plugin", operation_id="setDesktopPlugin")
+    def set_desktop_plugin(
+        character_id: str, body: object = Body(), subject: str = authenticated
+    ) -> dict:
+        with repository.engine.begin() as connection:
+            repository.get_grant(connection, character_id, subject, "character.admin")
+            if not accepts_schema("DesktopPluginSetting", body):
+                raise ApplicationError(422, "invalid_request")
+            view = set_setting(
+                connection, character_id, DESKTOP_SWITCH, **body, now=clock(), default_enabled=True
+            )
+            del view["installed"]
+            return view
+
     @app.get(CHARACTER_ROOT + "/presentation-plugins", operation_id="listPresentationPlugins")
     def list_presentation_plugins(character_id: str, subject: str = authenticated) -> dict:
         with repository.read() as connection:
             repository.get_grant(connection, character_id, subject, "character.admin")
             return {
+                "desktop": desktop_switch(connection, character_id),
                 "plugins": [
                     connection_view(connection, character_id, plugin)
                     for plugin in PRESENTATION_PLUGINS
-                ]
+                ],
             }
 
     @app.put(
@@ -55,6 +87,7 @@ def mount_presentation_routes(
                 plugin,
                 enabled=body["enabled"],
                 if_revision=body["if_revision"],
+                installed=body.get("installed"),
                 now=clock(),
             )
 
@@ -70,14 +103,16 @@ def mount_presentation_routes(
             plugin = subjects.get(subject)
             if plugin is None:
                 raise ApplicationError(403, "plugin_scope_denied")
-            binding = connection_view(connection, character_id, plugin)
-            if not binding["enabled"]:
+            # 总开关和单个插件开关使用同一个可重复读快照。
+            binding = read_setting(connection, character_id, plugin.plugin_id)
+            desktop = desktop_switch(connection, character_id)
+            if not desktop["enabled"] or not binding["enabled"]:
                 raise ApplicationError(403, "plugin_disabled")
             scope = CursorScope(
                 subject,
                 character_id,
                 grant["scope_revision"],
-                f"life:{plugin.plugin_id}:{binding['connection_revision']}",
+                f"life:{plugin.plugin_id}:{binding['connection_revision']}:{desktop['connection_revision']}",
             )
             return read_life_page(
                 connection,

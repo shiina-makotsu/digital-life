@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 import signal
 import socket
 import subprocess
@@ -12,9 +13,12 @@ import tempfile
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
 from zipfile import ZipFile
+
+PET = "builtin.desktop-pet"
+WALLPAPER = "builtin.life-wallpaper"
 
 
 def spare_port() -> int:
@@ -45,11 +49,11 @@ def stop(process: subprocess.Popen) -> None:
 
 
 @contextmanager
-def start(command: list[str], stage: Path, environment: dict, name: str):
+def start(command: list[str], stage: Path, environment: dict, name: str, *args: str):
     log_path = stage / f"{name}.log"
     with log_path.open("wb") as log:
         process = subprocess.Popen(
-            [*command, name],
+            [*command, *args],
             cwd=stage,
             env=environment,
             stdout=log,
@@ -84,16 +88,46 @@ def wait_for_state(url: str, token: str, expected: str, process: subprocess.Pope
     raise RuntimeError(f"Expected runtime_status={expected}. Last observation: {last_error}")
 
 
-def smoke(archive: Path, database_url: str) -> None:
+def wait_for(description, process, condition) -> None:
+    deadline = time.monotonic() + 40
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            break
+        if condition():
+            return
+        time.sleep(0.2)
+    raise RuntimeError(f"Did not observe {description}.")
+
+
+def unpack(archive: Path, root: Path) -> None:
+    if platform.system() == "Darwin":
+        subprocess.run(["ditto", "-x", "-k", str(archive), str(root)], check=True)
+    elif os.name == "nt":
+        with ZipFile(archive) as zipped:
+            zipped.extractall(root)
+    else:
+        subprocess.run(["unzip", "-q", str(archive), "-d", str(root)], check=True)
+
+
+def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
     expected = archive.with_suffix(".zip.sha256").read_text(encoding="ascii").split()[0]
-    if hashlib.sha256(archive.read_bytes()).hexdigest() != expected:
-        raise RuntimeError("Archive SHA-256 mismatch.")
+    with archive.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+            raise RuntimeError("Archive SHA-256 mismatch.")
 
     with tempfile.TemporaryDirectory(prefix="Digital Life smoke ") as work:
         root = Path(work)
-        with ZipFile(archive) as zipped:
-            zipped.extractall(root)
+        unpack(archive, root)
         stage = root / archive.stem
+        if platform.system() == "Darwin":
+            subprocess.run(
+                ["codesign", "--verify", "--deep", str(stage / "desktop/Makotsu.app")], check=True
+            )
+        if gui and platform.system() == "Linux" and os.getenv("GITHUB_ACTIONS") == "true":
+            # GitHub 的临时测试机没有为自带 Electron 程序放开用户命名空间。
+            helper = stage / "desktop/chrome-sandbox"
+            subprocess.run(["sudo", "chown", "root:root", str(helper)], check=True)
+            subprocess.run(["sudo", "chmod", "4755", str(helper)], check=True)
         command = ["cmd.exe", "/d", "/c", "run.cmd"] if os.name == "nt" else ["sh", "./run.sh"]
         port = spare_port()
         environment = {
@@ -102,12 +136,7 @@ def smoke(archive: Path, database_url: str) -> None:
             "DL_PORT": str(port),
             "PYTHONUNBUFFERED": "1",
         }
-        for args in (
-            ("install",),
-            ("init", "--database-url", database_url),
-            ("migrate",),
-            ("seed",),
-        ):
+        for args in (("install",), ("init", "--database-url", database_url)):
             subprocess.run([*command, *args], cwd=stage, env=environment, check=True)
         check = subprocess.run(
             [*command, "channel", "--config", "config/channel.example.toml", "--check"],
@@ -123,30 +152,152 @@ def smoke(archive: Path, database_url: str) -> None:
             for line in (stage / ".env").read_text(encoding="utf-8").splitlines()
             if line.startswith("DL_") and "=" in line
         )
-        token = entries["DL_FIXTURE_OWNER_TOKEN"]
-        url = f"http://127.0.0.1:{port}/v1/characters/test-roommate/state"
+        owner = entries["DL_FIXTURE_OWNER_TOKEN"]
+        url = f"http://127.0.0.1:{port}/v1/characters/test-roommate"
+        opener = build_opener(ProxyHandler({}))
+
+        def api(path, *, token=owner, body=None, status=200):
+            request = Request(
+                url + path,
+                data=json.dumps(body).encode() if body is not None else None,
+                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                method="GET" if body is None else "PUT",
+            )
+            try:
+                with opener.open(request, timeout=3) as response:
+                    assert response.status == status
+                    return json.load(response)
+            except HTTPError as error:
+                if error.code != status:
+                    raise
+                return json.load(error)
+
+        log = stage / "combined.log"
+        install_dir = stage / "desktop/installed"
+        pet_files = install_dir / "desktop"
+        wallpaper_files = install_dir / "wallpaper"
+
+        def logged(message):
+            return message in log.read_text(encoding="utf-8", errors="replace")
+
+        def setting(plugin, enabled, installed=None):
+            listing = api("/presentation-plugins")
+            if plugin:
+                path = f"/presentation-plugins/{plugin}"
+                view = next(
+                    row for row in listing["plugins"] if row["manifest"]["plugin_id"] == plugin
+                )
+            else:
+                path, view = "/desktop-plugin", listing["desktop"]
+            payload = {"enabled": enabled, "if_revision": view["connection_revision"]}
+            if installed is not None:
+                payload["installed"] = installed
+            return api(path, body=payload)
 
         try:
-            with start(command, stage, environment, "api") as api:
-                offline = wait_for_state(url, token, "offline", api)
-                with start(command, stage, environment, "worker") as worker:
-                    running = wait_for_state(url, token, "running", worker)
-                    if running["sleep"]["cause"] != offline["sleep"]["cause"]:
-                        raise RuntimeError("Worker startup changed the character's sleep cause.")
-        except RuntimeError:
-            for name in ("api", "worker"):
-                log = stage / f"{name}.log"
-                if log.is_file():
-                    print(
-                        log.read_text(encoding="utf-8", errors="replace")[-5000:], file=sys.stderr
+            args = () if gui else ("start", "--headless")
+            with start(command, stage, environment, "combined", *args) as combined:
+                initial = wait_for_state(url + "/state", owner, "running", combined)
+                listing = api("/presentation-plugins")
+                assert listing["desktop"]["enabled"]
+                assert [row["enabled"] for row in listing["plugins"]] == [True, False]
+                wait_for(
+                    "both bundled payloads",
+                    combined,
+                    lambda: (
+                        (pet_files / "desktop-pet.js").is_file()
+                        and (wallpaper_files / "wallpaper-plugin.js").is_file()
+                    ),
+                )
+                if os.name == "nt":
+                    assert (wallpaper_files / "WallpaperBridge.exe").is_file()
+                if gui:
+                    wait_for(
+                        "desktop pet projection",
+                        combined,
+                        lambda: logged("Managed desktop plugin ready: desktop"),
                     )
+                assert not logged("Managed desktop plugin ready: wallpaper")
+                pet_token = entries["DL_DESKTOP_PET_TOKEN"]
+                wall_token = entries["DL_LIFE_WALLPAPER_TOKEN"]
+                api("/life", token=pet_token)
+                api("/life", token=wall_token, status=403)
+                api("/state", token=pet_token, status=403)
+
+                setting(WALLPAPER, True)
+                if gui:
+                    wait_for(
+                        "explicitly enabled wallpaper projection",
+                        combined,
+                        lambda: logged("Managed desktop plugin ready: wallpaper"),
+                    )
+                setting(PET, False, installed=False)
+                wait_for("pet payload removal", combined, lambda: not pet_files.exists())
+                api("/life", token=pet_token, status=403)
+                api("/life", token=wall_token)
+                assert not logged("Desktop plugin stopped: wallpaper")
+
+                setting(None, False)
+                api("/life", token=wall_token, status=403)
+                if gui:
+                    wait_for(
+                        "wallpaper stopped by the desktop switch",
+                        combined,
+                        lambda: logged("Desktop plugin stopped: wallpaper"),
+                    )
+                assert not api("/desktop-plugin")["enabled"]
+
+                setting(WALLPAPER, False, installed=False)
+                wait_for(
+                    "wallpaper payload removal", combined, lambda: not wallpaper_files.exists()
+                )
+                setting(PET, False, installed=True)
+                wait_for(
+                    "pet payload reinstallation",
+                    combined,
+                    lambda: (pet_files / "desktop-pet.js").is_file(),
+                )
+                api("/life", token=pet_token, status=403)
+                setting(None, True)
+                setting(PET, True)
+                if gui:
+                    wait_for(
+                        "pet projection after reinstallation",
+                        combined,
+                        lambda: (
+                            log.read_text(encoding="utf-8", errors="replace").count(
+                                "Managed desktop plugin ready: desktop"
+                            )
+                            >= 2
+                        ),
+                    )
+                assert api("/life", token=pet_token)["sleep_phase"] == initial["sleep"]["phase"]
+                assert api("/state")["runtime_status"] == "running"
+                setting(None, False)
+                if gui:
+                    wait_for(
+                        "pet shutdown after the final switch",
+                        combined,
+                        lambda: (
+                            log.read_text(encoding="utf-8", errors="replace").count(
+                                "Desktop plugin stopped: desktop"
+                            )
+                            >= 2
+                        ),
+                    )
+        except Exception:
+            if log.is_file():
+                print(log.read_text(encoding="utf-8", errors="replace")[-7000:], file=sys.stderr)
             raise
-    print(f"{archive.name}: installation, migrations, HTTP API and worker verified")
+    print(f"{archive.name}: core and desktop plugin lifecycle verified (GUI={gui})")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dist", default=Path("dist/releases"), type=Path)
+    parser.add_argument(
+        "--gui", action="store_true", help="also launch the packaged desktop displays"
+    )
     args = parser.parse_args()
     url = os.getenv("DL_RELEASE_TEST_DATABASE_URL")
     if not url:
@@ -156,7 +307,7 @@ def main() -> None:
     archives = list(args.dist.glob("digital-life-*.zip"))
     if len(archives) != 1:
         raise SystemExit(f"Expected exactly one native release archive in {args.dist}.")
-    smoke(archives[0].resolve(), url)
+    smoke(archives[0].resolve(), url, gui=args.gui)
 
 
 if __name__ == "__main__":

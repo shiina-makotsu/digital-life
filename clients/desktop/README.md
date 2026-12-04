@@ -4,19 +4,17 @@
 
 ## 启动
 
-先启动本机接入服务和角色运行器。在核心 `.env` 配置两条互不相同的只读令牌，每条至少 32 字节，执行 `digital-life-seed` 补齐授权。打开核心的 `/settings`，用所有者令牌登录，在「展示插件」按需启用桌面宠物和生活壁纸。
+使用合包的启动脚本即可连同核心启动 Makotsu。默认只开启桌宠。托盘中的「管理桌面插件」与本机 `/settings` 都能打开设置页，独立启停、卸载和重新安装两项内置插件。 [合包安装与升级](../../packaging/RELEASE.md)
 
-桌面客户端进程也需要相应的环境变量 `DL_DESKTOP_PET_TOKEN` 和 `DL_LIFE_WALLPAPER_TOKEN`。只启用一项时，只需提供那一项的令牌。令牌留在主进程。服务默认是 `http://127.0.0.1:8765`，角色默认是 `test-roommate`，可用 `DL_DESKTOP_URL` 和 `DL_DESKTOP_CHARACTER_ID` 覆盖。地址必须是本机环回。 [核心启动说明](../../README.md) · [展示接口](../../docs/presentation-plugins.md)
+独立从源码运行时，先启动接入服务和角色运行器。在核心配置对应的只读凭证，执行 `digital-life-seed` 并从设置页启用要验证的插件。向桌面进程传入对应的 `DL_DESKTOP_PET_TOKEN` 或 `DL_LIFE_WALLPAPER_TOKEN`。服务默认是 `http://127.0.0.1:8765`，角色默认是 `test-roommate`，可用 `DL_DESKTOP_URL` 和 `DL_DESKTOP_CHARACTER_ID` 覆盖。 [展示接口](../../docs/presentation-plugins.md)
 
 源码启动需要 Node.js 24 和 npm。在本目录配置上述变量后执行 `npm ci` 和 `npm start`。
-
-从测试候选包启动时，Windows 执行 `Makotsu.exe`，Linux 解压后执行 `Makotsu`，macOS 解压后使用 `Makotsu.app`。需注入进程环境时，macOS 可从终端执行 `Makotsu.app/Contents/MacOS/Electron`。macOS 候选采用临时签名，Linux 桌面依赖发行版提供的 Electron 系统库和沙箱支持。 [候选包和窗体验收](https://github.com/shiina-makotsu/digital-life/actions/workflows/desktop-check.yml)
 
 ## 使用
 
 - 桌宠配置并授权后随客户端加载。托盘可以显示、隐藏或切换桌宠的点击穿透。
-- 在托盘选择「生活壁纸预览」打开场景。角色活动、睡眠、房间时钟与已提交游戏帧显示在预览窗口里。Windows 可另选「启用 Windows 生活壁纸」，随活动更换系统图片，关闭或退出时恢复原图。 [Windows 系统壁纸与恢复](../../docs/windows-wallpaper.md)
-- 临时断线时保持最后一次同步的画面。核心撤回插件授权时关闭对应显示窗口。重新启用授权以后，从托盘再打开即可恢复。
+- 在设置页启用「生活壁纸」后出现场景预览。角色活动、睡眠、房间时钟与已提交游戏帧显示在预览窗口里。Windows 可在壁纸托盘另选「启用 Windows 生活壁纸」，随活动更换系统图片，关闭或退出时恢复原图。 [Windows 系统壁纸与恢复](../../docs/windows-wallpaper.md)
+- 临时断线时保持最后一次同步的画面。核心撤回插件授权时关闭对应显示窗口。合包启动器会根据设置重新启动启用的插件。
 - 动效使用随包的正面待机图集，包括蹲坐、坐椅子、趴着、侧躺、伸懒腰、点头、整理衣服等。锁屏、挂起、隐藏及减少动效时会暂停相应刷新或动画。 [Makotsu 图集](room/assets/makotsu/README.md)
 
 ## 聊天演练
@@ -35,4 +33,4 @@ node smoke.js --plugins --packaged
 npm exec -- electron smoke-wallpaper-app.js
 ```
 
-验收工作流为 Windows、Linux 及两种 macOS 架构构建候选包。`smoke.js` 实际启动 Electron，验证内置角色和动作图集、两份独立授权及投影一致性，输出 PNG 和附带提交号、运行号、状态修订的验收记录。Windows 从源码打包需要 .NET 8 SDK 编译内置宿主，发布包已包含其运行依赖。多显示器 DPI、系统图标层和 Linux 窗口协议的差异单列验证。
+桌面验收工作流为 Windows、Linux 及两种 macOS 架构构建内部暂存程序。`smoke.js` 实际启动 Electron，验证内置角色和动作图集、两份独立授权及投影一致性，输出 PNG 和包含提交号、运行号、状态修订的验收记录。Windows 构建需要 .NET 8 SDK，合包包含宿主的运行依赖。 [窗体验收](https://github.com/shiina-makotsu/digital-life/actions/workflows/desktop-check.yml)

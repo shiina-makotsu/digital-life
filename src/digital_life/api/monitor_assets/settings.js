@@ -2,6 +2,13 @@
 
 const el = id => document.getElementById(id);
 const uri = encodeURIComponent;
+const page = document.querySelector("main").dataset;
+const integrationsEnabled = page.integrations === "1";
+const presentationEnabled = page.presentation === "1";
+el("monitor-link").hidden = !integrationsEnabled;
+el("show-models").hidden = !integrationsEnabled;
+el("show-chats").hidden = !integrationsEnabled;
+el("show-plugins").hidden = !presentationEnabled;
 const state = {
   session: null, models: null, provider: null, catalog: [], picked: new Set(),
   accounts: [], account: null, chat: null, allow: new Set(), before: null, archiveRequest: 0, memoryRequest: 0, socialRequest: 0,
@@ -21,7 +28,8 @@ const errors = {
   social_agenda_changed: "计划已变化或到期，请展开计划查看最新状态。",
   social_delivery_started: "这条发言已进入发送阶段或已有回执。",
   invalid_social_deferral: "延后时间超出了计划有效期。",
-  plugin_connection_changed: "连接开关已被其他操作修改，列表已刷新。",
+  plugin_connection_changed: "插件设置已被其他操作修改，列表已刷新。",
+  plugin_not_installed: "请先重新安装插件。",
 };
 const media = {image: "识图", video: "视频", audio: "音频"};
 const probeLabels = {
@@ -335,8 +343,12 @@ el("connect").addEventListener("submit", event => {
       controller: new AbortController(),
     };
     try {
-      await loadModels();
-      selectProvider(state.models.providers[0]?.provider_id || null);
+      if (integrationsEnabled) {
+        await loadModels();
+        selectProvider(state.models.providers[0]?.provider_id || null);
+      } else {
+        await loadPlugins();
+      }
     } catch (error) {
       disconnect();
       throw error;
@@ -346,7 +358,7 @@ el("connect").addEventListener("submit", event => {
     el("connect").hidden = true;
     el("connected").hidden = false;
     el("workspace").hidden = false;
-    showSection("models");
+    showSection(integrationsEnabled ? "models" : "plugins");
   }, event.submitter);
 });
 function disconnect() {
@@ -378,25 +390,47 @@ el("show-plugins").addEventListener("click", () => {
 });
 el("refresh-plugins").addEventListener("click", (event) => void perform(loadPlugins, event.currentTarget));
 
+function pluginControl(label, name, path, changes, revision) {
+  const control = button(label, event => void perform(async () => {
+    if (changes.installed === false && !window.confirm("卸载" + name + "？之后可以从当前包重新安装。")) return;
+    try {
+      await api(path, "PUT", {...changes, if_revision: revision});
+    } finally {
+      await loadPlugins();
+    }
+  }, event.currentTarget));
+  control.setAttribute("aria-label", label + name);
+  return control;
+}
+
+function pluginRow(name, status, controls) {
+  const item = node("article", undefined, "row between memory-card");
+  const actions = node("div", undefined, "row");
+  actions.append(...controls);
+  item.append(node("strong", name), node("span", status, "pill"), actions);
+  return item;
+}
+
 async function loadPlugins() {
-  const {plugins} = await api("/presentation-plugins");
-  el("plugin-list").replaceChildren(...plugins.map(plugin => {
-    const item = node("article", undefined, "row between memory-card");
-    const name = node("strong", plugin.manifest.name);
-    const status = node("span", plugin.enabled ? "已启用" : "已关闭", "pill");
-    const control = button(plugin.enabled ? "关闭" : "启用", event => void perform(async () => {
-      try {
-        await api("/presentation-plugins/" + uri(plugin.manifest.plugin_id), "PUT", {
-          enabled: !plugin.enabled, if_revision: plugin.connection_revision,
-        });
-      } finally {
-        await loadPlugins();
-      }
-    }, event.currentTarget));
-    control.setAttribute("aria-label", control.textContent + plugin.manifest.name);
-    item.append(name, status, control);
-    return item;
-  }));
+  const {desktop, plugins} = await api("/presentation-plugins");
+  const master = pluginRow("桌面总开关", desktop.enabled ? "已启用" : "已关闭", [
+    pluginControl(desktop.enabled ? "关闭" : "启用", "桌面总开关", "/desktop-plugin",
+      {enabled: !desktop.enabled}, desktop.connection_revision),
+  ]);
+  const components = plugins.map(plugin => {
+    const {name, plugin_id} = plugin.manifest;
+    const path = "/presentation-plugins/" + uri(plugin_id);
+    const control = (label, changes) => pluginControl(label, name, path, changes, plugin.connection_revision);
+    if (!plugin.installed) {
+      return pluginRow(name, "已卸载", [control("重新安装", {enabled: false, installed: true})]);
+    }
+    const status = plugin.enabled ? (desktop.enabled ? "已启用" : "随桌面暂停") : "已关闭";
+    return pluginRow(name, status, [
+      control(plugin.enabled ? "关闭" : "启用", {enabled: !plugin.enabled}),
+      control("卸载", {enabled: false, installed: false}),
+    ]);
+  });
+  el("plugin-list").replaceChildren(master, ...components);
 }
 el("new-provider").addEventListener("click", () => selectProvider(null));
 el("preset").addEventListener("change", () => {

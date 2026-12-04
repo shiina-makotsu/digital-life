@@ -1,14 +1,10 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, powerMonitor, screen, Tray } from 'electron'
-import { readFile } from 'node:fs/promises'
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, powerMonitor, screen, shell, Tray } from 'electron'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { connectionConfig, followRoom, projectionVersion } from './session.js'
 import { createFixtureChat } from './chat-session.js'
 import { followLife, pluginConfig } from './life.js'
-import { WallpaperController } from './wallpaper-controller.js'
-import { WallpaperHost } from './wallpaper-host.js'
-import { wallpaperImage } from './wallpaper-renderer.js'
-import { windowsWallpaper } from './windows-wallpaper.js'
 
 const roomPath = fileURLToPath(new URL('./room/index.html', import.meta.url))
 const roomUrl = pathToFileURL(roomPath).href
@@ -22,7 +18,9 @@ let latest = { protocol_version: projectionVersion, connection: 'unconfigured', 
 let tray
 let clickThrough = false
 let fixtureChat
-const legacy = process.env.DL_DESKTOP_LEGACY_REHEARSAL === '1'
+const managed = ['desktop', 'wallpaper'].includes(process.env.DL_DESKTOP_SURFACE)
+const managedSurface = managed ? process.env.DL_DESKTOP_SURFACE : null
+const legacy = !managed && process.env.DL_DESKTOP_LEGACY_REHEARSAL === '1'
 const plugins = new Map()
 let locked = false
 let pointerTimer
@@ -31,8 +29,14 @@ let wallpaperStatus = 'off'
 let wallpaperTransition
 let quitPending = false
 let quitAllowed = false
-const sprites = new Set(['desk.png', 'fidgets.png', 'gestures.png', 'kitchen.png', 'makotsu_idle_front.png',
-  'makotsu_walk.png', 'movement.png', 'postures.png', 'relaxed-postures.png', 'rest.png'])
+let projectionReported = false
+
+function loadPlugin(name) {
+  const url = managed
+    ? pathToFileURL(join(process.env.DL_DESKTOP_PLUGIN_DIR, name + '.js'))
+    : new URL('./' + name + '.js', import.meta.url)
+  return import(url.href)
+}
 
 function projectionFor(surface) {
   return plugins.get(surface)?.projection || latest
@@ -46,6 +50,10 @@ function pushPlugin(surface, projection) {
     window.webContents.send('room:state', plugin.projection)
   }
   if (projection.connection === 'denied') window?.hide()
+  if (managed && !projectionReported && projection.connection === 'connected') {
+    projectionReported = true
+    console.log(`Managed desktop plugin ready: ${surface}`)
+  }
   if (surface === 'wallpaper' && systemWallpaper) {
     systemWallpaper.update(plugin.projection)
     if (projection.connection === 'denied' && systemWallpaper.active) changeWallpaper(false)
@@ -209,12 +217,18 @@ function icon() {
 
 function trayMenu() {
   const pet = legacy ? 'pet' : 'desktop'
+  const hasPet = legacy || plugins.has(pet)
+  const hasWallpaper = plugins.has('wallpaper')
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: '显示桌宠', enabled: legacy || plugins.has(pet), click: () => legacy ? showSurface(pet) : showPlugin(pet) },
-    { label: '隐藏桌宠', enabled: legacy || plugins.has(pet), click: () => hidePlugin(pet) },
+    ...(hasPet ? [
+      { label: '显示桌宠', click: () => legacy ? showSurface(pet) : showPlugin(pet) },
+      { label: '隐藏桌宠', click: () => hidePlugin(pet) },
+    ] : []),
     ...(legacy ? [{ label: '打开房间', click: () => showSurface('room') }] : []),
-    { label: '生活壁纸预览', enabled: plugins.has('wallpaper'), click: () => showPlugin('wallpaper') },
-    { label: '关闭生活壁纸预览', enabled: plugins.has('wallpaper'), click: () => hidePlugin('wallpaper') },
+    ...(hasWallpaper ? [
+      { label: '生活壁纸预览', click: () => showPlugin('wallpaper') },
+      { label: '关闭生活壁纸预览', click: () => hidePlugin('wallpaper') },
+    ] : []),
     ...(systemWallpaper ? [
       { label: systemWallpaper.active ? '关闭 Windows 生活壁纸' : '启用 Windows 生活壁纸',
         enabled: plugins.has('wallpaper') && !wallpaperTransition && !locked,
@@ -228,7 +242,7 @@ function trayMenu() {
         click: () => changeWallpaper(false) }] : []),
     ] : []),
     ...(fixtureChat ? [{ label: '聊天演练', click: () => showSurface('chat') }] : []),
-    {
+    ...(hasPet ? [{
       label: '桌宠点击穿透',
       type: 'checkbox',
       checked: clickThrough,
@@ -236,15 +250,33 @@ function trayMenu() {
         clickThrough = item.checked
         windows.get(pet)?.setIgnoreMouseEvents(clickThrough || !legacy)
       },
-    },
+    }] : []),
+    ...(managed && plugins.has(managedSurface) ? [{ label: '管理桌面插件', click: () => {
+      const url = new URL('/settings', plugins.get(managedSurface).config.endpoint)
+      void shell.openExternal(url.href).catch(() => {})
+    } }] : []),
     { type: 'separator' },
     { label: '退出桌面客户端', click: () => app.quit() },
   ]))
 }
 
+if (managedSurface === 'desktop') {
+  // 两个插件共享二进制，使用各自的单实例目录。壁纸沿用以前的还原记录路径。
+  const profile = join(app.getPath('userData'), 'desktop-pet')
+  mkdirSync(profile, { recursive: true })
+  app.setPath('userData', profile)
+  app.setPath('sessionData', profile)
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
+  if (managed) {
+    // 合包启动器先关闭控制管道，给壁纸还原留出时间再结束核心进程。
+    process.stdin.once('end', () => app.quit())
+    process.stdin.once('error', () => app.quit())
+    process.stdin.resume()
+  }
   app.on('window-all-closed', () => {})
   app.on('before-quit', (event) => {
     if (systemWallpaper && !quitAllowed) {
@@ -255,7 +287,8 @@ if (!app.requestSingleInstanceLock()) {
       void (async () => {
         await wallpaperTransition
         await systemWallpaper.stop()
-      })().catch(() => {}).finally(() => {
+        if (wallpaperStatus === 'restore_pending') console.warn('Windows wallpaper restoration is pending.')
+      })().catch(() => console.warn('Windows wallpaper restoration could not run.')).finally(() => {
         quitAllowed = true
         app.quit()
       })
@@ -265,48 +298,37 @@ if (!app.requestSingleInstanceLock()) {
     clearInterval(pointerTimer)
     for (const plugin of plugins.values()) plugin.reader?.abort()
   })
-  app.on('activate', () => legacy ? showSurface('room') : showPlugin('desktop'))
-  app.on('second-instance', () => { if (app.isReady()) legacy ? showSurface('room') : showPlugin('desktop') })
+  const activate = () => legacy ? showSurface('room') : showPlugin(managedSurface || 'desktop')
+  app.on('activate', activate)
+  app.on('second-instance', () => { if (app.isReady()) activate() })
 
-  void app.whenReady().then(() => {
-    try { fixtureChat = createFixtureChat(process.env, stop.signal) } catch { /* Keep the room usable. */ }
-    if (!legacy) for (const surface of ['desktop', 'wallpaper']) {
+  void app.whenReady().then(async () => {
+    if (managedSurface !== 'wallpaper') {
+      try { fixtureChat = createFixtureChat(process.env, stop.signal) } catch { /* 聊天未配置时仍能展示。 */ }
+    }
+    if (!legacy) for (const surface of managed ? [managedSurface] : ['desktop', 'wallpaper']) {
       try {
         const config = pluginConfig(process.env, surface)
         if (config) plugins.set(surface, { config, reader: null, projection: { ...latest } })
       } catch { console.error(`Invalid ${surface} plugin configuration`) }
     }
-    if (!legacy && process.platform === 'win32') {
-      const host = new WallpaperHost(join(app.getPath('userData'), 'life-wallpaper'), windowsWallpaper())
-      systemWallpaper = new WallpaperController(host, (projection) => wallpaperImage(roomPath, projection), reportWallpaper)
+    if (managed && !plugins.has(managedSurface)) throw new Error('missing_managed_plugin_token')
+    if (plugins.has('wallpaper')) {
+      const { startWallpaper } = await loadPlugin('wallpaper-plugin')
+      systemWallpaper = startWallpaper(roomPath, reportWallpaper)
     }
     tray = new Tray(icon())
-    tray.setToolTip('数字生命')
+    tray.setToolTip(managed ? (managedSurface === 'desktop' ? '数字生命 · 桌宠' : '数字生命 · 生活壁纸') : '数字生命')
     trayMenu()
     // 异常退出的系统修改通过本机记录恢复。宿主每次启动仍需用户显式启用。
     if (systemWallpaper) changeWallpaper(false, { preserveReader: true })
-    tray.on('click', () => legacy ? showSurface('room') : showPlugin('desktop'))
+    tray.on('click', activate)
     action('room:projection', (_, surface) => projectionFor(surface))
     action('room:show', () => { if (legacy) showSurface('room') })
     action('room:hide-pet', () => hidePlugin(legacy ? 'pet' : 'desktop'))
     action('room:show-pet', () => legacy ? showSurface('pet') : showPlugin('desktop'))
     action('room:chat-available', () => Boolean(fixtureChat))
     action('room:open-chat', () => showSurface('chat'))
-    action('room:read-sprite', async (name, surface) => {
-      if (surface !== 'desktop' || typeof name !== 'string' || !sprites.has(name)) throw new Error('invalid_sprite')
-      // 文件 URL 会污染 Canvas。仅通过固定白名单读取本项目图集用于透明像素判定。
-      const asset = await readFile(new URL(`./room/assets/makotsu/${name}`, import.meta.url))
-      return `data:image/png;base64,${asset.toString('base64')}`
-    })
-    action('room:hit-test', (hit, surface, window) => {
-      if (surface === 'desktop') window.setIgnoreMouseEvents(clickThrough || hit !== true)
-    })
-    action('room:move-pet', (delta, surface, window) => {
-      if (surface !== 'desktop' || !Number.isInteger(delta?.x) || !Number.isInteger(delta?.y)
-        || Math.abs(delta.x) > 160 || Math.abs(delta.y) > 160) return
-      const [x, y] = window.getPosition()
-      window.setPosition(x + delta.x, y + delta.y)
-    })
     if (fixtureChat) {
       chatAction('chat:send', fixtureChat.send)
       chatAction('chat:receive', fixtureChat.receive)
@@ -329,20 +351,11 @@ if (!app.requestSingleInstanceLock()) {
       if (systemWallpaper && !systemWallpaper.active && wallpaperStatus === 'restore_pending') changeWallpaper(false)
     })
     if (!legacy) {
-      // 透明区域继续交给桌面。即使窗体处于穿透态，也能读取系统光标进行命中检测。
-      let wasInside = false
-      pointerTimer = setInterval(() => {
-        const pet = windows.get('desktop')
-        if (locked || clickThrough || !pet?.isVisible()) return
-        const point = screen.getCursorScreenPoint()
-        const box = pet.getBounds()
-        const x = point.x - box.x
-        const y = point.y - box.y
-        const inside = x >= 0 && y >= 0 && x < box.width && y < box.height
-        if (inside || wasInside) pet.webContents.send('room:pointer', { x, y })
-        if (!inside) pet.setIgnoreMouseEvents(true)
-        wasInside = inside
-      }, 70)
+      if (plugins.has('desktop')) {
+        const { startDesktopPet } = await loadPlugin('desktop-pet')
+        pointerTimer = startDesktopPet({ action, windows, roomPath,
+          isLocked: () => locked, isClickThrough: () => clickThrough })
+      }
       const restore = new Set()
       const pauses = new Set()
       const suspendDisplay = (reason) => {
@@ -370,7 +383,7 @@ if (!app.requestSingleInstanceLock()) {
       powerMonitor.on('suspend', () => suspendDisplay('system'))
       powerMonitor.on('resume', () => resumeDisplay('system'))
       showPlugin('desktop')
-      if (process.env.DL_DESKTOP_WALLPAPER_PREVIEW === '1') showPlugin('wallpaper')
+      if (managedSurface === 'wallpaper' || process.env.DL_DESKTOP_WALLPAPER_PREVIEW === '1') showPlugin('wallpaper')
       return
     }
     showSurface('pet')

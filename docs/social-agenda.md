@@ -43,7 +43,7 @@ flowchart TD
 | `GET /v1/characters/{character_id}/social-agenda` | `character.admin`。可同时提供 `channel_id` 与 `conversation_id` 查看一个会话。`limit` 范围 1–100，默认 30。返回计划、出处、递送状态、核对状态和查询观察时间。 |
 | `POST /v1/characters/{character_id}/social-agenda/{agenda_id}/control` | `character.admin`。传入 `action` 和 `if_revision`。`defer` 还应传入带时区的 `until`，晚于当前时间且早于计划到期。`cancel` 取消计划。成功返回新修订，旧修订或已开始发送会返回 `409`。 |
 
-[OpenAPI 0.6.0](../schemas/openapi.v1.json)
+[OpenAPI](../schemas/openapi.v1.json)
 
 ## 可执行验收
 

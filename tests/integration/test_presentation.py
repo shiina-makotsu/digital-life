@@ -210,3 +210,56 @@ def test_life_projection_replays_real_activity_and_omits_private_events(database
         assert truncated["history_truncated"] and not truncated["has_more"]
         assert truncated["events"] == trace[-2:]
         assert read_life(client, after=truncated["next_cursor"])["events"] == []
+
+
+def test_combined_package_defaults_and_uninstall_do_not_affect_core(database):
+    _, engine, _, previous = database
+    settings = with_presentation(previous, engine)
+    master_path = ROOT + "/desktop-plugin"
+    pet_path = ROOT + f"/presentation-plugins/{PET_ID}"
+    with engine.begin() as connection:
+        seed_fixture(connection, default_desktop_pet=True)
+    with start_http(settings) as client:
+        listing = client.get(ROOT + "/presentation-plugins", headers=OWNER).json()
+        assert 'data-integrations="0" data-presentation="1"' in client.get("/settings").text
+        assert [item["installed"] for item in listing["plugins"]] == [True, True]
+        assert [item["enabled"] for item in listing["plugins"]] == [True, False]
+        assert listing["desktop"] == {"enabled": True, "connection_revision": 1, "changed_at": None}
+        assert client.get(master_path, headers=PET).status_code == 403
+        cursor = read_life(client)["next_cursor"]
+
+        def set_master(enabled, revision):
+            return client.put(
+                master_path, headers=OWNER, json={"enabled": enabled, "if_revision": revision}
+            )
+
+        stopped = set_master(False, 1).json()
+        assert accepts_schema("DesktopPluginView", stopped)
+        assert not stopped["enabled"] and stopped["connection_revision"] == 2
+        assert client.get(ROOT + "/life", headers=PET).status_code == 403
+        assert client.get(ROOT + "/state", headers=OWNER).status_code == 200
+        assert set_master(True, 1).json()["code"] == "plugin_connection_changed"
+        assert set_master(True, 2).status_code == 200
+        assert client.get(ROOT + "/life", headers=PET, params={"after": cursor}).status_code == 410
+
+        removed = client.put(
+            pet_path, headers=OWNER, json={"enabled": False, "installed": False, "if_revision": 1}
+        ).json()
+        assert not removed["installed"] and removed["connection_revision"] == 2
+        assert set_plugin(client, PET_ID, True, 2).json()["code"] == "plugin_not_installed"
+        assert client.get(ROOT + "/life", headers=PET).status_code == 403
+        assert set_plugin(client, WALL_ID, True, 1).status_code == 200
+        assert read_life(client, auth=WALLPAPER)["runtime_status"] == "offline"
+    with engine.begin() as connection:
+        seed_fixture(connection, default_desktop_pet=True)
+    with start_http(settings) as client:
+        plugin, wallpaper = client.get(ROOT + "/presentation-plugins", headers=OWNER).json()[
+            "plugins"
+        ]
+        assert not plugin["installed"] and wallpaper["enabled"]
+        restored = client.put(
+            pet_path, headers=OWNER, json={"enabled": False, "installed": True, "if_revision": 2}
+        ).json()
+        assert restored["installed"] and not restored["enabled"]
+        assert set_plugin(client, PET_ID, True, 3).status_code == 200
+        assert read_life(client)["runtime_status"] == "offline"

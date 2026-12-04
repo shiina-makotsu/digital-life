@@ -1,12 +1,12 @@
-"""从 npm 锁定的 Electron 分发版组装当前操作系统的候选包。"""
+"""从锁定的 Electron 分发版组装当前平台的桌面组件。"""
 
-import hashlib
-import json
+import argparse
 import platform
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parent
 ENTRY_FILES = (
@@ -16,16 +16,21 @@ ENTRY_FILES = (
     "chat-session.js",
     "life.js",
     "package.json",
-    "wallpaper-controller.js",
-    "wallpaper-host.js",
-    "wallpaper-renderer.js",
-    "windows-wallpaper.js",
 )
+PLUGINS = {
+    "desktop": ("desktop-pet.js",),
+    "wallpaper": (
+        "wallpaper-plugin.js",
+        "wallpaper-controller.js",
+        "wallpaper-host.js",
+        "wallpaper-renderer.js",
+        "windows-wallpaper.js",
+    ),
+}
 TARGETS = {"darwin": "macos", "linux": "linux", "win32": "windows"}
 
 
-def package() -> None:
-    version = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
+def stage_desktop(build: Path, *, bundled: bool) -> Path:
     architecture = {
         "AMD64": "x86_64",
         "arm64": "arm64",
@@ -35,8 +40,6 @@ def package() -> None:
     if not architecture or sys.platform not in TARGETS:
         raise ValueError(f"Unsupported desktop package target: {sys.platform} {platform.machine()}")
     output = ROOT / "dist"
-    name = f"Makotsu-desktop-{version}-{TARGETS[sys.platform]}-{architecture}"
-    build = output / "desktop-stage" / name
     if build.exists():
         shutil.rmtree(build)
     shutil.copytree(ROOT / "node_modules/electron/dist", build, symlinks=True)
@@ -59,6 +62,7 @@ def package() -> None:
         shutil.copyfile(ROOT / name_in_app, installed / name_in_app)
     for directory in ("room", "chat"):
         shutil.copytree(ROOT / directory, installed / directory)
+    wallpaper_bridge = None
     if sys.platform == "win32":
         native = output / "native"
         subprocess.run(
@@ -81,14 +85,29 @@ def package() -> None:
             ],
             check=True,
         )
-        shutil.copyfile(native / "WallpaperBridge.exe", installed / "WallpaperBridge.exe")
+        wallpaper_bridge = native / "WallpaperBridge.exe"
+    if bundled:
+        # 两份组件随合包运输。安装副本在签名程序之外，卸载时只删除对应副本。
+        bundled_dir = build / "bundled"
+        bundled_dir.mkdir()
+        for surface, files in PLUGINS.items():
+            with ZipFile(bundled_dir / f"{surface}.zip", "w", compression=ZIP_DEFLATED) as archive:
+                archive.writestr("package.json", '{"type":"module"}\n')
+                for filename in files:
+                    archive.write(ROOT / filename, filename)
+                if surface == "wallpaper" and wallpaper_bridge:
+                    archive.write(wallpaper_bridge, wallpaper_bridge.name)
+    else:
+        # 独立暂存目录只供源码窗体验收使用。
+        for files in PLUGINS.values():
+            for filename in files:
+                shutil.copyfile(ROOT / filename, installed / filename)
+        if wallpaper_bridge:
+            shutil.copyfile(wallpaper_bridge, installed / wallpaper_bridge.name)
     (resources / "default_app.asar").unlink(missing_ok=True)
     shutil.copyfile(ROOT / "README.md", build / "README.md")
     shutil.copyfile(ROOT.parent.parent / "LICENSE", build / "LICENSE-Digital-Life")
 
-    folder = output / "packages"
-    folder.mkdir(parents=True, exist_ok=True)
-    archive_path = folder / (name + (".tar.gz" if sys.platform == "linux" else ".zip"))
     if sys.platform == "darwin":
         subprocess.run(
             [
@@ -102,29 +121,22 @@ def package() -> None:
             check=True,
         )
         subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(bundle)], check=True)
-        subprocess.run(
-            [
-                "ditto",
-                "-c",
-                "-k",
-                "--sequesterRsrc",
-                "--keepParent",
-                str(build),
-                str(archive_path),
-            ],
-            check=True,
-        )
-    else:
-        archive = "zip" if sys.platform == "win32" else "gztar"
-        shutil.make_archive(str(folder / name), archive, root_dir=build.parent, base_dir=build.name)
-    with archive_path.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    archive_path.with_name(archive_path.name + ".sha256").write_text(
-        f"{digest}  {archive_path.name}\n", encoding="ascii"
+    return binary
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--stage", type=Path, help="stage components inside the unified release")
+    args = parser.parse_args()
+    output = ROOT / "dist"
+    binary = stage_desktop(
+        args.stage.resolve() if args.stage else output / "desktop-stage" / "Makotsu",
+        bundled=bool(args.stage),
     )
-    (output / "desktop-binary.txt").write_text(str(binary), encoding="utf-8")
-    print(name)
+    if not args.stage:
+        (output / "desktop-binary.txt").write_text(str(binary), encoding="utf-8")
+    print(binary)
 
 
 if __name__ == "__main__":
-    package()
+    main()

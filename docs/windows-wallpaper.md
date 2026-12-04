@@ -1,6 +1,6 @@
 # Windows 系统生活壁纸
 
-项目基线修订 8 采用 W8-D03 A 的首版路径。Windows 用系统壁纸接口，随 Makotsu 已提交的活动、睡眠和昼夜变化更新背景图片。动作与棋盘仍在「生活壁纸预览」中连续播放。Linux 与 macOS 保留独立预览。 [项目基线](../schemas/project-baseline.v1.json) · [生活投影](presentation-plugins.md)
+项目基线修订 9 延续 W8-D03 A。生活壁纸插件随合包分发，首次处于关闭状态。启用插件后，Windows 可从托盘另行开启系统背景，按 Makotsu 提交的活动、睡眠和昼夜换图。动作与棋盘在预览中连续播放，Linux 与 macOS 提供同样的预览。 [项目基线](../schemas/project-baseline.v1.json) · [生活投影](presentation-plugins.md)
 
 ## 开启与恢复
 

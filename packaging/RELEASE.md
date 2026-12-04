@@ -7,7 +7,7 @@
 | `macos-arm64.zip` | Apple Silicon Mac |
 | `macos-x86_64.zip` | Intel Mac |
 
-每个包带应用 wheel、固定版本和哈希的依赖清单、数据库迁移、模板和启动脚本。安装时从配置的 Python 包源下载依赖。运行前安装 **Python 3.12（含 venv 和 pip）**，并准备一个 **PostgreSQL 16** 数据库。初次试运行建议使用空数据库。包内 `LICENSE` 是项目的 MIT 许可证。
+在 Releases 选对应系统的一个 ZIP。包内包含核心、Makotsu 桌宠、生活壁纸、数据库迁移、依赖清单和启动脚本。安装会从配置的 Python 包源下载依赖。运行前安装 **Python 3.12（含 venv 和 pip）**，并准备一个 **PostgreSQL 16** 数据库。初次试运行建议使用空数据库。 [最新版本与更新说明](https://github.com/shiina-makotsu/digital-life/releases/latest)
 
 ## Windows
 
@@ -17,27 +17,42 @@
 .\run.cmd install
 .\run.cmd init
 # 打开 .env，修改 DL_DATABASE_URL
-.\run.cmd migrate
-.\run.cmd seed
-.\run.cmd api
+.\run.cmd
 ```
 
-随后在第二个 PowerShell 窗口运行 `.\run.cmd worker`。启动脚本默认通过 Windows Python Launcher 选择 3.12。也可以把 `DIGITAL_LIFE_PYTHON` 设为 Python 3.12 可执行文件的完整路径。
+启动脚本默认通过 Windows Python Launcher 选择 3.12。也可以把 `DIGITAL_LIFE_PYTHON` 设为 Python 3.12 可执行文件的完整路径。
 
 ## Linux 与 macOS
 
-在解压后的应用目录打开终端，逐条执行：
+Linux 用 `unzip`，macOS 用系统归档实用工具或 `ditto -x -k` 解压，保留二进制权限与符号链接。在解压目录执行以下命令。
 
 ```sh
 sh ./run.sh install
 sh ./run.sh init
 # 打开 .env，修改 DL_DATABASE_URL
-sh ./run.sh migrate
-sh ./run.sh seed
-sh ./run.sh api
+sh ./run.sh
 ```
 
-随后在第二个终端运行 `sh ./run.sh worker`。默认使用 `python3.12`，也可以用环境变量 `DIGITAL_LIFE_PYTHON` 指定 Python 3.12 的路径。
+默认使用 `python3.12`。也可以用环境变量 `DIGITAL_LIFE_PYTHON` 指定 Python 3.12 的路径。桌面需要系统的图形会话和 Electron 运行所需的系统库。macOS 桌面程序使用临时签名。
+
+## 桌面插件与启动选项
+
+启动器自动迁移数据库、初始化缺失的本地测试配置，并同时运行接入服务和角色运行器。首次只启动桌宠。打开 `http://127.0.0.1:8765/settings`，用 `.env` 中的所有者令牌进入「展示插件」。
+
+| 操作 | 结果 |
+| --- | --- |
+| 关闭桌面总开关 | 停止桌宠和壁纸。已有启用偏好随总开关恢复，核心和聊天连接器继续运行。 |
+| 关闭单项插件 | 停止对应的桌面窗口，已安装文件可继续使用。 |
+| 卸载单项插件 | 停止对应窗口并删除解压目录下 `desktop/installed/` 中的插件安装副本。包内的压缩安装来源可供再次安装。 |
+| 重新安装 | 从同一个包安装，默认保持关闭，按需启用。 |
+| `start --headless` | 本次只运行服务。其他启动继续使用保存的开关。 |
+| `start --channel-config config/channel.local.toml` | 同时运行已配置的 Telegram 和 OneBot 连接器。可和 `--headless` 一起使用。 |
+
+Windows 的「生活壁纸」打开预览。系统壁纸由托盘菜单单独开启，退出或卸载时会尝试复原。显示器暂时不可用时保留本机恢复记录。 [壁纸恢复](docs/windows-wallpaper.md)
+
+## 升级已有安装
+
+先停止旧版核心与桌面，解压到新目录，再执行 `install`。复制原有 `.env`、自定义人设与渠道配置，沿用原数据库。旧包缺少展示凭证时，新版会补齐。数据库里的开关和卸载状态会延续。升级前可以按运维手册备份数据库。 [备份和恢复](docs/operations.md)
 
 ## 配置与检查
 
@@ -45,7 +60,7 @@ sh ./run.sh api
 - `init` 生成本地试用令牌与游标密钥，已有 `.env` 时提示继续使用现有文件。保留该密钥可继续使用重启前的事件游标。
 - 接入服务默认监听 `127.0.0.1:8765`。使用 `.env` 中的 `DL_FIXTURE_OWNER_TOKEN` 作为 `Authorization: Bearer <值>`，访问 `GET /v1/characters/test-roommate/state`。
 - 在浏览器打开 `http://127.0.0.1:8765/monitor`，输入同一个令牌即可查看活动、运行状态和有来源的事件。
-- 可分别用 Ctrl+C 停止两个进程。角色休眠、唤醒和停机准备通过经认证的控制接口进行，群聊正文没有控制权限。
+- 用 Ctrl+C 停止整个本地运行。部署时也可以分别调用 `api`、`worker` 和 `channel`。角色休眠、唤醒和停机准备通过经认证的控制接口进行。
 - 发布包为本地合成角色提供验收入口。设 `DL_SIMULATED_SOCIAL=1` 可启用合成会话的主动社交与项目续接。真实聊天账号接入和模型调用使用对应的部署配置。
 
 [Telegram 与 OneBot 联调](docs/telegram-onebot-acceptance.md) · [聊天适配](docs/channel-connectors.md) · [对话召回](docs/dialogue-recall.md) · [博客草稿](docs/blog.md) · [备份与恢复](docs/operations.md) · [展示插件接口](docs/presentation-plugins.md) · [公开接口](schemas/openapi.v1.json)
@@ -56,6 +71,6 @@ sh ./run.sh api
 
 ## 从源码构建
 
-使用 CPython 3.12 和 uv。在源码根目录运行 `python packaging/build_release.py`。输出在 `dist/releases/`，文件名由实际构建系统和架构决定。GitHub Actions 的 Release packages 工作流分别在对应平台构建并验证归档，成功后附上下载文件与校验值。
+使用 CPython 3.12、uv 和 Node.js 24。先执行 `npm ci --prefix clients/desktop`，再运行 `python packaging/build_release.py`，Windows 构建还需要 .NET 8 SDK。输出在 `dist/releases/`。为新版本在 `packaging/release-notes/v<版本>.md` 写好更新说明、下载链接和迁移步骤。Release packages 工作流在四种目标环境通过包内验收后上传 ZIP、SHA-256 和说明，并将版本设为 GitHub 最新发布。
 
 发布 CI 使用 PostgreSQL 16 验证每个平台。Intel Mac 的加密依赖 wheel 由发布 CI 从锁定源码构建，打包时记录其哈希。用户安装时直接使用包内 wheel。

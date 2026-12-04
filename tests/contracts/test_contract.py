@@ -35,7 +35,9 @@ def test_presentation_operations_match_the_life_profile_contract():
     app = create_app(
         Settings("postgresql+psycopg:///unused", Fernet.generate_key(), (), life_enabled=True)
     )
-    implemented = {route.operation_id for route in app.routes} - set(PROFILE["operation_ids"])
+    implemented = {route.operation_id for route in app.routes if route.include_in_schema} - set(
+        PROFILE["operation_ids"]
+    )
     assert implemented == set(OPENAPI["x-presentation-profile"]["operation_ids"])
     public_count = sum(
         len(set(item) & {"get", "post", "put", "delete"}) for item in OPENAPI["paths"].values()

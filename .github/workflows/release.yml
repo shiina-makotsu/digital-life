@@ -11,6 +11,7 @@ on:
       - 'schemas/**'
       - 'config/**'
       - 'docs/**'
+      - 'clients/desktop/**'
       - 'packaging/**'
       - 'pyproject.toml'
       - 'uv.lock'
@@ -24,6 +25,7 @@ on:
       - 'schemas/**'
       - 'config/**'
       - 'docs/**'
+      - 'clients/desktop/**'
       - 'packaging/**'
       - 'pyproject.toml'
       - 'uv.lock'
@@ -62,7 +64,7 @@ jobs:
             pg-user: runner
             pg-port: 5432
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 24
     env:
       DL_RELEASE_TEST_DATABASE_URL: postgresql+psycopg://${{ matrix.pg-user }}@127.0.0.1:${{ matrix.pg-port }}/digital_life_release_smoke
     steps:
@@ -71,6 +73,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: clients/desktop/package-lock.json
+      - uses: actions/setup-dotnet@v4
+        if: runner.os == 'Windows'
+        with:
+          dotnet-version: '8.0.x'
+      - run: npm ci --prefix clients/desktop
+      - run: npm test --prefix clients/desktop
+        if: runner.os == 'Linux'
       - uses: ankane/setup-postgres@v1
         if: runner.os != 'Windows'
         with:
@@ -111,22 +125,25 @@ jobs:
           echo 'OPENSSL_STATIC=1' >> "$GITHUB_ENV"
           rustc --version
       - run: python packaging/build_release.py --expected-target ${{ matrix.target }}
-      - run: python packaging/smoke_release.py
+      - run: xvfb-run -a python packaging/smoke_release.py --gui
+        if: runner.os == 'Linux'
+      - run: python packaging/smoke_release.py --gui
+        if: runner.os != 'Linux'
       - uses: actions/upload-artifact@v4
         with:
           name: digital-life-${{ matrix.target }}
           path: dist/releases/
           if-no-files-found: error
 
-  publish-preview:
-    name: Publish tested preview
+  publish:
+    name: Publish verified release and notes
     needs: build
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     concurrency:
-      group: digital-life-preview-release
+      group: digital-life-public-release
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
@@ -146,14 +163,18 @@ jobs:
           set -euo pipefail
           version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')
           tag="v$version"
-          for platform in windows-x86_64 linux-x86_64 macos-arm64 macos-x86_64; do
-            test -f "dist/releases/digital-life-$version-$platform.zip"
-            test -f "dist/releases/digital-life-$version-$platform.zip.sha256"
-          done
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "$tag already exists."
             exit 0
           fi
-          gh release create "$tag" dist/releases/* --target "$GITHUB_SHA" \
-            --title "Digital Life $tag Preview" --prerelease \
-            --notes "Cross-platform W2–W7 preview. These packages use a fixture profile and PostgreSQL 16."
+          notes="packaging/release-notes/$tag.md"
+          test -s "$notes"
+          assets=()
+          for platform in windows-x86_64 linux-x86_64 macos-arm64 macos-x86_64; do
+            filename="digital-life-$version-$platform.zip"
+            test -s "dist/releases/$filename"
+            test -s "dist/releases/$filename.sha256"
+            assets+=("dist/releases/$filename" "dist/releases/$filename.sha256")
+          done
+          gh release create "$tag" "${assets[@]}" --target "$GITHUB_SHA" \
+            --title "Digital Life $tag" --latest --notes-file "$notes"

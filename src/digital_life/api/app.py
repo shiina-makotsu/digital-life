@@ -367,7 +367,6 @@ def create_app(
             app, repository, codec, authenticated_subject, clock, settings.poll_seconds
         )
         mount_observation_route(app, storage_engine, authenticated_subject, clock)
-        mount_monitor(app)
         app.include_router(
             setup_model_routes(repository, authenticated_subject, settings.cursor_key)
         )
@@ -377,5 +376,10 @@ def create_app(
 
     if settings.life_enabled:
         mount_presentation_routes(app, repository, codec, authenticated_subject, clock)
+
+    if settings.integrations_enabled or settings.life_enabled:
+        mount_monitor(
+            app, integrations=settings.integrations_enabled, presentation=settings.life_enabled
+        )
 
     return app

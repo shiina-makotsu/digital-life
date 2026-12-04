@@ -30,6 +30,7 @@ def seed_fixture(
     integrations: bool = False,
     desktop_chat: bool = False,
     presentation_subjects: tuple[str, ...] = (),
+    default_desktop_pet: bool = False,
 ) -> None:
     connection.execute(
         text("""
@@ -42,6 +43,15 @@ def seed_fixture(
         """),
         {"character": FIXTURE_CHARACTER, "anchor": SYNTHETIC_ANCHOR},
     )
+    if default_desktop_pet:
+        # 合包首次运行启用桌宠。用户关掉或卸载后，重复初始化不覆盖该选择。
+        connection.execute(
+            text("""
+            INSERT INTO presentation_plugins (character_id, plugin_id, enabled)
+            VALUES (:character, :plugin, true) ON CONFLICT DO NOTHING
+            """),
+            {"character": FIXTURE_CHARACTER, "plugin": PRESENTATION_PLUGINS[0].plugin_id},
+        )
     connection.execute(
         text("""
         INSERT INTO character_streams (character_id)
@@ -118,6 +128,9 @@ def seed_fixture(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Seed the local synthetic character.")
     parser.add_argument(
+        "--desktop-defaults", action="store_true", help="Enable the built-in pet on first setup."
+    )
+    parser.add_argument(
         "--upgrade-fixture-channel",
         action="store_true",
         help="Explicitly grant W5 delivery access to an existing W1 synthetic channel.",
@@ -132,6 +145,8 @@ def main() -> None:
                 connection,
                 integrations=os.getenv("DL_INTEGRATIONS_ENABLED", "1") == "1",
                 desktop_chat=bool(os.getenv("DL_FIXTURE_DESKTOP_TOKEN")),
+                default_desktop_pet=args.desktop_defaults
+                and bool(os.getenv("DL_DESKTOP_PET_TOKEN")),
                 presentation_subjects=tuple(
                     plugin.subject
                     for plugin in PRESENTATION_PLUGINS

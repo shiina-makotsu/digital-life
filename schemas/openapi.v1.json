@@ -38,7 +38,7 @@
   },
   "info": {
     "title": "数字生命 API",
-    "version": "0.6.0",
+    "version": "0.7.0",
     "description": "独立项目 /v1 接口。包括角色状态、运行控制、收发件、观察及生活投影与内置展示插件开关。"
   },
   "servers": [
@@ -2426,6 +2426,181 @@
                   "minLength": 1
                 },
                 "description": "建议重试的秒数或 HTTP 日期。"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/characters/{character_id}/desktop-plugin": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "get": {
+        "summary": "管理员查看桌面插件总开关",
+        "operationId": "getDesktopPlugin",
+        "security": [
+          {
+            "serviceBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "已提交状态。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesktopPluginView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "管理员开启或关闭桌面插件总开关",
+        "operationId": "setDesktopPlugin",
+        "security": [
+          {
+            "serviceBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "已提交状态。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesktopPluginView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DesktopPluginSetting"
               }
             }
           }
@@ -6737,10 +6912,56 @@
         ],
         "description": "evidence_ref 引用已登记且可由核心独立核验的证据。仅凭人工声明不能放行发送。"
       },
+      "DesktopPluginSetting": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "if_revision": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "enabled",
+          "if_revision"
+        ]
+      },
+      "DesktopPluginView": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "connection_revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "changed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "enabled",
+          "connection_revision",
+          "changed_at"
+        ]
+      },
       "PresentationPluginSetting": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "installed": {
+            "type": "boolean",
+            "description": "安装状态。更新时省略表示沿用当前值。"
+          },
           "enabled": {
             "type": "boolean"
           },
@@ -6832,6 +7053,10 @@
           "manifest": {
             "$ref": "#/components/schemas/PresentationPluginManifest"
           },
+          "installed": {
+            "type": "boolean",
+            "description": "安装状态。更新时省略表示沿用当前值。"
+          },
           "enabled": {
             "type": "boolean"
           },
@@ -6849,6 +7074,7 @@
         },
         "required": [
           "manifest",
+          "installed",
           "enabled",
           "connection_revision",
           "changed_at"
@@ -6858,6 +7084,9 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "desktop": {
+            "$ref": "#/components/schemas/DesktopPluginView"
+          },
           "plugins": {
             "type": "array",
             "items": {
@@ -6866,6 +7095,7 @@
           }
         },
         "required": [
+          "desktop",
           "plugins"
         ]
       },
@@ -8544,6 +8774,8 @@
     "name": "local_life_presentation",
     "enabled_when": "DL_LIFE_ENABLED=1",
     "operation_ids": [
+      "getDesktopPlugin",
+      "setDesktopPlugin",
       "listPresentationPlugins",
       "setPresentationPlugin",
       "readLifeProjection"

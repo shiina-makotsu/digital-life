@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 import platform
 import shutil
 import stat
@@ -11,10 +12,15 @@ import sys
 import tempfile
 import tomllib
 from pathlib import Path
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 SUPPORTED = {"windows-x86_64", "linux-x86_64", "macos-x86_64", "macos-arm64"}
+DESKTOP_EXECUTABLE = {
+    "windows": "desktop/Makotsu.exe",
+    "linux": "desktop/Makotsu",
+    "macos": "desktop/Makotsu.app/Contents/MacOS/Electron",
+}
 
 
 def run_uv(*args: str) -> None:
@@ -65,6 +71,24 @@ def build_intel_mac_dependency(stage: Path, temporary_dir: Path) -> None:
     install_lock.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def archive_release(stage: Path, archive: Path) -> None:
+    with ZipFile(archive, "w") as zip_file:
+        for path in sorted(stage.rglob("*")):
+            mode = path.lstat().st_mode
+            entry = ZipInfo(path.relative_to(stage.parent).as_posix())
+            entry.create_system = 3
+            if stat.S_ISLNK(mode):
+                # macOS 的框架使用符号链接，归档时必须保留链接本身。
+                entry.external_attr = (stat.S_IFLNK | 0o777) << 16
+                zip_file.writestr(entry, os.fsencode(os.readlink(path)))
+            elif stat.S_ISREG(mode):
+                permissions = 0o755 if path.name == "run.sh" or mode & 0o111 else 0o644
+                entry.external_attr = (stat.S_IFREG | permissions) << 16
+                entry.compress_type = ZIP_STORED if path.suffix == ".zip" else ZIP_DEFLATED
+                with path.open("rb") as source, zip_file.open(entry, "w") as target:
+                    shutil.copyfileobj(source, target)
+
+
 def build_release(output: Path, expected_target: str | None) -> Path:
     if sys.version_info[:2] != (3, 12):
         raise SystemExit("Build with CPython 3.12.")
@@ -103,6 +127,7 @@ def build_release(output: Path, expected_target: str | None) -> Path:
         for source in (
             "LICENSE",
             "alembic.ini",
+            "clients/desktop/README.md",
             "config/.env.example",
             "config/channel.example.toml",
             "docs/blog.md",
@@ -117,6 +142,8 @@ def build_release(output: Path, expected_target: str | None) -> Path:
             "docs/next-core-requirements.md",
             "docs/images/core-replay-eco.png",
             "docs/images/desktop-pet.png",
+            "docs/images/desktop-plugins-default.png",
+            "docs/images/desktop-plugins-uninstalled.png",
             "docs/images/memory-review.png",
             "docs/images/onebot-test-archive.png",
             "docs/images/room-game.png",
@@ -130,6 +157,7 @@ def build_release(output: Path, expected_target: str | None) -> Path:
             "docs/social-agenda.md",
             "docs/telegram-onebot-acceptance.md",
             "docs/windows-wallpaper.md",
+            "packaging/RELEASE.md",
             "schemas/channel-diagnostics.v1.schema.json",
             "schemas/openapi.v1.json",
             "schemas/project-baseline.v1.json",
@@ -148,6 +176,19 @@ def build_release(output: Path, expected_target: str | None) -> Path:
             ("run.cmd", "run.cmd") if target.startswith("windows") else ("run.sh", "run.sh"),
         ):
             shutil.copyfile(ROOT / "packaging" / source, stage / dest)
+        subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "clients" / "desktop" / "package_desktop.py"),
+                "--stage",
+                str(stage / "desktop"),
+            ],
+            cwd=ROOT,
+            check=True,
+        )
+        desktop_executable = DESKTOP_EXECUTABLE[target.split("-")[0]]
+        if not (stage / desktop_executable).is_file():
+            raise RuntimeError("The unified package is missing its native desktop executable.")
         metadata = {
             "version": version,
             "target": target,
@@ -155,21 +196,14 @@ def build_release(output: Path, expected_target: str | None) -> Path:
             "postgresql": "16",
             "wheel": wheel.name,
             "wheel_sha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
+            "desktop": {"executable": desktop_executable},
         }
         (stage / "release.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
         archive = output / f"{name}.zip"
-        with ZipFile(archive, "w", compression=ZIP_DEFLATED) as zip_file:
-            for path in sorted(stage.rglob("*")):
-                if not path.is_file() or path.name == ".gitignore":
-                    continue
-                relative = path.relative_to(stage.parent).as_posix()
-                entry = ZipInfo(relative)
-                entry.create_system = 3
-                permissions = 0o755 if path.name == "run.sh" else 0o644
-                entry.external_attr = (stat.S_IFREG | permissions) << 16
-                zip_file.writestr(entry, path.read_bytes(), compress_type=ZIP_DEFLATED)
+        archive_release(stage, archive)
 
-    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    with archive.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
     archive.with_suffix(".zip.sha256").write_text(f"{digest}  {archive.name}\n", encoding="ascii")
     return archive
 

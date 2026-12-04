@@ -1,6 +1,6 @@
 {
-  "revision": 8,
-  "document_version": "0.8",
+  "revision": 9,
+  "document_version": "0.9",
   "published_on": "2026-12-04",
   "decision": {
     "id": "D-01 C",
@@ -55,8 +55,8 @@
     "document": "docs/telegram-onebot-acceptance.md"
   },
   "public_api": {
-    "version": "0.6.0",
-    "operations": 40,
+    "version": "0.7.0",
+    "operations": 42,
     "contract": "schemas/openapi.v1.json"
   },
   "profiles": {
@@ -78,6 +78,9 @@
   ],
   "presentation": {
     "development_order": "核心验收完成后继续桌面适配",
+    "distribution": "核心和内置桌面插件随同一个平台包发布",
+    "desktop_host_enabled_by_default": true,
+    "independent_uninstall": true,
     "plugin_protocol": {
       "major": 1,
       "minor": 1
@@ -85,7 +88,7 @@
     "plugins": [
       {
         "id": "builtin.desktop-pet",
-        "enabled_by_default": false,
+        "enabled_by_default": true,
         "surface": "系统桌面",
         "interaction": "显式点击角色打开互动窗"
       },
