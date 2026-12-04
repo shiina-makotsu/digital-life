@@ -115,7 +115,10 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
         if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
             raise RuntimeError("Archive SHA-256 mismatch.")
 
-    with tempfile.TemporaryDirectory(prefix="Digital Life smoke ") as work:
+    linux = platform.system() == "Linux"
+    # Linux 的 SUID 宿主会拆分含空格的路径。其他平台继续测试带空格的解压目录。
+    prefix = "digital-life-smoke-" if linux else "Digital Life smoke "
+    with tempfile.TemporaryDirectory(prefix=prefix) as work:
         root = Path(work)
         unpack(archive, root)
         stage = root / archive.stem
@@ -123,7 +126,7 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
             subprocess.run(
                 ["codesign", "--verify", "--deep", str(stage / "desktop/Makotsu.app")], check=True
             )
-        if gui and platform.system() == "Linux" and os.getenv("GITHUB_ACTIONS") == "true":
+        if gui and linux and os.getenv("GITHUB_ACTIONS") == "true":
             # GitHub 的临时测试机没有为自带 Electron 程序放开用户命名空间。
             helper = stage / "desktop/chrome-sandbox"
             subprocess.run(["sudo", "chown", "root:root", str(helper)], check=True)

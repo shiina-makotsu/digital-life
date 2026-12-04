@@ -35,6 +35,8 @@ sh ./run.sh
 
 默认使用 `python3.12`。也可以用环境变量 `DIGITAL_LIFE_PYTHON` 指定 Python 3.12 的路径。桌面需要系统的图形会话和 Electron 运行所需的系统库。macOS 桌面程序使用临时签名。
 
+Linux 采用系统的 Chromium 沙箱。使用 SUID 沙箱宿主时，选择没有空格的安装路径。更新后，软件会继续使用原安装中由管理员配置且内容一致的沙箱宿主。 [Electron 的 Linux 路径限制](https://github.com/electron/electron/issues/44414)
+
 ## 桌面插件与启动选项
 
 启动器自动迁移数据库、初始化缺失的本地测试配置，并同时运行接入服务和角色运行器。首次只启动桌宠。打开 `http://127.0.0.1:8765/settings`，用 `.env` 中的所有者令牌进入「展示插件」。
@@ -78,3 +80,7 @@ Windows 的「生活壁纸」打开预览。系统壁纸由托盘菜单单独开
 使用 CPython 3.12、uv 和 Node.js 24。先执行 `npm ci --prefix clients/desktop`，再运行 `python packaging/build_release.py`，Windows 构建还需要 .NET 8 SDK。输出在 `dist/releases/`。为新版本在 `packaging/release-notes/v<版本>.md` 写好更新说明、下载链接和迁移步骤。Release packages 工作流在四种目标环境通过包内验收后上传 ZIP、SHA-256 和说明，并将版本设为 GitHub 最新发布。更新器按版本和平台选 ZIP，发布后需使用新的版本号分发后续改动。
 
 发布 CI 使用 PostgreSQL 16 验证每个平台。Intel Mac 的加密依赖 wheel 由发布 CI 从锁定源码构建，打包时记录其哈希。用户安装时直接使用包内 wheel。
+
+## 参考资料
+
+1. Electron. [Failed to execvp when chrome-sandbox has SUID bit and space in the install path](https://github.com/electron/electron/issues/44414). Issue #44414.

@@ -11,6 +11,7 @@ import secrets
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -285,6 +286,26 @@ def sync_desktop(
         )
 
 
+def reuse_linux_sandbox() -> None:
+    if not sys.platform.startswith("linux") or CONFIG_ROOT == ROOT:
+        return
+    previous = CONFIG_ROOT / "desktop" / "chrome-sandbox"
+    candidate = ROOT / "desktop" / "chrome-sandbox"
+    if not previous.is_file() or not candidate.is_file() or candidate.is_symlink():
+        return
+    mode = previous.stat()
+    # 原安装已经配置系统沙箱时，更新可继续使用字节一致的同一个宿主。
+    if (
+        mode.st_uid == 0
+        and mode.st_mode & stat.S_ISUID
+        and previous.read_bytes() == candidate.read_bytes()
+    ):
+        link = candidate.with_name(".configured-chrome-sandbox")
+        link.unlink(missing_ok=True)
+        link.symlink_to(previous)
+        link.replace(candidate)
+
+
 def start(info: dict, *, headless: bool, channel_config: str | None) -> None:
     environment = desktop_environment()
     environment.update(DL_UPDATE_DIR=str(UPDATE_DIR), DL_RELEASE_VERSION=info["version"])
@@ -292,13 +313,21 @@ def start(info: dict, *, headless: bool, channel_config: str | None) -> None:
     owner = environment.get("DL_FIXTURE_OWNER_TOKEN")
     if not owner:
         raise SystemExit("Initialize .env or set DL_FIXTURE_OWNER_TOKEN before starting.")
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=1):
+    # Windows 上连接不存在的端口可能超时，直接检查本地监听地址能否绑定。
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        if os.name != "nt":
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind(("127.0.0.1", port))
+        except OSError as error:
             raise SystemExit(
-                f"Port {port} is already in use. Stop the previous API or choose DL_PORT."
-            )
-    except ConnectionRefusedError:
-        pass
+                f"Cannot bind API port {port}. Stop the previous API or choose DL_PORT."
+            ) from error
+    if not headless:
+        try:
+            reuse_linux_sandbox()
+        except OSError:
+            print("Could not reuse the configured Linux sandbox.", file=sys.stderr, flush=True)
     migrate(environment)
     run(entrypoint("seed"), "--desktop-defaults", env=environment, cwd=CONFIG_ROOT)
     origin = f"http://127.0.0.1:{port}"
