@@ -9,6 +9,7 @@ import { WallpaperHost } from './wallpaper-host.js'
 import { windowsWallpaper } from './windows-wallpaper.js'
 
 app.on('window-all-closed', () => {})
+if (process.platform === 'linux') app.disableHardwareAcceleration()
 const roomPath = fileURLToPath(new URL('./room/index.html', import.meta.url))
 const baseline = {
   protocol_version: 1, connection: 'connected', snapshot: {
@@ -42,9 +43,18 @@ async function nativeRoundTrip(png) {
   return 'applied_and_restored'
 }
 
+async function capture(projection) {
+  try { return await wallpaperImage(roomPath, projection) }
+  catch (error) {
+    // 虚拟显示器有时错过第一帧。用新窗口再验一次，持续失败仍由测试报告。
+    if (process.platform !== 'linux' || error.message !== 'wallpaper_frame_timeout') throw error
+    return wallpaperImage(roomPath, projection)
+  }
+}
+
 void app.whenReady().then(async () => {
-  const reading = await wallpaperImage(roomPath, baseline)
-  const imported = await wallpaperImage(roomPath, { ...baseline,
+  const reading = await capture(baseline)
+  const imported = await capture({ ...baseline,
     scene_image: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAY0lEQVR4nO3PQQ3AIADAQEAtepCDuongcVnSU9DOe/b4s6UDXjWgNaA1oDWgNaA1oDWgNaA1oDWgNaA1oDWgNaA1oDWgNaA1oDWgNaA1oDWgNaA1oDWgNaA1oDWgNaA1oDWgfW+sAjTaOuO/AAAAAElFTkSuQmCC',
     snapshot: { ...baseline.snapshot, scene: {
       scene_id: 'smoke-room', name: '导入场景', revision: 2, sprite_scale: 30,
@@ -52,7 +62,7 @@ void app.whenReady().then(async () => {
       anchors: { center: { x: 64, y: 82 }, desk: { x: 58, y: 85 } },
     } },
   })
-  const sleeping = await wallpaperImage(roomPath, { ...baseline, snapshot: { ...baseline.snapshot,
+  const sleeping = await capture({ ...baseline, snapshot: { ...baseline.snapshot,
     sleep_phase: 'sleeping', world_period: 'night', state_revision: 16,
   } })
   assert.equal(reading.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')

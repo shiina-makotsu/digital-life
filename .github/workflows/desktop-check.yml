@@ -64,11 +64,12 @@ jobs:
           sudo chown root:root "$helper"
           sudo chmod 4755 "$helper"
       - run: ${{ matrix.display }}node smoke.js --plugins --packaged
+      - run: ${{ matrix.display }}npm exec -- electron smoke-desktop-files-app.js
       - run: ${{ matrix.display }}npm exec -- electron smoke-wallpaper-app.js
         env:
           DL_WALLPAPER_COM_ROUND_TRIP: '1'
-      - run: ${{ matrix.display }}npm exec -- electron smoke-desktop-files-app.js
       - name: Attach actual Electron screenshots
+        if: success() || failure()
         uses: actions/upload-artifact@v4
         with:
           name: desktop-acceptance-${{ matrix.runner }}

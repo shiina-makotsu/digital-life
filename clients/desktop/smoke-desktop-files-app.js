@@ -165,8 +165,12 @@ void app.whenReady().then(async () => {
     commit:process.env.GITHUB_SHA || null}, null, 2) + '\n')
   stop.abort()
   window.destroy()
-  await rm(local, {recursive:true, force:true})
   console.log('Desktop file UI, local authorization, native move and system trash verified.', JSON.stringify(native))
+  await rm(testDesktop, {recursive:true, force:true})
+  // Windows 会一直占用此进程的 Chromium 配置数据库，测试机退出后再清理这些临时数据。
+  await rm(local, {recursive:true, force:true}).catch(error => {
+    if (process.platform !== 'win32' || !['EBUSY','EPERM','EACCES'].includes(error.code)) throw error
+  })
   app.exit(0)
 }).catch(async error => {
   stop.abort()
