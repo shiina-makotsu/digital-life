@@ -37,6 +37,8 @@ TABLES = (
     "memory_behavior_observations",
     "cognition_state",
     "cognition_decisions",
+    "project_documents",
+    "project_reviews",
     "delivery_channels",
     "deliveries",
     "social_agenda",

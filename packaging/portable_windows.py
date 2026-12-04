@@ -11,8 +11,6 @@ import traceback
 import webbrowser
 from pathlib import Path
 
-from digital_life.local_console import login_url
-
 ROOT = Path(__file__).resolve().parent
 
 
@@ -107,6 +105,8 @@ def start_application(directory: Path) -> None:
     from update_manager import boot_portable
     from update_records import write_record
 
+    from digital_life.local_console import login_url
+
     console = directory / "console"
     console.mkdir(exist_ok=True)
     ready = console / "ready.json"
@@ -158,10 +158,13 @@ def main() -> None:
         directory.mkdir(parents=True, exist_ok=True)
         with (directory / "startup.log").open("a", encoding="utf-8") as log:
             sys.stdout = sys.stderr = log
+            failure = directory / "startup.failed"
+            failure.unlink(missing_ok=True)
             try:
                 start_application(directory)
             except (Exception, SystemExit):
                 traceback.print_exc(file=log)
+                failure.touch()
                 raise
     except (Exception, SystemExit):
         message = (

@@ -98,8 +98,27 @@ def main() -> None:
         def start():
             # 和双击使用同一个 EXE，/S 只代替首次确认。
             subprocess.run([str(program), "/S"], env=environment, check=True, timeout=180)
+
+            extracted = list(home.glob("app/*/payload.ready"))
+            assert len(extracted) == 1, f"Unexpected extraction state: {extracted}"
+            python = extracted[0].parent / "runtime" / "python" / "python.exe"
+            check = subprocess.run(
+                [str(python), "-c", "import ctypes, digital_life.local_console, launcher, psycopg"],
+                env=environment,
+                cwd=extracted[0].parent,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            assert check.returncode == 0, (check.returncode, check.stdout, check.stderr)
+
+            def ready_or_failed():
+                if (data / "startup.failed").exists():
+                    raise AssertionError("The bundled launcher reported a startup error.")
+                return json.loads(ready.read_text(encoding="utf-8"))
+
             return wait_for(
-                lambda: json.loads(ready.read_text(encoding="utf-8")),
+                ready_or_failed,
                 "portable EXE did not start",
             )
 
@@ -127,6 +146,14 @@ def main() -> None:
             live = start()
             origin = live["origin"]
             request = unlock(origin)
+            persisted = request(
+                "/console/api/projects",
+                {
+                    "title": "Portable setup verification",
+                    "version": 1,
+                    "markdown": "# Test document",
+                },
+            )
             port_info = (data / "postgres16" / "postmaster.pid").read_bytes()
             python = next(home.glob("app/*/runtime/python/python.exe"))
             desktop = data / "desktop" / "runtime" / "desktop.json"
@@ -142,6 +169,7 @@ def main() -> None:
             origin = live["origin"]
             request = unlock(origin)
             assert (data / "postgres16" / "postmaster.pid").read_bytes() != port_info
+            assert request("/console/api/projects")["documents"] == [persisted]
             request("/console/api/application/exit", {})
             wait_for(lambda: not ready.exists(), "second application did not stop")
             (acceptance / "result.json").write_text(
@@ -157,12 +185,14 @@ def main() -> None:
                 encoding="utf-8",
             )
         except Exception:
-            (data / "console" / "exit").touch()
-            wait_for(lambda: not ready.exists(), "application could not stop", seconds=45)
+            if (data / "console").is_dir():
+                (data / "console" / "exit").touch()
             for diagnostic in ("startup.log", "postgres.log"):
                 path = data / diagnostic
                 if path.is_file():
                     print(path.read_text(encoding="utf-8", errors="replace")[-7000:])
+            if ready.exists():
+                wait_for(lambda: not ready.exists(), "application could not stop", seconds=45)
             raise
 
 

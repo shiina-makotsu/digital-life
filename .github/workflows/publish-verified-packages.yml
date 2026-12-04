@@ -63,5 +63,8 @@ jobs:
             (cd dist/releases && sha256sum --check "$base.sha256")
             assets+=("dist/releases/$base" "dist/releases/$base.sha256")
           done
+          portable="digital-life-$version-windows-x86_64-portable.exe"
+          (cd dist/releases && sha256sum --check "$portable.sha256")
+          assets+=("dist/releases/$portable" "dist/releases/$portable.sha256")
           gh release create "$tag" "${assets[@]}" --target "$GITHUB_SHA" \
             --title "Digital Life $tag" --latest --notes-file "packaging/release-notes/$tag.md"

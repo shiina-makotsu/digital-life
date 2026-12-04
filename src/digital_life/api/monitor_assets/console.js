@@ -36,6 +36,9 @@ const errors = {
   chatgpt_plan_permission: 'ChatGPT 套餐推理权限不可用，请检查授权。',
   chatgpt_plan_account_changed: 'ChatGPT 账号已切换，请刷新人设页面。',
   chatgpt_plan_unavailable: 'ChatGPT 套餐服务暂时不可用，请稍后重试。',
+  project_version_exists: '这个项目版本已存在。文档有修改时，请使用新版本号。',
+  project_grant_changed: '授权已变化，请刷新后再操作。',
+  project_document_invalid: '请选择 250 KB 以内的 UTF-8 Markdown 文件。',
 };
 let characterPath;
 
@@ -127,7 +130,9 @@ function drawTimeline(life) {
     const {type, data} = event;
     const label = type === 'activity.changed' || type === 'room.background_changed'
       ? activityName(data.kind) + ' · ' + (activityStatuses[data.status] || '状态变化')
-      : type === 'sleep.changed' ? sleepLabels[data.phase] : runtimeLabels[data.status];
+      : type === 'room.action_result'
+        ? activityName(data.activity_kind) + ' · ' + ({started: '已执行', resumed: '已续做', paused: '已暂停', completed: data.summary || '已完成'}[data.result])
+        : type === 'sleep.changed' ? sleepLabels[data.phase] : runtimeLabels[data.status];
     const row = node('li');
     const time = node('time', formatTime(event.occurred_at, life.world_timezone, {
       month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit',
@@ -426,12 +431,69 @@ async function loadServer() {
   el('server-workspace').hidden = false;
 }
 
+async function loadProjects() {
+  const path = '/console/api/projects';
+  async function refresh() {
+    const {documents, actions} = await request(path);
+    const entries = documents.map(item => {
+      const row = node('article', '', 'list-item');
+      row.append(node('strong', `${item.title} · 第 ${item.version} 版`),
+        node('span', item.authorized ? '已授权检查' : '授权已撤回', 'subtle'));
+      if (item.authorized) row.append(button('撤回授权', '撤回文档检查授权', async () => {
+        await request(path + '/' + item.project_key + '/revoke', {
+          method: 'POST', body: {version: item.version, revision: item.revision},
+        });
+        await refresh();
+      }));
+      return row;
+    });
+    el('project-documents').replaceChildren(...(entries.length ? entries : [node('p', '暂无已导入的文档。', 'subtle')]));
+    const receipts = actions.map(action => {
+      const row = node('article', '', 'list-item');
+      const operation = action.action === 'footnotes' ? '检查脚注' : '检查目录';
+      row.append(node('strong', `${action.title} · 第 ${action.version} 版 · ${operation}`));
+      const result = action.result;
+      if (action.status === 'completed') {
+        row.append(node('p', action.action === 'footnotes'
+          ? `${result.references} 处引用，${result.definitions} 条定义`
+          : `${result.headings} 处标题，${result.level_jumps} 次层级跳跃`));
+        if (result.missing?.length) row.append(node('p', '缺少定义 · ' + result.missing.join('、')));
+        if (result.duplicate?.length) row.append(node('p', '重复定义 · ' + result.duplicate.join('、')));
+        row.append(node('small', '回执 ' + result.receipt_event_id, 'subtle'));
+      } else {
+        row.append(node('p', action.status === 'pending' ? '等待检查' : '安排或授权发生变化，检查已取消。'));
+      }
+      return row;
+    });
+    el('project-results').replaceChildren(...(receipts.length ? receipts : [node('p', '暂无检查结果。', 'subtle')]));
+  }
+  const form = el('project-import');
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    void act(async () => {
+      const file = form.elements.document.files[0];
+      if (!file || file.size > 250000) throw Error(errors.project_document_invalid);
+      const markdown = new TextDecoder('utf-8', {fatal: true}).decode(await file.arrayBuffer());
+      await request(path, {
+        method: 'POST',
+        body: {title: form.elements.title.value, version: Number(form.elements.version.value), markdown},
+      });
+      form.reset();
+      notice('已授权检查。可以在桌宠对话中告诉她项目版本和下一步。');
+      await refresh();
+    }, event.submitter);
+  });
+  el('project-refresh').addEventListener('click', event => void act(refresh, event.currentTarget));
+  await refresh();
+}
+
 async function start() {
   const session = await window.consoleSession;
   if (!session) return;
   characterPath = '/v1/characters/' + encodeURIComponent(session.character_id);
   const handlers = {
     overview: loadOverview, plugins: loadPlugins, skills: loadSkills, server: loadServer,
+    projects: loadProjects,
     scenes: () => loadScenes(session, {request, act, notice, disabledPage}),
     persona: () => loadPersona(session, {request, act, notice}),
   };

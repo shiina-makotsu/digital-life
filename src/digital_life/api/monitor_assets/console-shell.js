@@ -10,6 +10,7 @@
     ['settings', '/console/settings', '⚙', '模型设置', flags.integrations === '1'],
     ['accounts', '/console/accounts', '♧', '账号与会话', flags.integrations === '1'],
     ['scenes', '/console/scenes', '◇', '场景', flags.presentation === '1'],
+    ['projects', '/console/projects', '▤', '项目', flags.presentation === '1'],
     ['plugins', '/console/plugins', '▦', '插件'],
     ['skills', '/console/skills', '✧', 'Skill'],
     ['server', '/console/server', '≋', '服务器管理'],

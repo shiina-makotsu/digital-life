@@ -146,7 +146,15 @@ def run(*args: str, env: dict[str, str] | None = None, cwd: Path = ROOT) -> None
             cwd=cwd,
             env=env,
             check=True,
-            **({"creationflags": subprocess.CREATE_NO_WINDOW} if PORTABLE else {}),
+            **(
+                {
+                    "creationflags": subprocess.CREATE_NO_WINDOW,
+                    "stdout": sys.stdout,
+                    "stderr": sys.stderr,
+                }
+                if PORTABLE
+                else {}
+            ),
         )
     except KeyboardInterrupt:
         raise SystemExit(130) from None
@@ -226,6 +234,7 @@ def spawn(
         stdin=subprocess.PIPE if stop_via_pipe else subprocess.DEVNULL,
         start_new_session=os.name != "nt",
         creationflags=flags,
+        **({"stdout": sys.stdout, "stderr": sys.stderr} if PORTABLE else {}),
     )
 
 
@@ -408,7 +417,10 @@ def start(info: dict, *, headless: bool, channel_config: str | None, console_rea
         except OSError:
             print("Could not reuse the configured Linux sandbox.", file=sys.stderr, flush=True)
     migrate(environment)
-    run(*entrypoint("seed"), "--desktop-defaults", env=environment, cwd=CONFIG_ROOT)
+    seed_flags = (
+        ("--desktop-defaults", "--start-local-life") if PORTABLE else ("--desktop-defaults",)
+    )
+    run(*entrypoint("seed"), *seed_flags, env=environment, cwd=CONFIG_ROOT)
     origin = f"http://127.0.0.1:{port}"
     url = origin + CHARACTER
     browser = build_opener(ProxyHandler({}), NoRedirect())

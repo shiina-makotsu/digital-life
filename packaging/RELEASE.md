@@ -84,11 +84,11 @@ Windows 的「生活壁纸」打开预览。在「插件」开启「场景」后
 
 ## 验证下载
 
-把 `.zip.sha256` 中的 SHA-256 与下载文件对比。Windows 可用 PowerShell 的 `Get-FileHash <文件名> -Algorithm SHA256`，Linux 可用 `sha256sum -c <文件名>.sha256`，macOS 可用 `shasum -a 256 -c <文件名>.sha256`。
+下载旁边的 `.sha256` 可验证 EXE 或 ZIP。Windows 可用 PowerShell 的 `Get-FileHash <文件名> -Algorithm SHA256`，Linux 可用 `sha256sum -c <文件名>.sha256`，macOS 可用 `shasum -a 256 -c <文件名>.sha256`。双击启动时无需此步骤。
 
 ## 从源码构建
 
-使用 CPython 3.12、uv 和 Node.js 24。先执行 `npm ci --prefix clients/desktop`，再运行 `python packaging/build_release.py`，Windows 构建还需要 .NET 8 SDK。输出在 `dist/releases/`。为新版本在 `packaging/release-notes/v<版本>.md` 写好更新说明、下载链接和迁移步骤。Release packages 工作流在四种目标环境通过包内验收后上传 ZIP、SHA-256 和说明，并将版本设为 GitHub 最新发布。更新器按版本和平台选 ZIP，发布后需使用新的版本号分发后续改动。
+使用 CPython 3.12、uv 和 Node.js 24。先执行 `npm ci --prefix clients/desktop`，再运行 `python packaging/build_release.py`。Windows 构建需要 .NET 8 SDK，生成便携 EXE 时额外指定 `--portable-postgres` 和 `--makensis`。输出在 `dist/releases/`。每个新版本在 `packaging/release-notes/v<版本>.md` 附上说明。各平台通过包内验收后发布 Windows EXE、四种 ZIP 以及相应 SHA-256。更新器根据当前平台和安装类型选包。
 
 发布 CI 使用 PostgreSQL 16 验证每个平台。Intel Mac 的加密依赖 wheel 由发布 CI 从锁定源码构建，打包时记录其哈希。用户安装时直接使用包内 wheel。
 

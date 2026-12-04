@@ -46,7 +46,7 @@ class Affect:
             )
         if outcome != "completed":
             return self
-        if kind in {"eat", "eat_noodles", "meal"}:
+        if kind in {"eat", "eat_noodles", "eat_meal", "meal"}:
             return replace(
                 self, hunger=_clamp(self.hunger - 0.38), mood=_clamp(self.mood + 0.12, -1, 1)
             )

@@ -1,0 +1,19 @@
+<header class="page-heading"><div><h1>项目</h1></div></header>
+<section class="section-card">
+  <div class="card-head"><h2>授权检查文档</h2></div>
+  <p class="subtle">导入 Markdown 后，Makotsu 可以通过桌宠对话按约定检查目录与脚注。</p>
+  <form id="project-import" class="console-form">
+    <label>项目名称<input name="title" required maxlength="80" placeholder="阅读表"></label>
+    <label>版本<input name="version" type="number" min="1" max="1000000" value="1" required></label>
+    <label>Markdown 文件<input name="document" type="file" accept=".md,.markdown,text/markdown,text/plain" required></label>
+    <div class="form-actions"><button type="submit" class="solid">导入并授权检查</button></div>
+  </form>
+</section>
+<section class="section-card">
+  <div class="card-head"><h2>项目文档</h2></div>
+  <div id="project-documents"></div>
+</section>
+<section class="section-card">
+  <div class="card-head"><h2>检查结果</h2><button id="project-refresh" type="button">刷新</button></div>
+  <div id="project-results"></div>
+</section>

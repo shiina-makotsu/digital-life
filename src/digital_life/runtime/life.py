@@ -11,7 +11,7 @@ from digital_life.adapters.models.mock import BudgetedMockModel
 from digital_life.adapters.models.policy import LOCAL_ACK
 from digital_life.adapters.storage.outbox import DRAFT_PURPOSE, Outbox
 from digital_life.cognition.policy import SocialTarget
-from digital_life.cognition.runtime import advance_cognition
+from digital_life.cognition.runtime import advance_cognition, choose_room_activity
 from digital_life.cognition.social import advance_social
 from digital_life.config import (
     FIXTURE_CHANNEL,
@@ -31,6 +31,12 @@ from digital_life.memory.recall import is_resume_cue, recall_project
 from digital_life.memory.store import MemoryStore
 from digital_life.memory.types import BoundMemory, MemoryCue, MemoryReference, MemoryScope
 from digital_life.plugins.scenes import read_locations
+from digital_life.runtime.project_review import (
+    OWNER_VISITOR,
+    advance_project_review,
+    queue_review,
+    requested_review,
+)
 from digital_life.runtime.store import RuntimeTransaction
 from digital_life.world.room import advance_room
 
@@ -118,7 +124,7 @@ def conversation_targets(
 
 def _incoming_reply(
     tx: RuntimeTransaction, target: SocialTarget, event_id: str
-) -> tuple[str, BoundMemory, str]:
+) -> tuple[str | None, BoundMemory, str]:
     # 先由社交策略选定会话，再读这一条来信。项目事实只在同一角色、渠道和会话内查找。
     source = (
         tx.connection.execute(
@@ -145,10 +151,16 @@ def _incoming_reply(
     phrase = source["phrase"] or ""
     scope = MemoryScope(tx.character, FIXTURE_OWNER, target.channel_id, target.conversation_id)
     person_id = source["person_id"]
+    review = (
+        requested_review(phrase)
+        if target.channel_id == FIXTURE_DESKTOP and person_id == OWNER_VISITOR
+        else None
+    )
+    cue = "继续上次那个" if review else phrase
     # 普通聊天按原路径应答，指向旧事的短句才查项目记忆。
     choice = (
-        recall_project(tx.connection, scope, MemoryCue(phrase, person_id=person_id or ""), tx.now)
-        if len(phrase) <= MAX_CUE_CHARS and is_resume_cue(phrase)
+        recall_project(tx.connection, scope, MemoryCue(cue, person_id=person_id or ""), tx.now)
+        if len(phrase) <= MAX_CUE_CHARS and is_resume_cue(cue)
         else None
     )
     records = ()
@@ -157,7 +169,10 @@ def _incoming_reply(
         item = choice.records[0]
         records = (item.reference,)
         label = (item.project_label or item.project_id or "这项工作")[:64]
-        if item.plan_state == "paused":
+        if review and queue_review(tx, scope, item, event_id, source["message_id"], review):
+            # 先持久化意图，实际执行再回复。期间改口或撤回会使旧意图失效。
+            reply = None
+        elif item.plan_state == "paused":
             until = (
                 item.resume_at.astimezone(ZoneInfo(tx.state["world_timezone"]))
                 if item.resume_at
@@ -169,6 +184,8 @@ def _incoming_reply(
             reply = f"「{label}」第 {item.project_version} 版的安排已经取消了。"
         else:
             reply = f"我记得「{label}」第 {item.project_version} 版的下一步是：{item.next_step}。"
+            if review:
+                reply += " 这次没有符合当前安排的已授权文档可供检查。"
     elif choice is not None and choice.action == "clarify":
         records = tuple(item.reference for item in choice.records)
         reply = "你说的是哪个项目、哪个版本？我想先对一下。"
@@ -209,6 +226,7 @@ def advance_life(
         cat_enabled=cat_enabled,
         game_side=game_side,
         locations=read_locations(tx.connection, tx.character),
+        dispatch=choose_room_activity,
     )
     targets = (
         conversation_targets(tx, simulated_social=simulated_social)
@@ -219,7 +237,9 @@ def advance_life(
         tx,
         model=BudgetedMockModel(tx.connection, tx.character, tx.state["mode"], tx.now),
         targets=targets,
+        social_only=True,
     )
+    advance_project_review(tx)
     if decision is None:
         return
     if decision.action.target is not None and decision.action.kind == "chat_candidate":
@@ -231,6 +251,8 @@ def _send_chat_candidate(tx: RuntimeTransaction, target: SocialTarget) -> None:
     try:
         if target.incoming_event_id is not None:
             text_value, binding, reply_to = _incoming_reply(tx, target, target.incoming_event_id)
+            if text_value is None:
+                return
             # 入站事件在写入时已有稳定标识。运行器重启或重复投递时沿用同一发件键。
             key = f"fixture-reply:{target.incoming_event_id}"
         else:

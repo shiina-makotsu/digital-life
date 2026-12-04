@@ -303,6 +303,8 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
             )
             with opener.open(request, timeout=3) as response:
                 assert response.status == 202
+                status_url = json.load(response)["status_url"]
+            return status_url.removeprefix(url.removeprefix(origin))
 
         log = stage / "combined.log"
         install_dir = stage / "desktop/installed"
@@ -433,7 +435,15 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
                 console_command(console_cookie, "prepare_shutdown")
                 offline = wait_for_state(url + "/state", owner, "offline", combined)
                 assert offline["sleep"]["phase"] == "forced_sleep"
-                console_command(console_cookie, "wake")
+                wake_operation = console_command(console_cookie, "wake")
+
+                def wake_succeeded():
+                    operation = api(wake_operation)
+                    if operation["status"] == "failed":
+                        raise RuntimeError(f"The wake command failed: {operation}")
+                    return operation["status"] == "succeeded"
+
+                wait_for("wake command completed", combined, wake_succeeded)
                 wait_for(
                     "role awake after console wake",
                     combined,

@@ -118,6 +118,19 @@ def test_core_completes_48h_without_presentation_and_reports_actual_ledger(datab
             SELECT kind, COUNT(*) FROM room_activities WHERE status = 'completed' GROUP BY kind
         """)
         ).all()
+        completed_receipts = dict(
+            connection.execute(
+                text("""
+                SELECT a.kind, COUNT(*) FROM room_activities a
+                JOIN cognition_decisions d ON d.character_id=a.character_id
+                  AND d.decision_id=a.decision_id AND d.kind=a.kind
+                JOIN events e ON e.character_id=a.character_id
+                  AND e.data->>'decision_id'=d.decision_id AND e.data->>'activity_id'=a.activity_id
+                WHERE a.status='completed' AND e.type='room.action_result' AND e.data->>'result'='completed'
+                GROUP BY a.kind
+            """)
+            ).all()
+        )
         sleep_cycles = connection.execute(
             text("SELECT COUNT(*) FROM sleep_settlements WHERE ended_at > started_at")
         ).scalar_one()
@@ -138,6 +151,7 @@ def test_core_completes_48h_without_presentation_and_reports_actual_ledger(datab
         ).scalar_one()
 
     activities = dict(completed)
+    assert completed_receipts == activities
     assert [item["revision"] for item in checkpoints] == [1, 2, 3, 4, 5]
     assert [item["day"] for item in checkpoints] == ["2026-12-03"] * 3 + ["2026-12-04"] * 2
     assert sleep_cycles == 2 and inbox == len(CHANNELS) * len(inbound_minutes)

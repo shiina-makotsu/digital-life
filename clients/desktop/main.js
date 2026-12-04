@@ -268,7 +268,8 @@ function trayMenu() {
       ...(wallpaperStatus === 'restore_pending' ? [{ label: '重试恢复原壁纸', enabled: !wallpaperTransition,
         click: () => changeWallpaper(false) }] : []),
     ] : []),
-    ...(fixtureChat ? [{ label: '聊天演练', click: () => showSurface('chat') }] : []),
+    ...(fixtureChat ? [{ label: process.env.DL_LOCAL_CONSOLE_DIR ? '和 Makotsu 聊天' : '聊天演练',
+      click: () => showSurface('chat') }] : []),
     ...(hasPet ? [{
       label: '桌宠点击穿透',
       type: 'checkbox',

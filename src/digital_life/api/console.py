@@ -16,6 +16,7 @@ from digital_life.api.channel_accounts import mount_channel_accounts
 from digital_life.api.chatgpt_plan import mount_chatgpt_plan
 from digital_life.api.console_auth import ConsoleSessions, LocalTicket, LoginForm
 from digital_life.api.model_settings import Form
+from digital_life.api.project_documents import mount_project_documents
 from digital_life.api.server_management import mount_server_management
 from digital_life.cursors import CursorScope
 from digital_life.errors import ApplicationError
@@ -40,6 +41,7 @@ PAGES = {
     "skills": "Skill",
     "server": "服务器管理",
     "scenes": "场景",
+    "projects": "项目",
 }
 SCENE_FILES = {
     "index.html": "text/html",
@@ -104,6 +106,8 @@ def mount_console(
 
     browser = Depends(require_session)
     mount_server_management(app, require_session, repository, clock)
+    if settings.life_enabled:
+        mount_project_documents(app, repository, require_session)
     if settings.integrations_enabled:
         mount_channel_accounts(app, require_session, repository, settings, managed)
         mount_chatgpt_plan(app, sessions, require_session)
@@ -167,7 +171,7 @@ def mount_console(
     @app.get("/console/{page}", include_in_schema=False)
     def pane(page: str) -> Response:
         if page in PAGES and page != "overview":
-            if page == "scenes" and not settings.life_enabled:
+            if page in {"scenes", "projects"} and not settings.life_enabled:
                 raise ApplicationError(404, "not_found")
             return view(page)
         if page in {"settings", "accounts", "updates"}:

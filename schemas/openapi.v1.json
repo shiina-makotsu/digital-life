@@ -10540,6 +10540,7 @@
             "enum": [
               "activity.changed",
               "room.background_changed",
+              "room.action_result",
               "sleep.changed",
               "runtime.status_changed",
               "runtime.restored"
@@ -10588,6 +10589,33 @@
               "properties": {
                 "data": {
                   "$ref": "#/components/schemas/LifeActivity"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "room.action_result"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "decision_id": {"type": "string", "minLength": 1},
+                    "activity_id": {"type": "string", "minLength": 1},
+                    "activity_kind": {"type": "string"},
+                    "result": {"enum": ["started", "resumed", "paused", "completed"]},
+                    "summary": {"type": ["string", "null"]}
+                  },
+                  "required": ["decision_id", "activity_id", "activity_kind", "result", "summary"]
                 }
               }
             }

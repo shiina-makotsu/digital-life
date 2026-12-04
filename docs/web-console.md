@@ -1,6 +1,6 @@
 # Web 控制台
 
-桌面启动包会在启动服务后打开控制台。本机入口是 [http://127.0.0.1:8765/console](http://127.0.0.1:8765/console)。服务器使用同一页面，可以用 `start --headless` 运行接入服务和角色运行器。页面使用独立的 `/login`，输入 `.env` 的 `DL_FIXTURE_OWNER_TOKEN` 和角色 ID，发布包内置的角色 ID 为 `test-roommate`。
+Windows 便携 EXE 会打开控制台并以一次性本机凭据登录。其他本机包默认打开 `http://127.0.0.1:8765/console`。服务器使用同一页面，可以用 `start --headless` 运行接入服务和角色运行器。通过独立的 `/login` 输入 `.env` 的 `DL_FIXTURE_OWNER_TOKEN` 和角色 ID，发布包内置的角色 ID 为 `test-roommate`。
 
 ## 页面与状态
 
@@ -11,6 +11,7 @@
 | `/console/settings` | 自定义供应商、预设、模型发现、批量选择、角色部位绑定，以及图片、音频、视频能力测试。沿用现有模型设置和权限。 |
 | `/console/accounts` | Telegram 与 OneBot 配置、连接诊断、会话白名单、存档与供应商返回的思考字段。 |
 | `/console/scenes` | 导入地点、识别或手动确认物品，设置角色位置和优先活动地点。 |
+| `/console/projects` | 导入并授权检查指定版本的 Markdown，查看检查结果与回执，撤回文档授权。 |
 | `/console/plugins` | 管理桌宠、壁纸、场景、服务器管理、账号连接和 Skill 库。桌宠及壁纸支持卸载与重装。 |
 | `/console/skills` | 创建、编辑及启停 Markdown Skill，可以从本机读取 SKILL.md。 |
 | `/console/server` | 角色运行状态、接入服务运行时长、模型用量、运行模式、启动、休眠、停止和每轮模型调用上限。 |
@@ -28,6 +29,14 @@
 | [房间画面](images/console-room.png) | [桌面活动投影](images/console-desktop.png) |
 
 [独立登录页](images/console-login.png) · [服务器管理及步数限制](images/console-server.png)
+
+## 接着做项目
+
+1. 在「项目」导入 UTF-8 Markdown，填项目名称和版本，再点「导入并授权检查」。
+2. 打开桌宠对话，说明已确认的下一步，例如「阅读表第二版，下一步核对脚注」。
+3. 之后再说「那就先查脚注」。她在同一个本机会话里续接已确认的项目，从上传的第二版正文统计脚注，检查缺定义和重复定义。检查目录时会统计 Markdown 标题及其层级跳跃。项目面板和回复使用同一次实际检查结果。
+
+一次检查绑定文档授权修订、对话来源和下一步修订。执行前改成其他步骤、删除来源或撤回授权，会取消旧安排。项目不明确时会问一句。导入内容保存在本机数据库，执行器仅检查导入的正文。虚拟房间与已连通的聊天账号可继续各自的生活和对话。 [记忆规则](memory-learning.md) · [可执行回放](../tests/integration/test_project_review.py)
 
 ## 人设管理
 
@@ -87,6 +96,8 @@ life.example.com {
 | --- | --- | --- |
 | `/console/api/session` | GET、POST、DELETE | 当前角色和版本，或以 `character_id` / `token` 登录，以及退出 |
 | `/console/api/snapshot` | GET | `life`、`display`、`mode`、`wellbeing` |
+| `/console/api/projects` | GET、POST | 已授权文档与检查回执，导入 `title`、`version` 和 `markdown` |
+| `/console/api/projects/{project_key}/revoke` | POST | 按 `version`、`revision` 撤回该版检查授权 |
 | `/console/api/plugins` | GET | 内置插件状态 |
 | `/console/api/plugins/{plugin_id}` | PUT | `enabled`、`if_revision` |
 | `/console/api/server` | GET | 状态、模式、运行时长及调用上限 |

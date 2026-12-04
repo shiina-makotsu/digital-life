@@ -33,6 +33,8 @@ def life_event_view(row: RowMapping) -> dict:
     raw = row["data"]
     if kind in ("activity.changed", "room.background_changed"):
         data = activity_view(raw)
+    elif kind == "room.action_result":
+        data = raw
     elif kind == "sleep.changed":
         data = {"phase": raw["phase"]}
     else:
@@ -70,7 +72,7 @@ def read_life_page(
         SELECT sequence, event_id, type, occurred_at, recorded_at, state_revision, data
         FROM events
         WHERE character_id = :character AND sequence > :position AND sequence <= :high
-          AND channel_id IS NULL AND type IN ('activity.changed', 'room.background_changed',
+          AND channel_id IS NULL AND type IN ('activity.changed', 'room.background_changed', 'room.action_result',
               'sleep.changed', 'runtime.status_changed', 'runtime.restored')
         ORDER BY sequence {order} LIMIT :limit
         """),

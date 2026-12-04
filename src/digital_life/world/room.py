@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
@@ -32,6 +33,14 @@ from digital_life.world.policy import (
     has_materials,
     sleep_period,
 )
+
+
+@dataclass(frozen=True)
+class ActivityIntent:
+    kind: str
+    key: str = ""
+    resume: dict | None = None
+    interrupt: dict | None = None
 
 
 @dataclass
@@ -237,15 +246,16 @@ class Room:
         activity["location_id"] = location
         self.publish(activity)
 
-    def available(self, kind: str) -> bool:
+    def available(self, kind: str, *, releasing: str | None = None) -> bool:
         resources = list(ACTIVITIES[kind].resources)
         return not self.tx.connection.execute(
             text("""
             SELECT 1 FROM room_resource_claims
             WHERE character_id = :character AND resource = ANY(CAST(:resources AS text[]))
+              AND activity_id IS DISTINCT FROM :releasing
             LIMIT 1
             """),
-            {"character": self.tx.character, "resources": resources},
+            {"character": self.tx.character, "resources": resources, "releasing": releasing},
         ).scalar_one_or_none()
 
     def claim(self, activity: dict) -> None:
@@ -306,7 +316,47 @@ class Room:
         else:
             self.tx.emit("room.background_changed", view, self.tx.change())
 
-    def start(self, kind: str, key: str) -> bool:
+    def can_execute(self, intent: ActivityIntent) -> bool:
+        kind = intent.kind
+        releasing = intent.interrupt["activity_id"] if intent.interrupt else None
+        if (
+            self.tx.state["sleep_phase"] != "awake"
+            or not self.allows(kind)
+            or not self.available(kind, releasing=releasing)
+        ):
+            return False
+        if intent.resume is not None:
+            return intent.resume["status"] == "paused"
+        if not has_materials(self.inventory, kind) or (
+            kind == "assemble_model"
+            and self.objects["model_kit"] is None
+            and not self.inventory["model_kits"]
+        ):
+            return False
+        return (
+            self.tx.connection.execute(
+                text("""
+                SELECT 1 FROM room_activities WHERE character_id=:character AND action_key=:key
+            """),
+                {"character": self.tx.character, "key": intent.key},
+            ).scalar_one_or_none()
+            is None
+        )
+
+    def execute(self, intent: ActivityIntent, decision_id: str | None = None) -> bool:
+        if not self.can_execute(intent):
+            return False
+        if intent.interrupt is not None:
+            self.pause(intent.interrupt)
+        if intent.resume is not None:
+            return self.resume(intent.resume, decision_id=decision_id)
+        started = self.start(intent.kind, intent.key, decision_id=decision_id)
+        if started and intent.kind in LEISURE:
+            local = self.tx.now.astimezone(ZoneInfo(self.tx.state["world_timezone"]))
+            self.objects["leisure_slot"] = f"{local.date().isoformat()}:{local.hour // 2}"
+        return started
+
+    def start(self, kind: str, key: str, *, decision_id: str | None = None) -> bool:
         spec = ACTIVITIES[kind]
         first_assembly = kind == "assemble_model" and self.objects["model_kit"] is None
         if (
@@ -320,8 +370,10 @@ class Room:
             self.tx.connection.execute(
                 text("""
             INSERT INTO room_activities (
-                character_id, activity_id, action_key, kind, lane, status, started_at, due_at, location_id
-            ) VALUES (:character, :activity, :key, :kind, :lane, 'running', :now, :due, :location)
+                character_id, activity_id, action_key, kind, lane, status, started_at,
+                due_at, location_id, decision_id
+            ) VALUES (:character, :activity, :key, :kind, :lane, 'running', :now, :due,
+                :location, :decision)
             ON CONFLICT (character_id, action_key) DO NOTHING RETURNING *
             """),
                 {
@@ -333,6 +385,7 @@ class Room:
                     "now": self.tx.now,
                     "due": self.tx.now + timedelta(seconds=spec.duration),
                     "location": self.activity_location(kind),
+                    "decision": decision_id,
                 },
             )
             .mappings()
@@ -362,6 +415,7 @@ class Room:
                 },
             )
         self.publish(activity)
+        self.record_action_result(activity, "started")
         return True
 
     def pause(self, activity: dict) -> None:
@@ -375,8 +429,9 @@ class Room:
         self.release(activity)
         activity["status"] = "paused"
         self.publish(activity)
+        self.record_action_result(activity, "paused")
 
-    def resume(self, activity: dict) -> bool:
+    def resume(self, activity: dict, *, decision_id: str | None = None) -> bool:
         spec = ACTIVITIES[activity["kind"]]
         kind = activity["kind"]
         if not self.allows(kind) or not self.available(kind):
@@ -391,7 +446,8 @@ class Room:
             duration = (TOTAL_FRAMES - game["frame"]) * FRAME_PERIOD
         self.tx.connection.execute(
             text("""
-            UPDATE room_activities SET status = 'running', due_at = :due, location_id = :location
+            UPDATE room_activities SET status = 'running', due_at = :due, location_id = :location,
+                decision_id=COALESCE(:decision, decision_id)
             WHERE character_id = :character AND activity_id = :activity AND status = 'paused'
             """),
             {
@@ -399,12 +455,30 @@ class Room:
                 "activity": activity["activity_id"],
                 "due": self.tx.now + duration,
                 "location": location,
+                "decision": decision_id,
             },
         )
         self.claim(activity)
         activity.update(status="running", location_id=location)
+        if decision_id is not None:
+            activity["decision_id"] = decision_id
         self.publish(activity)
+        self.record_action_result(activity, "resumed")
         return True
+
+    def record_action_result(self, activity: dict, result: str) -> None:
+        if activity.get("decision_id"):
+            self.tx.emit(
+                "room.action_result",
+                {
+                    "decision_id": activity["decision_id"],
+                    "activity_id": activity["activity_id"],
+                    "activity_kind": activity["kind"],
+                    "result": result,
+                    "summary": activity["result_summary"],
+                },
+                self.tx.state["state_revision"],
+            )
 
     def change_inventory(self, delta: dict, activity: dict) -> None:
         for item, change in delta.items():
@@ -438,6 +512,7 @@ class Room:
         self.release(activity)
         activity.update(status="completed", result_summary=summary)
         self.publish(activity)
+        self.record_action_result(activity, "completed")
 
     def record_operation(self, activity: dict, phase: str, result: dict) -> None:
         location = activity["location_id"]
@@ -447,6 +522,7 @@ class Room:
             {
                 "activity_id": activity["activity_id"],
                 "activity_kind": activity["kind"],
+                **({"decision_id": activity["decision_id"]} if activity.get("decision_id") else {}),
                 "environment": "virtual_desktop"
                 if location == DESKTOP_LOCATION
                 else "virtual_room",
@@ -539,12 +615,17 @@ class Room:
         return summary
 
 
+def execute_first(room: Room, choices: tuple[ActivityIntent, ...]) -> bool:
+    return any(room.execute(choice) for choice in choices)
+
+
 def advance_room(
     tx: RuntimeTransaction,
     *,
     cat_enabled=False,
     game_side: Literal["left", "right"] = "left",
     locations: Locations | None = None,
+    dispatch: Callable[[Room, tuple[ActivityIntent, ...]], bool] = execute_first,
 ) -> None:
     room = Room.load(tx)
     room.game_side = game_side
@@ -586,7 +667,7 @@ def advance_room(
                 room.pause(active)
             tx.sleep("sleeping")
         else:
-            advance_awake(room, local, active, cat_enabled=cat_enabled)
+            advance_awake(room, local, active, cat_enabled=cat_enabled, dispatch=dispatch)
     after = json_value(
         (room.inventory, room.body, room.project, room.objects, utc_text(room.last_meter_at))
     )
@@ -594,19 +675,27 @@ def advance_room(
         room.save()
 
 
-def advance_awake(room: Room, local: datetime, active: dict | None, *, cat_enabled=False) -> None:
+def advance_awake(
+    room: Room,
+    local: datetime,
+    active: dict | None,
+    *,
+    cat_enabled=False,
+    dispatch=execute_first,
+) -> None:
     day = local.date().isoformat()
     game_enabled = room.tx.state["mode"] != "brain_only"
-    resumed_background = any(
-        room.resume(item)
+    background_choices = tuple(
+        ActivityIntent(item["kind"], resume=item)
         for item in room.activities("background", "paused")
         if room.allows(item["kind"])
     )
+    resumed_background = bool(background_choices) and dispatch(room, background_choices)
     background = None if resumed_background else choose_background(room, local, allows=room.allows)
     if background:
         purpose = "tea" if room.objects["meal_day"] == day else "meal"
         if purpose == "tea" or not room.meal_in_progress():
-            room.start(background, f"{background}:{day}:{purpose}")
+            dispatch(room, (ActivityIntent(background, f"{background}:{day}:{purpose}"),))
     if active and active["kind"] == "game":
         game = room.objects["game"]
         changed = progress_game(game, room.tx.now)
@@ -636,7 +725,6 @@ def advance_awake(room: Room, local: datetime, active: dict | None, *, cat_enabl
             "feed_cat",
         ):
             return
-        room.pause(active)
     paused = [
         item
         for item in room.activities("primary", "paused")
@@ -648,10 +736,7 @@ def advance_awake(room: Room, local: datetime, active: dict | None, *, cat_enabl
     waiting = next((item for item in paused if item["kind"] == desired), None)
     if waiting is None and paused and (desired is None or desired == "clean" or desired in LEISURE):
         waiting = paused[0]
-    if waiting and room.resume(waiting):
-        return
-    if desired is None:
-        return
+    choices = [ActivityIntent(waiting["kind"], resume=waiting, interrupt=active)] if waiting else []
     if desired == "draft":
         key = f"draft:{len(room.project['checkpoints']) + 1}"
     elif desired in COFFEE_ACTIVITIES:
@@ -662,5 +747,7 @@ def advance_awake(room: Room, local: datetime, active: dict | None, *, cat_enabl
         key = f"{desired}:{day}:{local.hour}"
     else:
         key = f"{desired}:{day}"
-    if room.start(desired, key) and desired in LEISURE:
-        room.objects["leisure_slot"] = f"{day}:{local.hour // 2}"
+    if desired is not None:
+        choices.append(ActivityIntent(desired, key, interrupt=active))
+    if choices:
+        dispatch(room, tuple(choices))

@@ -1,6 +1,6 @@
 # 房间活动、设备与场景人设
 
-项目基线修订 7。生活活动在角色运行器推进，实际操作结果在同一事务写入房间对象、活动状态和事件。`room.operation_recorded` 的 `activity_id` 对应同一活动，`phase` 区分打开虚拟应用和完成操作，`environment: virtual_room` 表明操作对象在本地模拟房间。读者可在 `/monitor` 看进度与原始事件。 [项目基线](../schemas/project-baseline.v1.json) · [公开接口](../schemas/openapi.v1.json)
+生活活动在角色运行器推进。场景提供可执行意图，大脑结合身体需求、情绪、模式和活动进度选择，执行器复核场景能力、物料和占用资源。同一事务提交决策、活动与回执。`room.action_result` 记录 `decision_id`、`activity_id`、状态修订和实际结果，已完成回执由认知层按事件顺序读取并更新情绪。`room.operation_recorded` 记录虚拟设备、游戏及其他操作的细节，`phase` 区分打开虚拟应用和完成操作。`environment: virtual_room` 表明操作对象在本地虚拟房间。 [项目基线](../schemas/project-baseline.v1.json) · [公开接口](../schemas/openapi.v1.json)
 
 | 活动 | 结果与可核实字段 |
 | --- | --- |
@@ -29,4 +29,4 @@
 
 `GET /v1/characters/{character_id}/state` 的 `activity.game` 与 `GET /v1/characters/{character_id}/life` 的 `primary_activity.game` 共用 `RoomGameState`。现有只读展示令牌允许读后者。活动事件携带同一修订下的帧，设备操作回执可从角色事件查看。两个展示插件关闭时房间运行照常。 [展示契约](presentation-plugins.md)
 
-验证已完成帧、休眠、续跑、可选猫粮、维修去重及两个显示端读取同一帧，可运行对应集成测试。 [房间测试](../tests/integration/test_world_w3.py) · [展示测试](../tests/integration/test_presentation.py)
+房间测试覆盖已完成帧、休眠、续跑、可选猫粮、维修去重以及两个显示端读取同一帧。48 小时核心回放在四种模式逐个核对每件已完成活动都有对应的决策和完成回执。 [48 小时回放](../tests/integration/test_core_life_replay.py) · [展示测试](../tests/integration/test_presentation.py)

@@ -37,6 +37,10 @@ UPDATE public.social_agenda
 SET status = 'cancelled', reason = 'restored', changed_at = current_timestamp, revision = revision + 1
 WHERE status IN ('waiting','deferred');
 
+UPDATE public.project_reviews
+SET status = 'cancelled', result = '{"reason":"restored"}'::jsonb
+WHERE status = 'pending';
+
 UPDATE public.channel_accounts
 SET access_mode = 'closed', allow_proactive = false, revision = revision + 1;
 

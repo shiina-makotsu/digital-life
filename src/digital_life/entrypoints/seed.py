@@ -1,5 +1,7 @@
 import argparse
 import os
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
@@ -27,6 +29,8 @@ from digital_life.plugins.presentation import (
     PRESENTATION_PLUGINS,
     SCENES,
 )
+from digital_life.runtime.store import RuntimeTransaction
+from digital_life.world.policy import sleep_period
 
 
 def seed_fixture(
@@ -36,18 +40,19 @@ def seed_fixture(
     desktop_chat: bool = False,
     presentation_subjects: tuple[str, ...] = (),
     default_desktop_pet: bool = False,
+    first_local_start: datetime | None = None,
 ) -> None:
-    connection.execute(
+    created = connection.execute(
         text("""
         INSERT INTO characters (
             character_id, state_revision, mode, runtime_status, world_anchor,
             world_timezone, sleep_since, last_state_at
         )
         VALUES (:character, 1, 'on_demand', 'offline', :anchor, 'Asia/Shanghai', :anchor, :anchor)
-        ON CONFLICT (character_id) DO NOTHING
+        ON CONFLICT (character_id) DO NOTHING RETURNING character_id
         """),
-        {"character": FIXTURE_CHARACTER, "anchor": SYNTHETIC_ANCHOR},
-    )
+        {"character": FIXTURE_CHARACTER, "anchor": first_local_start or SYNTHETIC_ANCHOR},
+    ).scalar_one_or_none()
     if default_desktop_pet:
         # 合包首次运行启用桌宠。用户关掉或卸载后，重复初始化不覆盖该选择。
         connection.execute(
@@ -71,6 +76,11 @@ def seed_fixture(
         """),
         {"character": FIXTURE_CHARACTER},
     )
+    if created and first_local_start is not None:
+        # 新设备按当前作息亮相。重复打开或升级保留用户上次保存的状态。
+        tx = RuntimeTransaction(connection, FIXTURE_CHARACTER, first_local_start)
+        local = first_local_start.astimezone(ZoneInfo(tx.state["world_timezone"]))
+        tx.sleep("sleeping" if sleep_period(local) else "awake")
     channel_capabilities = ["channel.inbound"] + (["channel.outbound"] if integrations else [])
     grants = [
         (
@@ -142,6 +152,7 @@ def main() -> None:
     parser.add_argument(
         "--desktop-defaults", action="store_true", help="Enable the built-in pet on first setup."
     )
+    parser.add_argument("--start-local-life", action="store_true", help="Start a new local life.")
     parser.add_argument(
         "--upgrade-fixture-channel",
         action="store_true",
@@ -159,6 +170,7 @@ def main() -> None:
                 desktop_chat=bool(os.getenv("DL_FIXTURE_DESKTOP_TOKEN")),
                 default_desktop_pet=args.desktop_defaults
                 and bool(os.getenv("DL_DESKTOP_PET_TOKEN")),
+                first_local_start=datetime.now(UTC) if args.start_local_life else None,
                 presentation_subjects=tuple(
                     plugin.subject
                     for plugin in PRESENTATION_PLUGINS

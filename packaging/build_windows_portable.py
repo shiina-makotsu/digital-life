@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -80,6 +81,17 @@ def build(stage: Path, wheel: Path, output: Path, postgres: Path, makensis: Path
     copy_python(runtime / "python", stage, wheel)
     copy_postgres(postgres, runtime / "postgresql", runtime / "python")
     shutil.copyfile(PACKAGING / "portable_windows.py", stage / "portable_windows.py")
+    # 先验证已搬入发行目录的解释器。删减标准库或 DLL 时，打包前即报告缺项。
+    subprocess.run(
+        [
+            str(runtime / "python" / "python.exe"),
+            "-c",
+            "import ctypes, launcher, alembic, psycopg, digital_life.local_console",
+        ],
+        env={**os.environ, "PATH": str(Path(os.environ["SystemRoot"]) / "System32")},
+        cwd=stage,
+        check=True,
+    )
     if not any(
         path.is_file() and path.name.lower().startswith(("copyright", "license"))
         for path in (runtime / "postgresql").iterdir()
