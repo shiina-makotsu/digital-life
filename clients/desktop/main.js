@@ -1,5 +1,5 @@
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, powerMonitor, screen, shell, Tray } from 'electron'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { connectionConfig, followRoom, projectionVersion } from './session.js'
@@ -32,6 +32,7 @@ let quitPending = false
 let quitAllowed = false
 let projectionReported = false
 let launchFailed = false
+let supervisorTimer
 
 function loadPlugin(name) {
   const url = managed
@@ -290,10 +291,22 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   if (managed) {
-    // 合包启动器先关闭控制管道，给壁纸还原留出时间再结束核心进程。
-    process.stdin.once('end', () => app.quit())
-    process.stdin.once('error', () => app.quit())
-    process.stdin.resume()
+    const stopFile = process.env.DL_DESKTOP_STOP_FILE
+    const supervisor = Number(process.env.DL_DESKTOP_SUPERVISOR_PID)
+    const stopDesktop = () => {
+      clearInterval(supervisorTimer)
+      app.quit()
+    }
+    // Windows 的图形进程可能把继承的标准输入当作已经关闭。用明确的关停请求
+    // 或启动器退出执行正常退出，让系统壁纸完成还原。
+    supervisorTimer = setInterval(() => {
+      if (stopFile && existsSync(stopFile)) return stopDesktop()
+      if (Number.isSafeInteger(supervisor) && supervisor > 0) {
+        try { process.kill(supervisor, 0) } catch (error) {
+          if (error.code === 'ESRCH') stopDesktop()
+        }
+      }
+    }, 350)
   }
   app.on('window-all-closed', () => {})
   app.on('quit', () => { if (!launchFailed) reportLifecycle('stopped') })
@@ -315,6 +328,7 @@ if (!app.requestSingleInstanceLock()) {
     }
     stop.abort()
     clearInterval(pointerTimer)
+    clearInterval(supervisorTimer)
     for (const plugin of plugins.values()) plugin.reader?.abort()
   })
   const activate = () => legacy ? showSurface('room') : showPlugin(managedSurface || 'desktop')

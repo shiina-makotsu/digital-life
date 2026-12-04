@@ -210,15 +210,22 @@ def spawn(
     )
 
 
-def finish(process: subprocess.Popen) -> None:
+def finish(process: subprocess.Popen, *, stop_file: Path | None = None) -> None:
     if process.stdin:
         process.stdin.close()
     if process.poll() is not None:
         return
-    if not process.stdin:
+    if stop_file is not None:
+        try:
+            stop_file.touch()
+        except OSError:
+            print("Could not send the desktop shutdown request.", file=sys.stderr, flush=True)
+            process.terminate()
+            stop_file = None
+    elif not process.stdin:
         process.terminate()
     try:
-        process.wait(timeout=35 if process.stdin else 8)
+        process.wait(timeout=35 if process.stdin or stop_file is not None else 8)
     except subprocess.TimeoutExpired:
         print("Process did not exit within the shutdown window.", file=sys.stderr, flush=True)
         process.kill()
@@ -255,6 +262,7 @@ def sync_desktop(
     for plugin in listing["plugins"]:
         surface, token = PLUGINS[plugin["manifest"]["plugin_id"]]
         lifecycle_file = DESKTOP_RUNTIME / f"{surface}.json"
+        stop_file = DESKTOP_RUNTIME / f"{surface}.stop"
         allowed = (
             not headless
             and listing["desktop"]["enabled"]
@@ -264,7 +272,7 @@ def sync_desktop(
         # 停止时走 Electron 正常退出，先恢复系统壁纸再删除其安装文件。
         if not allowed and surface in running:
             stopped = running.pop(surface)
-            finish(stopped)
+            finish(stopped, stop_file=stop_file)
             print(f"Desktop plugin stopped: {surface}", flush=True)
         location = sync_payload(surface, plugin["installed"], info["version"])
         if not allowed:
@@ -300,15 +308,16 @@ def sync_desktop(
                 "DL_DESKTOP_SURFACE": surface,
                 "DL_DESKTOP_PLUGIN_DIR": str(location),
                 "DL_DESKTOP_LIFECYCLE_FILE": str(lifecycle_file),
+                "DL_DESKTOP_STOP_FILE": str(stop_file),
+                "DL_DESKTOP_SUPERVISOR_PID": str(os.getpid()),
             }
         )
         if surface == "desktop" and environment.get("DL_FIXTURE_DESKTOP_TOKEN"):
             desktop_env["DL_FIXTURE_DESKTOP_TOKEN"] = environment["DL_FIXTURE_DESKTOP_TOKEN"]
         # 桌面进程只收到自己需要的令牌。用户从托盘退出后，本次运行不自动重开。
+        stop_file.unlink(missing_ok=True)
         write_record(lifecycle_file, {"state": "starting"})
-        running[surface] = spawn(
-            [str(ROOT / info["desktop"]["executable"])], desktop_env, stop_via_pipe=True
-        )
+        running[surface] = spawn([str(ROOT / info["desktop"]["executable"])], desktop_env)
 
 
 def reuse_linux_sandbox() -> None:
@@ -428,11 +437,9 @@ def start(info: dict, *, headless: bool, channel_config: str | None) -> None:
                         previous_error = str(error)
             time.sleep(1)
     finally:
-        children = [
-            *services.values(),
-            *([updater] if updater is not None else []),
-            *desktop_processes.values(),
-        ]
+        for surface, process in desktop_processes.items():
+            finish(process, stop_file=DESKTOP_RUNTIME / f"{surface}.stop")
+        children = [*services.values(), *([updater] if updater is not None else [])]
         for process in reversed(children):
             finish(process)
 

@@ -252,6 +252,8 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
                     )
                 setting(PET, False, installed=False)
                 wait_for("pet payload removal", combined, lambda: not pet_files.exists())
+                if gui:
+                    assert lifecycle("desktop").get("state") == "stopped"
                 api("/life", token=pet_token, status=403)
                 api("/life", token=wall_token)
                 assert not logged("Desktop plugin stopped: wallpaper")
@@ -262,7 +264,7 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
                     wait_for(
                         "wallpaper stopped by the desktop switch",
                         combined,
-                        lambda: logged("Desktop plugin stopped: wallpaper"),
+                        lambda: lifecycle("wallpaper").get("state") == "stopped",
                     )
                 assert not api("/desktop-plugin")["enabled"]
 
