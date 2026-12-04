@@ -20,7 +20,7 @@ test('takes one local gesture with a valid mouse button or bounded scroll', () =
   assert.throws(() => mouseRequest({kind: 'scroll', aim: 'screen', direction: 'right', steps: 21}), /mouse_invalid/)
   const scroll = mouseRequest({kind: 'scroll', aim: 'screen', direction: 'left', steps: 6})
   assert.deepEqual([scroll.y, scroll.x], [0, -6])
-  assert(containsPoint({x: -1920, y: -1080, width: 1920, height: 1080}, origin) === false)
+  assert.equal(containsPoint({x: -1920, y: -1080, width: 1920, height: 1080}, origin), false)
   assert(containsPoint({x: -1920, y: 0, width: 1920, height: 1080}, origin))
   assert.equal(mousePlatform('linux', {XDG_SESSION_TYPE: 'wayland', DISPLAY: ':1'}), 'mouse_wayland_unavailable')
 })

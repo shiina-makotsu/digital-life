@@ -4,7 +4,7 @@ const options = new URLSearchParams(location.search)
 const verbs = {open: '打开', run: '运行', trash: '吃掉', place: '拖到新位置', move: '拖进目录'}
 const kinds = {program: '程序', directory: '目录', file: '文件'}
 const messages = {
-  desktop_busy: 'Makotsu 正在操作另一个文件。', desktop_item_changed: '文件已变化，请刷新再选择。',
+  desktop_busy: 'Makotsu 正在执行另一项桌面操作。', desktop_item_changed: '文件已变化，请刷新再选择。',
   desktop_unavailable: '桌宠暂停或当前不可见。', desktop_icon_unavailable: '图标已移走，请刷新。',
   desktop_open_failed: '系统未能打开文件。', desktop_run_failed: '系统未能启动程序。',
   desktop_trash_failed: '系统未能将文件放进回收站。', desktop_auto_arrange: '桌面正在自动排列图标。',
@@ -88,6 +88,16 @@ if (options.get('view') === 'pick') {
       el(target).append(row)
     }
   }
+  function showReceipts(receipts) {
+    records('receipts', receipts, receipt => {
+      const row = document.createElement('li')
+      const at = document.createElement('time')
+      at.textContent = new Date(receipt.at).toLocaleString('zh-CN')
+      const action = receipt.kind === 'mouse' ? receipt.name : `${verbs[receipt.kind]} · ${receipt.name}`
+      row.append(action + (receipt.source === 'autonomous' ? ' · 自主' : ''), at)
+      return row
+    })
+  }
   function paint(result) {
     const previous = selected()?.name
     data = result
@@ -104,14 +114,7 @@ if (options.get('view') === 'pick') {
       row.append(`${grant.name} · ${verbs[grant.kind]}${grant.target ? ' ' + grant.target : ''} · ${grant.mode === 'allow' ? '允许自主' : '执行前确认'}`, remove)
       return row
     })
-    records('receipts', result.receipts, receipt => {
-      const row = document.createElement('li')
-      const at = document.createElement('time')
-      at.textContent = new Date(receipt.at).toLocaleString('zh-CN')
-      const action = receipt.kind === 'mouse' ? receipt.name : `${verbs[receipt.kind]} · ${receipt.name}`
-      row.append(action + (receipt.source === 'autonomous' ? ' · 自主' : ''), at)
-      return row
-    })
+    showReceipts(result.receipts)
     filter(previous)
   }
   async function run(callback) {
@@ -123,6 +126,7 @@ if (options.get('view') === 'pick') {
       const result = await callback()
       if (result.error) notice(messages[result.error] || '桌面操作暂时不可用。')
       if (result.data) paint(result.data)
+      if (result.receipts) showReceipts(result.receipts)
       if (result.mouse) {
         mouseStatus = result.mouse
         el('mouse-permission').hidden = !mouseStatus.permission

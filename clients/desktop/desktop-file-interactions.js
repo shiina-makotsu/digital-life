@@ -135,7 +135,7 @@ export async function startDesktopFileInteractions({roomPath, petWindow, availab
     }
     if (!pane || pane.isDestroyed()) {
       pane = new BrowserWindow({width: 530, height: 790, minWidth: 390, minHeight: 450,
-        title: 'Makotsu · 桌面文件', backgroundColor: '#f4effa', autoHideMenuBar: true,
+        title: 'Makotsu · 桌面操作', backgroundColor: '#f4effa', autoHideMenuBar: true,
         show: false, webPreferences: preferences})
       restrict(pane)
       pane.on('closed', () => { pane = undefined })
@@ -291,7 +291,7 @@ export async function startDesktopFileInteractions({roomPath, petWindow, availab
         await permits.record({kind: 'mouse', name: request.label, source: 'manual',
           at: new Date().toISOString()}).catch(() => {})
       }
-      publish(null, '鼠标操作完成')
+      publish(null, '已发送鼠标操作')
     } finally {
       if (observingDisplays) {
         for (const event of ['display-removed', 'display-metrics-changed'])
@@ -336,7 +336,8 @@ export async function startDesktopFileInteractions({roomPath, petWindow, availab
   ipcMain.handle('desktop-actions:submit', async (event, input) => {
     if (!validPanel(event)) return {error:'desktop_unavailable'}
     let motion = false
-    if (input?.op === 'mouse-status') return {mouse: {error: mouseUnavailable, permission: process.platform === 'darwin'}}
+    if (input?.op === 'mouse-status') return {receipts: permits.view().receipts,
+      mouse: {error: mouseUnavailable, permission: process.platform === 'darwin'}}
     try {
       return await exclusive(async sign => {
         assertReady(sign)
@@ -350,7 +351,7 @@ export async function startDesktopFileInteractions({roomPath, petWindow, availab
           case 'mouse':
             motion = true
             await useMouse(input, sign)
-            return {}
+            return {receipts: permits.view().receipts}
           case 'grant':
             if (permissionError) throw permissionError
             await permits.authorize(catalog, input)

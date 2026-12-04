@@ -20,7 +20,7 @@
 - Makotsu 会走到目标旁再动手，拖拽时沿实际光标路径移动。按 Esc 或挪动自己的鼠标可以停止，正在按住的键会释放。
 - Windows 受系统输入完整性检查约束。macOS 需先从面板申请鼠标控制权限。Linux 支持 X11，Wayland 会话会提示当前系统接口不可用。 [Win32 输入](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) · [macOS Core Graphics](https://developer.apple.com/documentation/coregraphics/cgeventpost) · [X11 XTEST](https://www.x.org/docs/Xext/xtestlib.pdf)
 
-系统鼠标操作由本机界面逐次启动。自主整理、回收和运行继续使用针对具体文件的一次性授权，各次本机操作记录可在文件面板查看。
+系统鼠标操作由本机界面逐次启动。操作记录只确认已向系统发送鼠标输入，操作结果以目标窗口显示为准。自主整理、回收和运行继续使用针对具体文件的一次性授权。
 
 ## 自主授权
 

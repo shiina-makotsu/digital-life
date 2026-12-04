@@ -26,7 +26,6 @@ async function waitFor(condition, label) {
 }
 
 async function smoke() {
-  await app.whenReady()
   const binary = (await readFile('dist/desktop-binary.txt', 'utf8')).trim()
   const resources = join(dirname(binary), process.platform === 'darwin' ? '../Resources' : 'resources')
   const staged = join(resources, 'app')
@@ -166,20 +165,35 @@ async function smoke() {
   await waitFor(() => !interactions.busy(), 'hold cancellation')
   assert.equal((await pilot.state()).busy, false)
   result.native.push('hold-cancel-release')
+  await waitFor(() => panel.webContents.executeJavaScript(
+    'document.getElementById("receipts").textContent.includes("拖拽")'), 'recorded mouse gesture')
+  if (process.platform === 'win32') {
+    // 使用真实操作面板留存截图。只截取导航、动作及最近的操作记录。
+    const height = await panel.webContents.executeJavaScript(
+      'Math.ceil(document.getElementById("receipts").getBoundingClientRect().top + 120)')
+    const image = await panel.webContents.capturePage({x: 0, y: 0, width: panel.getContentBounds().width,
+      height: Math.min(height, panel.getContentBounds().height)})
+    assert.equal(image.isEmpty(), false)
+    await mkdir(output, {recursive: true})
+    await writeFile(join(output, '16-desktop-mouse.png'), image.toPNG())
+  }
 }
 
-try {
-  await smoke()
-  console.log('Desktop mouse acceptance:', JSON.stringify(result))
-  await mkdir(output, {recursive: true})
-  await writeFile(join(output, 'desktop-mouse-acceptance.json'), JSON.stringify(result, null, 2) + '\n')
-} catch (error) {
-  console.error(error.stack)
-  code = 1
-} finally {
-  stop.abort()
-  await pilot?.close()
-  for (const window of BrowserWindow.getAllWindows()) window.destroy()
-  await rm(temp, {recursive: true, force: true}).catch(() => {})
-  app.exit(code)
-}
+// Electron 等模块加载结束才发 ready，因此这里不在模块顶层 await ready。
+void app.whenReady().then(async () => {
+  try {
+    await smoke()
+    console.log('Desktop mouse acceptance:', JSON.stringify(result))
+    await mkdir(output, {recursive: true})
+    await writeFile(join(output, 'desktop-mouse-acceptance.json'), JSON.stringify(result, null, 2) + '\n')
+  } catch (error) {
+    console.error(error.stack)
+    code = 1
+  } finally {
+    stop.abort()
+    await pilot?.close()
+    for (const window of BrowserWindow.getAllWindows()) window.destroy()
+    await rm(temp, {recursive: true, force: true}).catch(() => {})
+    app.exit(code)
+  }
+})
