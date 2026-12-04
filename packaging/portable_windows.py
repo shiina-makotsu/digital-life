@@ -1,5 +1,6 @@
 """便携 EXE 解包后的入口，负责当前用户的数据库和首次启动。"""
 
+import csv
 import ctypes
 import os
 import secrets
@@ -33,6 +34,46 @@ def choose_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as port:
         port.bind(("127.0.0.1", 0))
         return port.getsockname()[1]
+
+
+def prepare_database_access(data: Path) -> None:
+    # PostgreSQL 会禁用管理员组权限。显式给当前用户 SID 授权，使同一用户降权后仍可读写。
+    system = Path(os.environ["SystemRoot"]) / "System32"
+    current = subprocess.check_output(
+        [str(system / "whoami.exe"), "/user", "/fo", "csv", "/nh"],
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    ).decode("utf-8", errors="replace")
+    _, sid = next(csv.reader(current.splitlines(), skipinitialspace=True))
+    if not sid.startswith("S-1-") or not all(part.isdecimal() for part in sid[4:].split("-")):
+        raise RuntimeError("Windows did not report a valid account SID.")
+
+    def grant(path: Path, permissions: str, *, recursive: bool = False) -> None:
+        args = [
+            str(system / "icacls.exe"),
+            str(path),
+            "/grant",
+            f"*{sid}:{permissions}",
+            "/L",
+            "/Q",
+        ]
+        if recursive:
+            args.append("/T")
+        subprocess.run(
+            args,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+            check=True,
+            stdout=sys.stdout,
+            stderr=sys.stderr,
+        )
+
+    runtime = ROOT / "runtime" / "postgresql"
+    stamp = runtime / "owner-access"
+    if not stamp.exists() or stamp.read_text(encoding="ascii") != sid:
+        grant(ROOT, "RX")
+        grant(runtime.parent, "RX")
+        grant(runtime, "(OI)(CI)RX", recursive=True)
+        stamp.write_text(sid, encoding="ascii")
+    grant(data, "(OI)(CI)M")
 
 
 class LocalDatabase:
@@ -159,6 +200,7 @@ def start_application(directory: Path) -> None:
             if candidate is None:
                 ready.unlink(missing_ok=True)
                 (console / "exit").unlink(missing_ok=True)
+                prepare_database_access(directory)
                 with LocalDatabase(directory) as database_url:
                     if not (directory / ".env").exists():
                         configure(database_url)

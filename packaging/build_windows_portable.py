@@ -247,6 +247,7 @@ def build(stage: Path, wheel: Path, output: Path, postgres: Path, makensis: Path
     for name in ("requirements.lock", "run.cmd"):
         (stage / name).unlink()
     verify_staged_startup(stage, runtime / "python" / "python.exe", postgres)
+    (runtime / "postgresql" / "owner-access").unlink(missing_ok=True)
     for cache in stage.rglob("__pycache__"):
         if cache.is_dir():
             shutil.rmtree(cache)
