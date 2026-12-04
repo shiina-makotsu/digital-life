@@ -63,6 +63,9 @@ def test_connection_settings_operations_are_listed_in_the_public_contract():
     present = set(OPENAPI["x-settings-profile"]["operation_ids"])
     assert present <= names
     assert OPENAPI["x-settings-profile"]["default_chat_access"] == "closed"
+    social = OPENAPI["x-social-agenda-profile"]
+    assert set(social["operation_ids"]) <= names
+    assert social["policy_version"] == BASELINE["social_agenda"]["policy_version"]
     profile = OPENAPI["x-memory-learning-profile"]
     assert set(profile["operation_ids"]) <= names
     assert (profile["decision_id"], profile["revision"]) == (

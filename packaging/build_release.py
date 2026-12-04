@@ -112,8 +112,10 @@ def build_release(output: Path, expected_target: str | None) -> Path:
             "docs/memory-learning.md",
             "docs/next-core-requirements.md",
             "docs/images/memory-review.png",
+            "docs/images/social-agenda.png",
             "docs/operations.md",
             "docs/presentation-plugins.md",
+            "docs/social-agenda.md",
             "schemas/openapi.v1.json",
             "schemas/project-baseline.v1.json",
         ):

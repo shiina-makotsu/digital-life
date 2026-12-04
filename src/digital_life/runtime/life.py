@@ -11,6 +11,7 @@ from digital_life.adapters.models.policy import LOCAL_ACK
 from digital_life.adapters.storage.outbox import DRAFT_PURPOSE, Outbox
 from digital_life.cognition.policy import SocialTarget
 from digital_life.cognition.runtime import advance_cognition
+from digital_life.cognition.social import advance_social
 from digital_life.config import (
     FIXTURE_CHANNEL,
     FIXTURE_DESKTOP,
@@ -92,7 +93,8 @@ def conversation_targets(
     targets = []
     for row in rows:
         incoming = tx.now - row["heard_at"] < INCOMING_WINDOW
-        if not incoming and row["allow_proactive"] is False:
+        # 已登记账号的主动发言由有出处的计划处理。旧合成回放保留原先的候选语义。
+        if not incoming and row["allow_proactive"] is not None:
             continue
         targets.append(
             SocialTarget(
@@ -205,13 +207,14 @@ def advance_life(tx: RuntimeTransaction, *, simulated_social: bool = False) -> N
         model=BudgetedMockModel(tx.connection, tx.character, tx.state["mode"], tx.now),
         targets=targets,
     )
-    if (
-        decision is None
-        or decision.action.target is None
-        or decision.action.kind != "chat_candidate"
-    ):
+    if decision is None:
         return
-    target = decision.action.target
+    if decision.action.target is not None and decision.action.kind == "chat_candidate":
+        _send_chat_candidate(tx, decision.action.target)
+    advance_social(tx, incoming=any(target.incoming for target in targets))
+
+
+def _send_chat_candidate(tx: RuntimeTransaction, target: SocialTarget) -> None:
     try:
         if target.incoming_event_id is not None:
             text_value, binding, reply_to = _incoming_reply(tx, target, target.incoming_event_id)

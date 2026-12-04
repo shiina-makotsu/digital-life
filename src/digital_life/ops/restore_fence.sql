@@ -33,6 +33,10 @@ UPDATE public.memory_records
 SET valid_until=greatest(valid_from,current_timestamp)
 WHERE category='behavior' AND valid_until IS NULL AND deleted_at IS NULL;
 
+UPDATE public.social_agenda
+SET status = 'cancelled', reason = 'restored', changed_at = current_timestamp, revision = revision + 1
+WHERE status IN ('waiting','deferred');
+
 UPDATE public.channel_accounts
 SET access_mode = 'closed', allow_proactive = false, revision = revision + 1;
 

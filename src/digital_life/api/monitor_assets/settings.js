@@ -4,7 +4,7 @@ const el = id => document.getElementById(id);
 const uri = encodeURIComponent;
 const state = {
   session: null, models: null, provider: null, catalog: [], picked: new Set(),
-  accounts: [], account: null, chat: null, allow: new Set(), before: null, archiveRequest: 0, memoryRequest: 0,
+  accounts: [], account: null, chat: null, allow: new Set(), before: null, archiveRequest: 0, memoryRequest: 0, socialRequest: 0,
 };
 const errors = {
   authentication_required: "令牌无效，请重新连接。",
@@ -18,6 +18,9 @@ const errors = {
   provider_changed: "供应商配置已变化，请刷新后重新测试。",
   channel_access_changed: "白名单已被其他操作修改，请刷新后再保存。",
   invalid_conversation: "会话号、类型或话题号格式不正确。",
+  social_agenda_changed: "计划已变化或到期，请展开计划查看最新状态。",
+  social_delivery_started: "这条发言已进入发送阶段或已有回执。",
+  invalid_social_deferral: "延后时间超出了计划有效期。",
 };
 const media = {image: "识图", video: "视频", audio: "音频"};
 const probeLabels = {
@@ -258,8 +261,11 @@ function drawChats() {
 function clearArchive() {
   ++state.archiveRequest;
   ++state.memoryRequest;
+  ++state.socialRequest;
   el("memory-pane").hidden = true;
   el("memory-review").replaceChildren();
+  el("social-pane").hidden = true;
+  el("social-review").replaceChildren();
   state.before = null;
   el("archive-title").textContent = "聊天记录";
   el("messages").replaceChildren(node("p", "选择一个会话查看记录。", "dim"));
@@ -279,7 +285,9 @@ async function loadArchive(earlier = false) {
   }
   el("archive-title").textContent = conversation.display;
   el("memory-pane").hidden = false;
+  el("social-pane").hidden = false;
   if (!earlier && el("memory-pane").open) void perform(loadMemoryReview);
+  if (!earlier && el("social-pane").open) void perform(loadSocialReview);
   const data = await api("/chat-settings/archive?" + params);
   if (serial !== state.archiveRequest) return;
   state.before = data.before;
@@ -512,4 +520,69 @@ async function loadMemoryReview() {
 
 el("memory-pane").addEventListener("toggle", () => {
   if (el("memory-pane").open && !el("memory-pane").hidden) void perform(loadMemoryReview);
+});
+
+const agendaKind = {agreement: "已约定的续聊", activity: "分享已完成的活动", relationship: "向熟悉的会话问候"};
+const agendaStatus = {waiting: "等待时机", deferred: "已暂缓", queued: "已排队", cancelled: "已取消", expired: "已过期"};
+const agendaReason = {
+  awaiting_time: "等待约定或适合开口的时间", selected: "已选用这条依据", quiet_hours: "在安静时段",
+  sleeping: "角色正在休息", incoming_first: "先处理收到的消息", busy: "角色正在忙",
+  low_social_energy: "现在精力不足或压力较高", occupied: "角色当前想继续自己的活动",
+  cooldown: "会话或角色仍在冷却期", channel_disabled: "渠道暂时离线", permission_changed: "会话授权已变更",
+  evidence_changed: "原有依据已变更", topic_expired: "话题已超过有效期", owner_deferred: "所有者延后了计划",
+  owner_cancelled: "所有者取消了计划", restored: "恢复备份时取消了待发计划",
+};
+const agendaDelivery = {
+  queued: "等待递送", leased: "已领取", in_flight: "发送中", submitted: "平台已受理",
+  delivered: "平台确认送达", failed: "发送失败", unknown: "发送结果待核实", revoked: "已撤回待发送", expired: "发送已过期",
+};
+
+async function loadSocialReview() {
+  if (!state.account || !state.chat) return;
+  const serial = ++state.socialRequest;
+  const scope = new URLSearchParams({channel_id: state.account, conversation_id: state.chat});
+  const list = el("social-review");
+  list.replaceChildren(node("p", "正在加载计划…", "dim"));
+  const result = await api("/social-agenda?" + scope);
+  if (serial !== state.socialRequest) return;
+  const cards = result.items.map(item => {
+    const card = node("article", undefined, "social-card");
+    const header = node("div", undefined, "row between");
+    header.append(node("strong", agendaKind[item.kind]),
+      node("span", agendaDelivery[item.delivery_status] || agendaStatus[item.status], "pill"));
+    const actedAt = item.delivery_id || ["cancelled", "expired"].includes(item.status);
+    card.append(header, node("p", agendaReason[item.reason] || item.reason),
+      node("small", (actedAt ? "更新于 " : "最早可发 ") + localDate(actedAt ? item.changed_at : item.ready_at)));
+    const source = item.memory_record_id || item.evidence_event_id || item.contact_event_id;
+    const label = item.memory_record_id ? "记忆记录" : item.evidence_event_id ? "完成事件" : "往来事件";
+    card.append(node("small", label + " · " + source));
+    const observed = Date.parse(result.observed_at);
+    const adjustable = observed < Date.parse(item.expires_at) && (["waiting", "deferred"].includes(item.status)
+      || ["queued", "leased"].includes(item.delivery_status));
+    if (adjustable) {
+      const actions = node("div", undefined, "row");
+      const update = (action, control, until) => perform(async () => {
+        try {
+          await api("/social-agenda/" + uri(item.agenda_id) + "/control", "POST", {
+            action, if_revision: item.revision, ...(until && {until}),
+          });
+        } finally {
+          if (serial === state.socialRequest) await loadSocialReview();
+        }
+      }, control);
+      // 使用服务器观察时钟，让历史回放和实时计划的延后操作遵循同一时间尺度。
+      const later = Math.max(observed, Date.parse(item.ready_at)) + 3600_000;
+      if (later < Date.parse(item.expires_at)) {
+        actions.append(button("延后 1 小时", event => void update("defer", event.currentTarget, new Date(later).toISOString())));
+      }
+      actions.append(button("取消计划", event => void update("cancel", event.currentTarget)));
+      card.append(actions);
+    }
+    return card;
+  });
+  list.replaceChildren(...(cards.length ? cards : [node("p", "这个会话暂无自主发言计划。", "dim")]));
+}
+
+el("social-pane").addEventListener("toggle", () => {
+  if (el("social-pane").open && !el("social-pane").hidden) void perform(loadSocialReview);
 });

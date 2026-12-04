@@ -39,6 +39,7 @@ TABLES = (
     "cognition_decisions",
     "delivery_channels",
     "deliveries",
+    "social_agenda",
     "delivery_attempts",
     "delivery_receipts",
     "delivery_evidence",

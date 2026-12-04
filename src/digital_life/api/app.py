@@ -27,6 +27,7 @@ from digital_life.api.monitor import mount_monitor
 from digital_life.api.observations import mount_observation_route
 from digital_life.api.presentation import mount_presentation_routes
 from digital_life.api.problem import problem_response
+from digital_life.api.social import mount_social_routes
 from digital_life.cognition.runtime import maintain_memory
 from digital_life.config import Settings
 from digital_life.contracts import OPENAPI, PROFILE, accepts_schema
@@ -371,6 +372,7 @@ def create_app(
         )
         app.include_router(setup_chat_routes(repository, authenticated_subject))
         app.include_router(mount_memory_routes(repository, authenticated_subject, clock))
+        app.include_router(mount_social_routes(repository, authenticated_subject, clock))
 
     if settings.life_enabled:
         mount_presentation_routes(app, repository, codec, authenticated_subject, clock)

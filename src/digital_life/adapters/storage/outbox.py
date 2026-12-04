@@ -19,6 +19,7 @@ LEASE_DURATION = timedelta(seconds=30)
 DISPATCH_DURATION = timedelta(seconds=5)
 REVIEW_DELAY = timedelta(minutes=10)
 DRAFT_PURPOSE = "outbound_draft"
+SOCIAL_AGENDA_PREFIX = "social-agenda:"
 VERIFIED_PROOF_KINDS = frozenset({"local_preflight_rejection", "platform_rejection"})
 
 
@@ -71,6 +72,11 @@ def ready(tx: RuntimeTransaction, now: datetime) -> bool:
 
 
 def bound_sources_are_current(tx: RuntimeTransaction, row, now: datetime) -> bool:
+    if row["idempotency_key"].startswith(SOCIAL_AGENDA_PREFIX):
+        from digital_life.cognition.social import delivery_agenda_valid
+
+        if not delivery_agenda_valid(tx, row):
+            return False
     value = row["memory_binding"]
     if value is None:
         return True
@@ -469,32 +475,37 @@ class Outbox:
             ):
                 raise ApplicationError(409, "delivery_proactive_disabled")
             if not bound_sources_are_current(tx, row, now):
-                raise ApplicationError(409, "delivery_source_invalid")
-            deadline = min(
-                now + DISPATCH_DURATION,
-                attempt["lease_until"],
-                row["expires_at"],
-                tx.state["runtime_lease_until"],
-            )
-            connection.execute(
-                text("""
-                UPDATE delivery_attempts SET began_at = :now, dispatch_by_at = :deadline
-                WHERE character_id = :character AND delivery_id = :delivery AND lease_id = :lease
-            """),
-                {
-                    "character": character,
-                    "delivery": delivery_id,
-                    "lease": lease_id,
-                    "now": now,
-                    "deadline": deadline,
-                },
-            )
-            self.transition(tx, row, status="in_flight")
-            return {
-                "delivery_id": delivery_id,
-                "status": "in_flight",
-                "dispatch_by_at": utc_text(deadline),
-            }
+                if not row["idempotency_key"].startswith(SOCIAL_AGENDA_PREFIX):
+                    raise ApplicationError(409, "delivery_source_invalid")
+                # 把撤回状态提交后才报错，存档不会继续显示已失效的主动发言租约。
+                self.transition(tx, row, status="revoked", active_lease_id=None)
+            else:
+                deadline = min(
+                    now + DISPATCH_DURATION,
+                    attempt["lease_until"],
+                    row["expires_at"],
+                    tx.state["runtime_lease_until"],
+                )
+                connection.execute(
+                    text("""
+                    UPDATE delivery_attempts SET began_at = :now, dispatch_by_at = :deadline
+                    WHERE character_id = :character AND delivery_id = :delivery AND lease_id = :lease
+                """),
+                    {
+                        "character": character,
+                        "delivery": delivery_id,
+                        "lease": lease_id,
+                        "now": now,
+                        "deadline": deadline,
+                    },
+                )
+                self.transition(tx, row, status="in_flight")
+                return {
+                    "delivery_id": delivery_id,
+                    "status": "in_flight",
+                    "dispatch_by_at": utc_text(deadline),
+                }
+        raise ApplicationError(409, "delivery_source_invalid")
 
     def revoke(self, character: str, subject: str, delivery_id: str, now: datetime):
         with self.engine.begin() as connection:

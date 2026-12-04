@@ -1,5 +1,12 @@
 {
   "openapi": "3.1.2",
+  "x-social-agenda-profile": {
+    "policy_version": "social-agenda-v1",
+    "operation_ids": [
+      "getSocialAgenda",
+      "controlSocialAgenda"
+    ]
+  },
   "x-memory-learning-profile": {
     "decision_id": "D-09",
     "revision": 1,
@@ -31,7 +38,7 @@
   },
   "info": {
     "title": "数字生命 API",
-    "version": "0.5.0",
+    "version": "0.6.0",
     "description": "独立项目 /v1 接口。包括角色状态、运行控制、收发件、观察及生活投影与内置展示插件开关。"
   },
   "servers": [
@@ -4768,6 +4775,217 @@
           }
         }
       }
+    },
+    "/v1/characters/{character_id}/social-agenda": {
+      "get": {
+        "operationId": "getSocialAgenda",
+        "summary": "读取主动发言计划与当前递送状态",
+        "security": [
+          {
+            "serviceBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "character_id",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "name": "channel_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "conversation_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 30
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SocialAgendaPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/characters/{character_id}/social-agenda/{agenda_id}/control": {
+      "post": {
+        "operationId": "controlSocialAgenda",
+        "summary": "延后或取消尚未开始发送的计划",
+        "security": [
+          {
+            "serviceBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "character_id",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "name": "agenda_id",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SocialAgendaRevision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "当前请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SocialAgendaControl"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -8050,6 +8268,174 @@
           "records",
           "candidates",
           "behavior_sources"
+        ],
+        "additionalProperties": false
+      },
+      "SocialAgendaPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "agenda_id": {
+                  "type": "string"
+                },
+                "channel_id": {
+                  "type": "string"
+                },
+                "conversation_id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "agreement",
+                    "activity",
+                    "relationship"
+                  ]
+                },
+                "status": {
+                  "enum": [
+                    "waiting",
+                    "deferred",
+                    "queued",
+                    "cancelled",
+                    "expired"
+                  ]
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "revision": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "ready_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "expires_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "changed_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "evidence_event_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "contact_event_id": {
+                  "type": "string"
+                },
+                "memory_record_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "delivery_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "delivery_status": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "reconciliation_status": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "agenda_id",
+                "channel_id",
+                "conversation_id",
+                "kind",
+                "status",
+                "reason",
+                "revision",
+                "ready_at",
+                "expires_at",
+                "changed_at",
+                "evidence_event_id",
+                "contact_event_id",
+                "memory_record_id",
+                "delivery_id",
+                "delivery_status",
+                "reconciliation_status"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "items",
+          "observed_at"
+        ],
+        "additionalProperties": false
+      },
+      "SocialAgendaControl": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "defer",
+              "cancel"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "if_revision": {
+            "minimum": 1,
+            "title": "If Revision",
+            "type": "integer"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Until"
+          }
+        },
+        "required": [
+          "action",
+          "if_revision"
+        ],
+        "title": "SocialControl",
+        "type": "object"
+      },
+      "SocialAgendaRevision": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "revision"
         ],
         "additionalProperties": false
       }

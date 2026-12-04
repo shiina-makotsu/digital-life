@@ -1,6 +1,6 @@
 {
-  "revision": 5,
-  "document_version": "0.5",
+  "revision": 6,
+  "document_version": "0.6",
   "published_on": "2026-12-04",
   "decision": {
     "id": "D-01 C",
@@ -48,8 +48,8 @@
     "Discord": "Discord Bot Gateway 和 REST"
   },
   "public_api": {
-    "version": "0.5.0",
-    "operations": 38,
+    "version": "0.6.0",
+    "operations": 40,
     "contract": "schemas/openapi.v1.json"
   },
   "profiles": {
@@ -103,5 +103,20 @@
     "minimum_support_days": 3,
     "minimum_share_percent": 75,
     "document": "docs/memory-learning.md"
+  },
+  "social_agenda": {
+    "policy_version": "social-agenda-v1",
+    "contact_window_days": 7,
+    "activity_window_hours": 8,
+    "agreement_window_hours": 24,
+    "relationship_delay_hours": 6,
+    "relationship_min_days": 2,
+    "role_cooldown_hours": 2,
+    "conversation_cooldown_hours": 12,
+    "direct_cooldown_minutes": 20,
+    "max_per_day": 3,
+    "quiet_from_hour": 23,
+    "quiet_until_hour": 7,
+    "document": "docs/social-agenda.md"
   }
 }
