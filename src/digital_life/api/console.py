@@ -11,7 +11,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import Field, StringConstraints
 from sqlalchemy import text
 
-from digital_life.adapters.storage.presentation import DESKTOP_SWITCH, read_setting, set_setting
+from digital_life.adapters.storage.presentation import read_setting, set_setting
 from digital_life.api.channel_accounts import mount_channel_accounts
 from digital_life.api.console_auth import ConsoleSessions, LoginForm
 from digital_life.api.model_settings import Form
@@ -19,7 +19,7 @@ from digital_life.api.server_management import mount_server_management
 from digital_life.cursors import CursorScope
 from digital_life.errors import ApplicationError
 from digital_life.plugins.console import CONSOLE_PLUGINS, SKILLS, require_enabled
-from digital_life.plugins.scenes import active_scene
+from digital_life.plugins.scenes import scene_view
 from digital_life.world.projection import read_life_page
 
 ASSETS = files(__package__).joinpath("monitor_assets")
@@ -249,15 +249,11 @@ def mount_console(
                 text("SELECT state FROM cognition_state WHERE character_id=:character"),
                 key,
             ).scalar_one_or_none()
-            life["scene"] = active_scene(connection, character, life, enabled=settings.life_enabled)
-            desktop = read_setting(connection, character, DESKTOP_SWITCH, default_enabled=True)
-            pet = read_setting(connection, character, "builtin.desktop-pet")
+            life.update(scene_view(connection, character, life, enabled=settings.life_enabled))
             return {
                 "life": life,
                 "mode": state["mode"],
-                "display": "desktop"
-                if settings.life_enabled and desktop["enabled"] and pet["enabled"]
-                else "room",
+                "display": "desktop" if life["environment"] == "desktop" else "room",
                 "wellbeing": {
                     "affect": {
                         key: affect.get(key)

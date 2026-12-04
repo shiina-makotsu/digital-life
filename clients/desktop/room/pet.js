@@ -3,6 +3,7 @@ const firstEditionPet = 'Makotsu'
 const activityClips = new Map([
   ['read', 'reading'], ['draft', 'writing'], ['craft', 'crafting'], ['use_computer', 'computer'],
   ['brew_tea', 'pouring'], ['boil_water', 'pouring'], ['cook', 'cooking'], ['prepare_noodles', 'cooking'],
+  ['grind_coffee', 'cooking'], ['brew_coffee', 'pouring'], ['drink_coffee', 'drinking'],
   ['drink_tea', 'drinking'], ['eat_noodles', 'eating'], ['eat_meal', 'eating'],
   ['use_phone', 'phone'], ['clean', 'cleaning'], ['order_food', 'delivery'], ['bathroom', 'walk'], ['walk', 'walk'],
   ['assemble_model', 'crafting'], ['maintain_server', 'computer'], ['game', 'computer'],

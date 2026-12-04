@@ -21,6 +21,8 @@ def activity_view(activity: Mapping) -> dict:
         "status": activity["status"],
         "started_at": utc_text(started) if isinstance(started, datetime) else started,
     }
+    if activity.get("location_id") is not None:
+        view["location_id"] = activity["location_id"]
     if activity.get("kind") == "game" and activity.get("game"):
         view["game"] = activity["game"]
     return view
@@ -85,7 +87,7 @@ def read_life_page(
 
     background = connection.execute(
         text("""
-        SELECT activity_id, kind, status, started_at FROM room_activities
+        SELECT activity_id, kind, status, started_at, location_id FROM room_activities
         WHERE character_id = :character AND lane = 'background' AND status = 'running'
         ORDER BY started_at, activity_id
         """),

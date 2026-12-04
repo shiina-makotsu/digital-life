@@ -11,7 +11,7 @@
     <div class="scene-frame"><iframe id="scene-editor-preview" src="/console/scene/index.html?embed=console"
       title="场景预览" sandbox="allow-scripts allow-same-origin"></iframe></div>
     <form class="mode-form scene-selection" id="scene-selection">
-      <label>当前显示<select name="selection"></select></label>
+      <label>优先活动地点<select name="selection"></select></label>
       <button type="submit">应用</button>
     </form>
   </section>
@@ -25,6 +25,12 @@
         <span aria-hidden="true">选择图片</span>
       </label>
       <p id="scene-file-status" class="subtle">PNG、JPEG 或 WebP，最大 8 MiB。</p>
+      <fieldset class="scene-objects">
+        <legend>场景物品</legend>
+        <label class="scene-check"><input type="checkbox" name="detect_objects" checked>导入时用视觉模型识别</label>
+        <p id="scene-recognition-status" class="subtle" role="status"></p>
+        <div id="scene-object-options"></div>
+      </fieldset>
       <details class="scene-anchors">
         <summary>调整角色位置</summary>
         <p class="subtle">落脚点按图片左边和顶部的百分比定位。</p>
@@ -33,6 +39,7 @@
       </details>
       <div class="form-actions">
         <button id="scene-save" type="submit" class="solid">保存场景</button>
+        <button id="scene-recognize" type="button" hidden>重新识别</button>
         <button id="scene-reset" type="button" hidden>恢复内置</button>
       </div>
     </form>

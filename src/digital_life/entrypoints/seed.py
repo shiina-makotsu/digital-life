@@ -21,7 +21,12 @@ from digital_life.config import (
     database_url,
     require_fixture_profile,
 )
-from digital_life.plugins.presentation import LIFE_PERMISSION, PRESENTATION_PLUGINS
+from digital_life.plugins.presentation import (
+    DESKTOP_PET,
+    LIFE_PERMISSION,
+    PRESENTATION_PLUGINS,
+    SCENES,
+)
 
 
 def seed_fixture(
@@ -47,10 +52,17 @@ def seed_fixture(
         # 合包首次运行启用桌宠。用户关掉或卸载后，重复初始化不覆盖该选择。
         connection.execute(
             text("""
-            INSERT INTO presentation_plugins (character_id, plugin_id, enabled)
-            VALUES (:character, :plugin, true) ON CONFLICT DO NOTHING
+            WITH preset AS (
+                INSERT INTO presentation_plugins (character_id, plugin_id, enabled)
+                SELECT :character, :plugin, true
+                WHERE NOT EXISTS (SELECT 1 FROM presentation_plugins WHERE character_id=:character AND plugin_id=:scene)
+                  AND NOT EXISTS (SELECT 1 FROM scene_preferences WHERE character_id=:character)
+                ON CONFLICT DO NOTHING RETURNING character_id
+            )
+            INSERT INTO presentation_plugins(character_id, plugin_id, enabled)
+            SELECT character_id, :scene, false FROM preset ON CONFLICT DO NOTHING
             """),
-            {"character": FIXTURE_CHARACTER, "plugin": PRESENTATION_PLUGINS[0].plugin_id},
+            {"character": FIXTURE_CHARACTER, "plugin": DESKTOP_PET, "scene": SCENES},
         )
     connection.execute(
         text("""

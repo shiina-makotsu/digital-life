@@ -54,6 +54,7 @@ TABLES = (
     "body_conditions",
     "scene_preferences",
     "scene_imports",
+    "scene_image_scans",
 )
 FORMAT_VERSION = 1
 TLS_OPTIONS = {

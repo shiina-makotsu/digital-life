@@ -158,7 +158,7 @@ def test_life_projection_replays_real_activity_and_omits_private_events(database
             tx.emit("room.draft_checkpoint", {"draft_text": "excluded-draft-synthetic"})
         running = read_life(client)
         assert running["primary_activity"]["kind"] == "draft"
-        assert [activity["kind"] for activity in running["background_activities"]] == ["boil_water"]
+        assert running["background_activities"] == []  # 电脑环境不会显示厨房的旧任务。
         assert read_life(client, auth=WALLPAPER)["events"] == running["events"]
         assert (
             client.post(

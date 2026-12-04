@@ -51,6 +51,9 @@ SET enabled = false, connection_revision = connection_revision + 1, changed_at =
 
 DELETE FROM public.console_sessions;
 
+DELETE FROM public.scene_image_scans WHERE objects IS NULL;
+UPDATE public.scene_imports SET recognition='failed' WHERE recognition='recognizing';
+
 UPDATE public.console_channel_accounts SET enabled = false, revision = revision + 1;
 
 UPDATE public.wake_alarms

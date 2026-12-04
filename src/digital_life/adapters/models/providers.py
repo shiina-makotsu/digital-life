@@ -233,20 +233,42 @@ def probe_model(preset: str, url: str, key: str, model: str, medium: str) -> dic
         files(__package__).joinpath("samples", f"{medium}.{extension}").read_bytes()
     ).decode()
     prompt = task + " Respond with only that word."
-    headers = auth_headers(preset, key)
+    output_tokens = {"google": 128, "anthropic": 32}.get(dialect, 64)
+    answer, _ = media_reply(preset, url, key, model, medium, mime, encoded, prompt, output_tokens)
+    verified = re.fullmatch(rf"\W*{expected}\W*", answer.text, flags=re.IGNORECASE) is not None
+    return {
+        "status": "verified" if verified else "not_verified",
+        "reasoning": answer.reasoning,
+        "reasoning_kind": answer.reasoning_kind,
+    }
+
+
+def media_reply(
+    preset: str,
+    url: str,
+    key: str,
+    model: str,
+    medium: str,
+    mime: str,
+    encoded: str,
+    prompt: str,
+    output_tokens: int,
+):
+    """能力测试和正式识图复用相同的媒体协议。"""
+    dialect = PRESETS[preset].dialect
     if dialect == "google":
         route = f"/models/{quote(model, safe='')}:generateContent"
         body = {
             "contents": [
                 {"parts": [{"text": prompt}, {"inline_data": {"mime_type": mime, "data": encoded}}]}
             ],
-            "generationConfig": {"maxOutputTokens": 128},
+            "generationConfig": {"maxOutputTokens": output_tokens},
         }
     elif dialect == "anthropic":
         route = "/messages"
         body = {
             "model": model,
-            "max_tokens": 32,
+            "max_tokens": output_tokens,
             "messages": [
                 {
                     "role": "user",
@@ -264,7 +286,8 @@ def probe_model(preset: str, url: str, key: str, model: str, medium: str) -> dic
         route = "/responses"
         body = {
             "model": model,
-            "max_output_tokens": 64,
+            "max_output_tokens": output_tokens,
+            "store": False,
             "input": [
                 {
                     "role": "user",
@@ -279,13 +302,13 @@ def probe_model(preset: str, url: str, key: str, model: str, medium: str) -> dic
         route = "/chat/completions"
         wire_type = {"image": "image_url", "video": "video_url", "audio": "input_audio"}[medium]
         value = (
-            {"data": encoded, "format": extension}
+            {"data": encoded, "format": "wav"}
             if medium == "audio"
             else {"url": f"data:{mime};base64,{encoded}"}
         )
         body = {
             "model": model,
-            ("max_completion_tokens" if dialect == "openai" else "max_tokens"): 64,
+            ("max_completion_tokens" if dialect == "openai" else "max_tokens"): output_tokens,
             "messages": [
                 {
                     "role": "user",
@@ -296,13 +319,8 @@ def probe_model(preset: str, url: str, key: str, model: str, medium: str) -> dic
                 }
             ],
         }
-    answer = decode_reply(preset, request_json(url + route, headers, body))
-    verified = re.fullmatch(rf"\W*{expected}\W*", answer.text, flags=re.IGNORECASE) is not None
-    return {
-        "status": "verified" if verified else "not_verified",
-        "reasoning": answer.reasoning,
-        "reasoning_kind": answer.reasoning_kind,
-    }
+    result = request_json(url + route, auth_headers(preset, key), body)
+    return decode_reply(preset, result), response_usage(preset, result)
 
 
 def generate_reply(

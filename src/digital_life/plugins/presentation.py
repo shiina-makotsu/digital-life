@@ -2,6 +2,8 @@ from dataclasses import dataclass
 
 LIFE_READ = "world.read_life"
 LIFE_PERMISSION = "life.read"
+DESKTOP_PET = "builtin.desktop-pet"
+SCENES = "builtin.life-scenes"
 
 
 @dataclass(frozen=True)
@@ -25,9 +27,7 @@ class PresentationPlugin:
 
 
 PRESENTATION_PLUGINS = (
-    PresentationPlugin(
-        "builtin.desktop-pet", "桌面宠物", "presentation-pet", "DL_DESKTOP_PET_TOKEN"
-    ),
+    PresentationPlugin(DESKTOP_PET, "桌面宠物", "presentation-pet", "DL_DESKTOP_PET_TOKEN"),
     PresentationPlugin(
         "builtin.life-wallpaper", "生活壁纸", "presentation-wallpaper", "DL_LIFE_WALLPAPER_TOKEN"
     ),

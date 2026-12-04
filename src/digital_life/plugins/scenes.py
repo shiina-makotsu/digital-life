@@ -7,10 +7,12 @@ from io import BytesIO
 
 from sqlalchemy import text
 
-from digital_life.adapters.storage.presentation import read_setting
+from digital_life.adapters.storage.presentation import environment_mode
 from digital_life.errors import ApplicationError
+from digital_life.plugins.presentation import SCENES as SCENES
+from digital_life.plugins.scene_objects import BUILTIN_OBJECTS, OBJECTS
+from digital_life.world.locations import DESKTOP_LOCATION, Locations
 
-SCENES = "builtin.life-scenes"
 SCENE_ID_PATTERN = r"^[a-z0-9][a-z0-9-]{0,39}$"
 SCENE_NAMES = {"room": "Makotsu 的房间", "corridor": "走廊"}
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
@@ -25,7 +27,7 @@ DEFAULT_ANCHORS = {
 
 
 def scene_enabled(connection, character: str) -> bool:
-    return read_setting(connection, character, SCENES, default_enabled=True)["enabled"]
+    return environment_mode(connection, character) == "scenes"
 
 
 def preferences(connection, character: str) -> dict:
@@ -48,7 +50,7 @@ def configuration(connection, character: str) -> dict:
         row["scene_id"]: row
         for row in connection.execute(
             text("""
-            SELECT scene_id, name, digest, width, height, anchors, sprite_scale
+            SELECT scene_id, name, digest, width, height, anchors, sprite_scale, objects, recognition
             FROM scene_imports WHERE character_id=:character ORDER BY scene_id
         """),
             {"character": character},
@@ -65,23 +67,98 @@ def configuration(connection, character: str) -> dict:
             else None,
             "anchors": material["anchors"] if material is not None else DEFAULT_ANCHORS,
             "sprite_scale": material["sprite_scale"] if material is not None else 34,
+            "objects": material["objects"] if material is not None else BUILTIN_OBJECTS[scene_id],
+            "recognition": material["recognition"] if material is not None else "preset",
         }
-    return {**current, "slots": slots}
+    return {**current, "slots": slots, "object_types": OBJECTS}
 
 
-def active_scene(connection, character: str, life: dict, *, enabled: bool = True) -> dict | None:
-    if not enabled or not scene_enabled(connection, character):
+def _locations(mode: str, imported: dict, selection: str) -> Locations | None:
+    if mode == "desktop":
+        return Locations(
+            "desktop",
+            {DESKTOP_LOCATION: frozenset({"computer", "desk"})},
+            DESKTOP_LOCATION,
+            {DESKTOP_LOCATION: "电脑"},
+        )
+    if mode != "scenes":
         return None
-    config = configuration(connection, character)
-    scene_id = config["selection"]
-    if scene_id == "auto":
-        activity = life["primary_activity"] or {}
-        walking = activity.get("kind") == "walk" and activity["status"] == "running"
-        scene_id = "corridor" if walking else "room"
-    return {
-        "revision": config["revision"],
-        **config["slots"].get(scene_id, config["slots"]["room"]),
+    # 显式选择的地点优先，其他活动先看用户导入的地点，再回到内置地点。
+    ranks = [selection, *imported, *SCENE_NAMES]
+    inventories = {
+        key: frozenset(imported[key]["objects"] if key in imported else BUILTIN_OBJECTS[key])
+        for key in dict.fromkeys(ranks)
+        if key in imported or key in SCENE_NAMES
     }
+    preferred = selection if selection in inventories else "room"
+    names = {
+        key: imported[key]["name"] if key in imported else SCENE_NAMES[key] for key in inventories
+    }
+    return Locations("scenes", inventories, preferred, names)
+
+
+def read_locations(connection, character: str) -> Locations | None:
+    mode = environment_mode(connection, character)
+    if mode != "scenes":
+        return _locations(mode, {}, "auto")
+    imported = {
+        row["scene_id"]: row
+        for row in connection.execute(
+            text(
+                "SELECT scene_id, name, objects FROM scene_imports WHERE character_id=:character ORDER BY scene_id"
+            ),
+            {"character": character},
+        ).mappings()
+    }
+    return _locations(mode, imported, preferences(connection, character)["selection"])
+
+
+def scene_view(connection, character: str, life: dict, *, enabled: bool = True) -> dict:
+    mode = environment_mode(connection, character) if enabled else "none"
+    places = _locations(mode, {}, "auto")
+    slots = {}
+    if mode == "scenes":
+        config = configuration(connection, character)
+        slots = config["slots"]
+        imported = {key: slot for key, slot in slots.items() if slot["asset"] is not None}
+        places = _locations(mode, imported, config["selection"])
+
+    def current_location(activity: dict) -> bool:
+        location = activity.get("location_id")
+        if places is None:
+            return location is None
+        if location is None:
+            return places.choose(activity["kind"]) is not None
+        return places.supports(location, activity["kind"])
+
+    # 切换插件或编辑物品后，旧地点的活动从当前视图隐去。下一次运行事务释放其资源，
+    # 已提交的活动与操作回执仍保留原来的地点。
+    activity = life["primary_activity"]
+    if activity and not current_location(activity):
+        activity = None
+    view = {
+        "environment": mode,
+        "scene": None,
+        "primary_activity": activity,
+        "background_activities": [
+            item for item in life["background_activities"] if current_location(item)
+        ],
+    }
+    if mode != "scenes":
+        return view
+
+    activity = activity or {}
+    location = activity.get("location_id")
+    selected = places.preferred
+    if life["sleep_phase"] != "awake":
+        selected = places.choose("sleep")
+    elif activity.get("status") in ("running", "completed") and location in slots:
+        selected = location
+    elif activity.get("status") == "running":
+        selected = places.choose(activity["kind"])
+    if selected is not None:
+        view["scene"] = {"revision": config["revision"], **slots[selected]}
+    return view
 
 
 def lock_preferences(connection, character: str, revision: int) -> dict:

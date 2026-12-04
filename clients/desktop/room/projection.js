@@ -5,6 +5,7 @@ const sleepPhases = new Set(['awake', 'sleeping', 'forced_sleep'])
 const activityStatuses = new Set(['running', 'paused', 'completed', 'failed', 'cancelled'])
 const healthStates = new Set(['healthy', 'ill', 'fever'])
 const postures = new Set(['resting', 'standing', 'walking', 'seated', 'crouching', 'lying'])
+const environments = new Set(['desktop', 'scenes', 'none'])
 const sceneId = /^[a-z0-9][a-z0-9-]{0,39}$/
 const positions = ['center', 'desk', 'counter', 'rest']
 const within = (value, min, max) => Number.isInteger(value) && value >= min && value <= max
@@ -63,9 +64,16 @@ export function lifeSnapshot(raw, character) {
   }
   const id = raw.primary_activity?.activity_id
   if (state.activity && typeof id === 'string' && id.length <= 128) state.activity.id = id
+  const location = raw.primary_activity?.location_id
+  if (state.activity && typeof location === 'string' && (sceneId.test(location) || location === '@desktop')) {
+    state.activity.location_id = location
+  }
+  if (environments.has(raw.environment)) state.environment = raw.environment
+  const visibleLocation = state.environment === 'desktop' ? '@desktop' : raw.scene?.scene_id
   if (Array.isArray(raw.background_activities)) {
     state.background = raw.background_activities.slice(0, 16)
-      .filter(item => item?.status === 'running' && typeof item.kind === 'string')
+      .filter(item => item?.status === 'running' && typeof item.kind === 'string'
+        && (!item.location_id || item.location_id === visibleLocation))
       .map(item => item.kind.slice(0, 64))
   }
   const game = raw.primary_activity?.game
@@ -75,7 +83,7 @@ export function lifeSnapshot(raw, character) {
     state.activity.game = Object.fromEntries(['app', 'frame', 'total', 'lane', 'blocked_lane', 'hand_inputs', 'collisions'].map((key) => [key, game[key]]))
   }
   if ('scene' in raw) {
-    state.scene = sceneProjection(raw.scene)
+    state.scene = sceneProjection(state.environment === 'desktop' ? null : raw.scene)
     delete state.room_id
   }
   const body = raw.body

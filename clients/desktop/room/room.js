@@ -25,7 +25,7 @@ const runtimeLabels = {
   starting: '正在启动', recovering: '正在恢复', unknown: '状态待核对',
 }
 const past = { paused: '暂停', completed: '完成', failed: '失败', cancelled: '取消' }
-const cooking = new Set(['boil_water', 'prepare_noodles', 'brew_tea', 'cook'])
+const counterActivities = new Set(['boil_water', 'prepare_noodles', 'brew_tea', 'cook', 'grind_coffee', 'brew_coffee', 'drink_coffee'])
 const working = new Set(['draft', 'read', 'craft', 'use_computer', 'game', 'maintain_server', 'assemble_model'])
 let projection
 let sampledAt = performance.now()
@@ -78,6 +78,9 @@ function show(value) {
   projection = value?.protocol_version === 1 ? value : null
   const status = projection?.connection || 'unconfigured'
   const snapshot = projection?.snapshot
+  if (staticFrame || surface === 'wallpaper') {
+    root.dataset.surface = snapshot?.environment === 'desktop' ? 'desktop-preview' : 'wallpaper'
+  }
   const now = performance.now()
   const age = Number.isFinite(projection?.sampled_at_ms) ? Math.max(0, Date.now() - projection.sampled_at_ms) : 0
   sampledAt = now - age
@@ -88,7 +91,7 @@ function show(value) {
   const kind = snapshot?.activity?.status === 'running' ? snapshot.activity.kind : null
   root.dataset.kettle = snapshot?.background?.includes('boil_water') || kind === 'boil_water' ? 'on' : 'off'
   root.dataset.place = snapshot && ['sleeping', 'forced_sleep'].includes(snapshot.sleep_phase)
-    ? 'rest' : cooking.has(kind) ? 'counter' : working.has(kind) ? 'desk' : 'center'
+    ? 'rest' : counterActivities.has(kind) ? 'counter' : working.has(kind) ? 'desk' : 'center'
   element('connection').textContent = labels[status] || labels.unconfigured
   element('runtime').textContent = snapshot ? runtimeLabels[snapshot.runtime_status] : ''
   element('world-time').textContent = snapshot ? worldTime(snapshot) : ''

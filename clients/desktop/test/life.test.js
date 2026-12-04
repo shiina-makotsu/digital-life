@@ -75,3 +75,32 @@ test('壁纸在角色版本不变时刷新场景，并在场景关闭时丢弃�
   assert.equal(connected[1].scene_image, 'data:image/webp;base64,' + png.toString('base64'))
   assert.equal(connected[2].scene_image, undefined)
 })
+
+test('电脑是唯一地点时，壁纸不会下载旧场景图，也不会显示其他地点的任务', async () => {
+  const wallpaper = pluginConfig({DL_LIFE_WALLPAPER_TOKEN: wall}, 'wallpaper')
+  const picture = {
+    scene_id: 'cafe', name: '咖啡馆', revision: 2, sprite_scale: 34,
+    asset: {digest: 'a'.repeat(64), width: 320, height: 180},
+    anchors: Object.fromEntries(['center', 'desk', 'counter', 'rest'].map(key => [key, {x: 50, y: 80}])),
+  }
+  const views = []
+  const replies = [
+    Response.json(raw(3, {environment: 'none', scene: null})),
+    Response.json(raw(3, {
+      environment: 'desktop', scene: picture,
+      background_activities: [{kind: 'boil_water', status: 'running', location_id: 'cafe'}],
+    })),
+    new Response(null, {status: 403}),
+  ]
+  await followLife(wallpaper, view => views.push(view), AbortSignal.timeout(3000), {
+    interval: 2,
+    fetchApi: async url => {
+      assert(!url.includes('/scene-assets/'))
+      return replies.shift()
+    },
+  })
+  const snapshots = views.filter(view => view.connection === 'connected').map(view => view.snapshot)
+  assert.deepEqual(snapshots.map(snapshot => snapshot.environment), ['none', 'desktop'])
+  assert.equal(snapshots[1].scene, null)
+  assert.deepEqual(snapshots[1].background, [])
+})

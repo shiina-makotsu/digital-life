@@ -50,7 +50,7 @@ Linux 采用系统的 Chromium 沙箱。使用 SUID 沙箱宿主时，选择没�
 | `start --headless` | 本次只运行服务。其他启动继续使用保存的开关。 |
 | `start --channel-config config/channel.local.toml` | 同时运行已配置的 Telegram 和 OneBot 连接器。可和 `--headless` 一起使用。 |
 
-Windows 的「生活壁纸」打开预览。使用「场景」页导入背景。系统壁纸由托盘菜单单独开启，退出或卸载时会尝试复原。显示器暂时不可用时保留本机恢复记录。 [场景导入](docs/scenes.md) · [壁纸恢复](docs/windows-wallpaper.md)
+Windows 的「生活壁纸」打开预览。在「插件」开启「场景」后即可导入背景和识别物品，桌宠会自动关闭。系统壁纸由托盘菜单单独开启，退出或卸载时会尝试复原。显示器暂时不可用时保留本机恢复记录。 [场景导入](docs/scenes.md) · [壁纸恢复](docs/windows-wallpaper.md)
 
 ## 应用更新
 

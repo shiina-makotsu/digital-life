@@ -38,7 +38,7 @@
   },
   "info": {
     "title": "数字生命 API",
-    "version": "0.8.0",
+    "version": "0.9.0",
     "description": "独立项目 /v1 接口。包括角色状态、运行控制、收发件、观察及生活投影与内置展示插件开关。"
   },
   "servers": [
@@ -5905,6 +5905,110 @@
         }
       }
     },
+    "/v1/characters/{character_id}/scenes/{scene_id}/recognize": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "scene_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+          }
+        }
+      ],
+      "post": {
+        "summary": "请求识别已导入场景的物品",
+        "operationId": "recognizeSceneObjects",
+        "security": [
+          {
+            "serviceBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作完成。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneRevision"
+              }
+            }
+          }
+        },
+        "description": "使用角色配置的视觉模型，返回场景设置与识别状态。由角色所有者操作。"
+      }
+    },
     "/v1/characters/{character_id}/life/scene-assets/{digest}": {
       "parameters": [
         {
@@ -6026,6 +6130,30 @@
           "height"
         ]
       },
+      "SceneObjects": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "bed",
+            "coffee_machine",
+            "coffee_grinder",
+            "computer",
+            "books",
+            "desk",
+            "chair",
+            "table",
+            "phone",
+            "stove",
+            "kettle",
+            "toilet",
+            "cat",
+            "cat_bowl"
+          ]
+        },
+        "uniqueItems": true,
+        "maxItems": 14
+      },
       "SceneSlot": {
         "type": "object",
         "additionalProperties": false,
@@ -6145,6 +6273,22 @@
             "type": "integer",
             "minimum": 10,
             "maximum": 60
+          },
+          "objects": {
+            "$ref": "#/components/schemas/SceneObjects"
+          },
+          "recognition": {
+            "type": "string",
+            "enum": [
+              "preset",
+              "unscanned",
+              "recognizing",
+              "vision",
+              "manual",
+              "unavailable",
+              "budget",
+              "failed"
+            ]
           }
         },
         "required": [
@@ -6152,7 +6296,9 @@
           "name",
           "asset",
           "anchors",
-          "sprite_scale"
+          "sprite_scale",
+          "objects",
+          "recognition"
         ]
       },
       "SceneProjection": {
@@ -6278,6 +6424,22 @@
           "revision": {
             "type": "integer",
             "minimum": 1
+          },
+          "objects": {
+            "$ref": "#/components/schemas/SceneObjects"
+          },
+          "recognition": {
+            "type": "string",
+            "enum": [
+              "preset",
+              "unscanned",
+              "recognizing",
+              "vision",
+              "manual",
+              "unavailable",
+              "budget",
+              "failed"
+            ]
           }
         },
         "required": [
@@ -6286,7 +6448,9 @@
           "asset",
           "anchors",
           "sprite_scale",
-          "revision"
+          "revision",
+          "objects",
+          "recognition"
         ]
       },
       "SceneSettings": {
@@ -6310,12 +6474,38 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/SceneSlot"
             }
+          },
+          "object_types": {
+            "type": "object",
+            "propertyNames": {
+              "enum": [
+                "bed",
+                "coffee_machine",
+                "coffee_grinder",
+                "computer",
+                "books",
+                "desk",
+                "chair",
+                "table",
+                "phone",
+                "stove",
+                "kettle",
+                "toilet",
+                "cat",
+                "cat_bowl"
+              ]
+            },
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         },
         "required": [
           "selection",
           "revision",
-          "slots"
+          "slots",
+          "object_types"
         ]
       },
       "SceneRevision": {
@@ -6476,6 +6666,21 @@
             "type": "integer",
             "minimum": 10,
             "maximum": 60
+          },
+          "objects": {
+            "description": "人工确认的物品列表。空数组表示没有物品。更换图片时省略该字段可自动识别。",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneObjects"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detect_objects": {
+            "type": "boolean",
+            "default": true
           }
         },
         "required": [
@@ -6636,6 +6841,7 @@
       "Activity": {
         "type": "object",
         "properties": {
+          "location_id": {"type":"string","pattern":"^(?:@desktop|[a-z0-9][a-z0-9-]{0,39})$"},
           "game": {
             "$ref": "#/components/schemas/RoomGameState"
           },
@@ -8607,6 +8813,10 @@
           "started_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "location_id": {
+            "type": "string",
+            "pattern": "^(?:@desktop|[a-z0-9][a-z0-9-]{0,39})$"
           }
         },
         "required": [
@@ -8834,6 +9044,14 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 2048
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "desktop",
+              "scenes",
+              "none"
+            ]
           }
         },
         "required": [
@@ -10273,6 +10491,7 @@
       "getSceneSettings",
       "setSceneSelection",
       "importScene",
+      "recognizeSceneObjects",
       "resetScene",
       "getSceneImage"
     ]

@@ -15,7 +15,7 @@ from digital_life.contracts import accepts_schema
 from digital_life.cursors import CursorCodec, CursorScope
 from digital_life.errors import ApplicationError
 from digital_life.plugins.presentation import LIFE_PERMISSION, PRESENTATION_PLUGINS
-from digital_life.plugins.scenes import active_scene
+from digital_life.plugins.scenes import scene_view
 from digital_life.world.projection import read_life_page
 
 CHARACTER_ROOT = "/v1/characters/{character_id}"
@@ -129,4 +129,4 @@ def mount_presentation_routes(
                 cursor=after,
                 limit=limit,
             )
-            return {**life, "scene": active_scene(connection, character_id, life)}
+            return {**life, **scene_view(connection, character_id, life)}

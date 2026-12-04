@@ -39,7 +39,7 @@ def login(client):
     assert response.status_code == 200
 
 
-def test_import_replaces_only_display_and_allows_more_scene_ids(database):
+def test_import_preserves_activity_and_allows_more_compatible_scene_ids(database):
     _, engine, _, settings = database
     assert features.check("webp")
     settings = replace(
@@ -76,7 +76,7 @@ def test_import_replaces_only_display_and_allows_more_scene_ids(database):
         assert set(current.json()["slots"]) == {"room", "corridor"}
         assert before["life"]["scene"]["asset"] is None
         assert client.get(settings_path, headers=READER).status_code == 403
-        data = {**image_payload(), "if_revision": 1}
+        data = {**image_payload(), "if_revision": 1, "objects": ["computer"]}
         result = client.put(settings_path + "/room", json=data)
         assert result.status_code == 403  # 同一个浏览器会话必须使用同源写请求。
         response = client.put(settings_path + "/room", json=data, headers=OWNER)
@@ -110,7 +110,7 @@ def test_import_replaces_only_display_and_allows_more_scene_ids(database):
         library = client.put(
             settings_path + "/library",
             headers=OWNER,
-            json={**image_payload("图书馆", "#95b2a2"), "if_revision": 2},
+            json={**image_payload("图书馆", "#95b2a2"), "if_revision": 2, "objects": ["computer"]},
         ).json()
         assert library["slots"]["library"]["name"] == "图书馆"
         payload = {"selection": "library", "if_revision": library["revision"]}

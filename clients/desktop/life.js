@@ -75,7 +75,7 @@ export async function followLife(config, publish, signal, { fetchApi = fetch, in
       }
       if (!digest) backdrop = undefined
       const changed = !snapshot || next.state_revision !== snapshot.state_revision || next.runtime_status !== snapshot.runtime_status
-        || (next.scene === null) !== (snapshot.scene === null) || next.scene?.revision !== snapshot.scene?.revision || next.scene?.scene_id !== snapshot.scene?.scene_id
+        || next.environment !== snapshot.environment || (next.scene === null) !== (snapshot.scene === null) || next.scene?.revision !== snapshot.scene?.revision || next.scene?.scene_id !== snapshot.scene?.scene_id
         || next.body?.health !== snapshot.body?.health || next.body?.posture !== snapshot.body?.posture
         || next.world_time.slice(0, 16) !== snapshot.world_time.slice(0, 16)
       notify('connected', changed ? next : snapshot)

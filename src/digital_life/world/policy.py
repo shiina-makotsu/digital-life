@@ -26,6 +26,9 @@ ACTIVITIES = {
     ),
     "eat_noodles": ActivitySpec(5 * 60, ("table", "hands"), (("ready_noodles", 1),)),
     "brew_tea": ActivitySpec(3 * 60, ("counter", "hands"), (("hot_water", 1), ("tea_leaves", 1))),
+    "grind_coffee": ActivitySpec(90, ("coffee_machine", "hands")),
+    "brew_coffee": ActivitySpec(3 * 60, ("coffee_machine", "hands")),
+    "drink_coffee": ActivitySpec(4 * 60, ("hands",)),
     "drink_tea": ActivitySpec(4 * 60, ("table", "hands"), (("tea", 1),)),
     "read": ActivitySpec(12 * 60, ("desk",)),
     "clean": ActivitySpec(6 * 60, ("hands",)),
@@ -93,6 +96,7 @@ INITIAL_PROJECT = {
 }
 INITIAL_OBJECTS = {
     "walk_day": None,
+    "coffee": None,
     "read_page": 1,
     "room_tidy": False,
     "craft_steps": 0,
@@ -124,70 +128,123 @@ def draft_due(project: dict, day: str) -> bool:
     )
 
 
+def unrestricted(kind: str) -> bool:
+    return not kind.endswith("_coffee")
+
+
 def choose_primary(
-    room, local: datetime, *, boiling: bool, cat_enabled=False, affect=None, game_enabled=True
+    room,
+    local: datetime,
+    *,
+    boiling: bool,
+    cat_enabled=False,
+    affect=None,
+    game_enabled=True,
+    allows=unrestricted,
 ) -> str | None:
     day = local.date().isoformat()
     inventory, body, objects = room.inventory, room.body, room.objects
-    if body["bathroom_need"] >= 85:
+    if body["bathroom_need"] >= 85 and allows("bathroom"):
         return "bathroom"
-    if inventory["ready_noodles"]:
+    if inventory["ready_noodles"] and allows("eat_noodles"):
         return "eat_noodles"
-    if inventory["ready_meals"]:
+    if inventory["ready_meals"] and allows("eat_meal"):
         return "eat_meal"
-    if inventory["tea"]:
+    if inventory["tea"] and allows("drink_tea"):
         return "drink_tea"
     cat = objects.get("cat") if cat_enabled else None
-    if cat and cat["hunger"] >= 65 and has_materials(inventory, "feed_cat"):
+    if cat and cat["hunger"] >= 65 and has_materials(inventory, "feed_cat") and allows("feed_cat"):
         return "feed_cat"
     if (local.hour >= 11 or body["hunger"] >= 65) and objects["meal_day"] != day:
-        if has_materials(inventory, "prepare_noodles"):
+        if has_materials(inventory, "prepare_noodles") and allows("prepare_noodles"):
             return "prepare_noodles"
         if (
             not boiling
             and has_materials(inventory, "cook")
+            and allows("cook")
             and (not inventory["instant_noodles"] or not inventory["water_units"])
         ):
             return "cook"
-    if draft_due(room.project, day):
+
+    coffee = objects.get("coffee")
+    if coffee and coffee.get("day") == day:
+        next_step = {"grounds": "brew_coffee", "cup": "drink_coffee"}.get(coffee.get("stage"))
+        if next_step and allows(next_step):
+            return next_step
+    finished_coffee = coffee and coffee.get("day") == day and coffee.get("stage") == "finished"
+    if not finished_coffee and 9 <= local.hour < 17 and allows("grind_coffee"):
+        return "grind_coffee"
+
+    if draft_due(room.project, day) and allows("draft"):
         return "draft"
-    if objects["clean_day"] != day and local.hour >= 14:
+    if objects["clean_day"] != day and local.hour >= 14 and allows("clean"):
         return "clean"
-    if local.hour >= 15 and objects["tea_day"] != day and has_materials(inventory, "brew_tea"):
+    if (
+        local.hour >= 15
+        and objects["tea_day"] != day
+        and has_materials(inventory, "brew_tea")
+        and allows("brew_tea")
+    ):
         return "brew_tea"
     if local.hour < 10:
-        if local.hour == 9 and body["energy"] > 35 and objects.get("walk_day") != day:
+        if (
+            local.hour == 9
+            and body["energy"] > 35
+            and objects.get("walk_day") != day
+            and allows("walk")
+        ):
             return "walk"
         return None
     slot = f"{day}:{local.hour // 2}"
     if objects["leisure_slot"] == slot:
         return None
     if body["energy"] <= 20 or (affect and (affect.fatigue >= 0.78 or affect.pressure >= 0.75)):
-        return "read" if local.hour >= 20 else "use_phone"
-    if cat and cat["play_need"] >= 70:
+        choices = (
+            ("read", "use_phone", "use_computer")
+            if local.hour >= 20
+            else ("use_phone", "read", "use_computer")
+        )
+        return next((kind for kind in choices if allows(kind)), None)
+    if cat and cat["play_need"] >= 70 and allows("play_with_cat"):
         return "play_with_cat"
     kind = LEISURE_BY_HOUR[local.hour // 2 * 2]
     if kind == "game" and not game_enabled:
-        return "read"
+        kind = "read"
     if kind == "assemble_model" and (
         (objects.get("model_kit") is None and not inventory.get("model_kits"))
         or len(objects.get("model_kit") or []) == len(MODEL_KIT_STEPS)
     ):
-        return "craft" if has_materials(inventory, "craft") else "read"
+        kind = "craft" if has_materials(inventory, "craft") else "read"
     if kind == "craft" and not has_materials(inventory, "craft"):
-        return "read"
-    return kind
+        kind = "read"
+    choices = (kind, "use_computer", "read", "use_phone")
+    return next(
+        (
+            candidate
+            for candidate in choices
+            if allows(candidate) and has_materials(inventory, candidate)
+        ),
+        None,
+    )
 
 
-def choose_background(room, local: datetime) -> str | None:
+def choose_background(room, local: datetime, *, allows=unrestricted) -> str | None:
     day = local.date().isoformat()
     inventory, body, objects = room.inventory, room.body, room.objects
     if (local.hour >= 11 or body["hunger"] >= 65) and objects["meal_day"] != day:
         if inventory["ready_noodles"] or inventory["ready_meals"] or inventory["hot_water"]:
             return None
-        if inventory["instant_noodles"] and has_materials(inventory, "boil_water"):
+        if (
+            inventory["instant_noodles"]
+            and has_materials(inventory, "boil_water")
+            and allows("boil_water")
+        ):
             return "boil_water"
-        if not has_materials(inventory, "cook") and has_materials(inventory, "order_food"):
+        if (
+            (not has_materials(inventory, "cook") or not allows("cook"))
+            and has_materials(inventory, "order_food")
+            and allows("order_food")
+        ):
             return "order_food"
     if (
         local.hour >= 15
@@ -196,7 +253,7 @@ def choose_background(room, local: datetime) -> str | None:
         and inventory["tea_leaves"]
         and not inventory["tea"]
         and not inventory["hot_water"]
-        and has_materials(inventory, "boil_water")
+        and allows("boil_water")
     ):
         return "boil_water"
     return None

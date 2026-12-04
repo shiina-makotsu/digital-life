@@ -30,6 +30,7 @@ from digital_life.memory.language import PREFERENCES, preference_query
 from digital_life.memory.recall import is_resume_cue, recall_project
 from digital_life.memory.store import MemoryStore
 from digital_life.memory.types import BoundMemory, MemoryCue, MemoryReference, MemoryScope
+from digital_life.plugins.scenes import read_locations
 from digital_life.runtime.store import RuntimeTransaction
 from digital_life.world.room import advance_room
 
@@ -203,7 +204,12 @@ def advance_life(
     cat_enabled=False,
     game_side: Literal["left", "right"] = "left",
 ) -> None:
-    advance_room(tx, cat_enabled=cat_enabled, game_side=game_side)
+    advance_room(
+        tx,
+        cat_enabled=cat_enabled,
+        game_side=game_side,
+        locations=read_locations(tx.connection, tx.character),
+    )
     targets = (
         conversation_targets(tx, simulated_social=simulated_social)
         if tx.state["sleep_phase"] == "awake"

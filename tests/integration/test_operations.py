@@ -71,7 +71,7 @@ def test_w7_verified_restore_quarantines_delivery_and_old_worker(database, tmp_p
     try:
         manifest = create_backup(settings.database_url, archive)
         assert manifest["row_counts"]["deliveries"] == 1
-        assert manifest["row_counts"]["presentation_plugins"] == 2
+        assert manifest["row_counts"]["presentation_plugins"] == 3
         assert inspect_archive(archive) == manifest
         with pytest.raises(BackupError, match="new path"):
             create_backup(settings.database_url, archive)

@@ -15,6 +15,7 @@ from starlette.exceptions import HTTPException
 
 from digital_life.adapters.models.budget import read_daily_usage
 from digital_life.adapters.models.live_chat import ConfiguredChat
+from digital_life.adapters.models.scene_vision import SceneVision
 from digital_life.adapters.storage.database import make_engine, verify_database
 from digital_life.adapters.storage.outbox import Outbox
 from digital_life.adapters.storage.repository import Repository, utc_text
@@ -406,7 +407,17 @@ def create_app(
     if settings.life_enabled:
         mount_body_routes(app, repository, authenticated_subject)
         mount_presentation_routes(app, repository, codec, authenticated_subject, clock)
-        mount_scene_routes(app, repository, authenticated_subject)
+        scene_vision = (
+            SceneVision(
+                storage_engine,
+                settings.cursor_key,
+                settings.model_day_cost,
+                settings.model_rate_ceiling,
+            )
+            if settings.integrations_enabled
+            else None
+        )
+        mount_scene_routes(app, repository, authenticated_subject, clock, scene_vision)
 
     update_enabled = settings.update_directory is not None and bool(
         version_key(settings.release_version)

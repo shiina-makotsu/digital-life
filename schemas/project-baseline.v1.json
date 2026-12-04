@@ -1,6 +1,6 @@
 {
-  "revision": 10,
-  "document_version": "0.10",
+  "revision": 11,
+  "document_version": "0.11",
   "published_on": "2026-12-04",
   "decision": {
     "id": "D-01 C",
@@ -55,8 +55,8 @@
     "document": "docs/telegram-onebot-acceptance.md"
   },
   "public_api": {
-    "version": "0.8.0",
-    "operations": 52,
+    "version": "0.9.0",
+    "operations": 53,
     "contract": "schemas/openapi.v1.json"
   },
   "profiles": {
@@ -86,7 +86,11 @@
     "id": "builtin.life-scenes",
     "name": "场景",
     "enabled_by_default": true,
-    "scene_ids": "用户可导入并自行命名；场景位置与角色动作状态独立",
+    "desktop_bundle_default": "desktop",
+    "exclusive_with": "builtin.desktop-pet",
+    "scene_ids": "支持导入并命名新地点，按物品决定可执行活动",
+    "object_source": "内置清单、导入时的视觉识别或人工确认",
+    "activity_location": "选择满足活动能力的地点；桌宠开启时仅使用电脑",
     "core_state": ["手部操作", "大脑决策", "躯体状态", "姿态与活动"],
     "document": "docs/scenes.md"
   },

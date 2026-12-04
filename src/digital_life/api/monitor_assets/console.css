@@ -268,6 +268,17 @@ progress[data-meter="hunger"]::-webkit-progress-value { background: #d091a1; }
 #scene-anchor-fields > div { display: grid; grid-template-columns: 64px 1fr 1fr; align-items: center; gap: 8px; margin-bottom: 8px; }
 #scene-anchor-fields strong { font-size: 12px; color: #554d65; }
 .scene-anchors input[type="range"] { padding: 0; height: 22px; accent-color: var(--accent); }
+.scene-objects { min-width: 0; margin: 0; border: 1px solid var(--line); border-radius: 12px; padding: 11px; }
+.scene-objects legend { padding: 0 5px; color: #544f67; font-size: 13px; font-weight: 650; }
+.scene-objects p { margin: 8px 0; }
+#scene-object-options { display: flex; flex-wrap: wrap; gap: 5px; }
+.console-form .scene-check, .console-form .scene-object {
+  display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+}
+.scene-object { padding: 3px 6px; border: 1px solid var(--line); border-radius: 8px; background: #fcfaff; }
+.scene-object:has(:checked) { background: #ede4fa; border-color: #d3bfea; }
+.scene-object:has(:disabled) { opacity: .63; cursor: default; }
+.scene-check input, .scene-object input { margin: 0; accent-color: var(--accent); }
 .scene-file-field { position: relative; }
 .scene-file-field input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; padding: 0; }
 .scene-file-field span { justify-self: start; padding: 8px 12px; color: var(--accent); background: #f3eef9; border: 1px solid var(--line); border-radius: 9px; cursor: pointer; }

@@ -3,11 +3,12 @@ from datetime import datetime
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
-from digital_life.adapters.storage.repository import utc_text
+from digital_life.adapters.storage.repository import Repository, utc_text
 from digital_life.errors import ApplicationError
-from digital_life.plugins.presentation import PresentationPlugin
+from digital_life.plugins.presentation import DESKTOP_PET, SCENES, PresentationPlugin
 
 DESKTOP_SWITCH = "builtin.desktop-host"
+EXCLUSIVE = {DESKTOP_PET: SCENES, SCENES: DESKTOP_PET}
 
 
 def read_setting(
@@ -36,6 +37,20 @@ def connection_view(connection: Connection, character: str, plugin: Presentation
     return {"manifest": plugin.manifest(), **read_setting(connection, character, plugin.plugin_id)}
 
 
+def environment_mode(connection: Connection, character: str) -> str:
+    if read_setting(connection, character, DESKTOP_PET)["enabled"]:
+        return (
+            "desktop"
+            if read_setting(connection, character, DESKTOP_SWITCH, default_enabled=True)["enabled"]
+            else "none"
+        )
+    return (
+        "scenes"
+        if read_setting(connection, character, SCENES, default_enabled=True)["enabled"]
+        else "none"
+    )
+
+
 def set_setting(
     connection: Connection,
     character: str,
@@ -47,14 +62,69 @@ def set_setting(
     installed: bool | None = None,
     default_enabled: bool = False,
 ) -> dict:
-    key = {"character": character, "plugin": plugin_id}
-    connection.execute(
-        text("""
-        INSERT INTO presentation_plugins (character_id, plugin_id, enabled)
-        VALUES (:character, :plugin, :default_enabled) ON CONFLICT DO NOTHING
-        """),
-        {**key, "default_enabled": default_enabled},
+    if plugin_id in EXCLUSIVE or plugin_id == DESKTOP_SWITCH:
+        # 工作进程和两边的开关共用角色事务，另一种空间不会在切换过程中被选用。
+        Repository.lock_stream(connection, character)
+    if enabled and plugin_id in EXCLUSIVE:
+        other = EXCLUSIVE[plugin_id]
+        applies_by_default = other == SCENES
+        current = read_setting(connection, character, other, default_enabled=applies_by_default)
+        _set_setting(
+            connection,
+            character,
+            other,
+            enabled=False,
+            if_revision=current["connection_revision"],
+            now=now,
+            installed=None,
+            default_enabled=applies_by_default,
+        )
+    return _set_setting(
+        connection,
+        character,
+        plugin_id,
+        enabled=enabled,
+        if_revision=if_revision,
+        now=now,
+        installed=installed,
+        default_enabled=default_enabled,
     )
+
+
+def _set_setting(
+    connection: Connection,
+    character: str,
+    plugin_id: str,
+    *,
+    enabled: bool,
+    if_revision: int,
+    now: datetime,
+    installed: bool | None,
+    default_enabled: bool,
+) -> dict:
+    key = {"character": character, "plugin": plugin_id}
+    if enabled and installed is False:
+        raise ApplicationError(409, "plugin_not_installed")
+    initial_installed = installed is not False
+    changed = enabled != default_enabled or not initial_installed
+    inserted = connection.execute(
+        text("""
+        INSERT INTO presentation_plugins(character_id, plugin_id, enabled, installed, connection_revision, changed_at)
+        VALUES (:character, :plugin, :enabled, :installed, :revision, :now)
+        ON CONFLICT (character_id, plugin_id) DO NOTHING
+        """),
+        {
+            **key,
+            "enabled": enabled,
+            "installed": initial_installed,
+            "revision": 2 if changed else 1,
+            "now": now if changed else None,
+        },
+    )
+    if inserted.rowcount == 1:
+        if if_revision != 1:
+            raise ApplicationError(409, "plugin_connection_changed")
+        return read_setting(connection, character, plugin_id)
     current = (
         connection.execute(
             text("""

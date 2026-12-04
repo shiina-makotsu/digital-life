@@ -139,7 +139,7 @@ function drawOverview(data) {
   const scene = life.scene;
   el('scene-heading').textContent = desktop ? '桌面画面' : scene?.scene_id === 'room' ? '房间画面'
     : scene?.scene_id === 'corridor' ? '走廊画面' : scene ? '场景画面' : '角色活动';
-  el('scene-context').textContent = desktop ? '桌宠 · 活动投影' : scene ? scene.name : '场景插件已关闭';
+  el('scene-context').textContent = desktop ? '电脑 · 唯一场景' : scene ? scene.name : life.environment === 'scenes' ? '等待可用地点' : '场景插件已关闭';
   el('scene-settings-link').hidden = document.body.dataset.presentation !== '1';
   el('scene-revision').textContent = '状态 #' + life.state_revision;
   el('current-activity').textContent = sleeping ? sleepLabels[life.sleep_phase] : activityName(activity?.kind);
@@ -240,8 +240,8 @@ async function loadPlugins() {
     const {name, plugin_id: id} = plugin.manifest;
     const path = characterPath + '/presentation-plugins/' + encodeURIComponent(id);
     const description = id === 'builtin.desktop-pet'
-      ? 'Makotsu 在电脑桌面活动，可点击互动。开启后总览显示桌面活动。'
-      : '把当前房间和活动显示为生活壁纸。';
+      ? '开启后电脑成为唯一场景，场景插件自动关闭。可在桌面点击互动。'
+      : '把当前地点和活动显示为生活壁纸。';
     const actions = plugin.installed
       ? [pluginSwitch(name, path, plugin, plugin.enabled ? '关闭' : '开启', {enabled: !plugin.enabled}),
         pluginSwitch(name, path, plugin, '卸载', {enabled: false, installed: false})]
@@ -252,10 +252,10 @@ async function loadPlugins() {
   desktopList.replaceChildren(master, ...rows);
 }
 
-function disabledPage(workspace, topButton) {
+function disabledPage(workspace, topButton, message = errors.console_plugin_disabled) {
   workspace.hidden = true;
   if (topButton) topButton.hidden = true;
-  notice(errors.console_plugin_disabled);
+  notice(message);
   const link = node('a', '前往插件');
   link.href = '/console/plugins';
   el('page-notice').append(' ', link);
