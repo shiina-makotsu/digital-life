@@ -24,6 +24,8 @@ PLUGINS = {
         "desktop-file-permits.js",
         "desktop-file-interactions.js",
         "desktop-files-native.js",
+        "desktop-mouse.js",
+        "desktop-mouse-native.js",
     ),
     "wallpaper": (
         "wallpaper-plugin.js",
@@ -119,6 +121,24 @@ def stage_desktop(build: Path, *, bundled: bool) -> Path:
                 shutil.copyfile(ROOT / filename, installed / filename)
         for bridge in bridges.values():
             shutil.copyfile(bridge, installed / bridge.name)
+    if sys.platform in {"darwin", "linux"}:
+        helper_dir = bundle / "Contents/Helpers" if sys.platform == "darwin" else installed
+        helper_dir.mkdir(exist_ok=True)
+        mouse_helper = helper_dir / "DesktopMouseBridge"
+        libraries = ["-framework", "ApplicationServices"] if sys.platform == "darwin" else ["-ldl"]
+        subprocess.run(
+            [
+                "cc",
+                "-O2",
+                str(ROOT / "native/mouse/DesktopMouseBridge.c"),
+                "-o",
+                str(mouse_helper),
+                *libraries,
+            ],
+            check=True,
+        )
+        if sys.platform == "darwin":
+            subprocess.run(["codesign", "--force", "--sign", "-", str(mouse_helper)], check=True)
     (resources / "default_app.asar").unlink(missing_ok=True)
     shutil.copyfile(ROOT / "README.md", build / "README.md")
     shutil.copyfile(ROOT.parent.parent / "LICENSE", build / "LICENSE-Digital-Life")

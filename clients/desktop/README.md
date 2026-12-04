@@ -34,3 +34,5 @@ npm exec -- electron smoke-wallpaper-app.js
 ```
 
 桌面验收工作流为 Windows、Linux 及两种 macOS 架构构建内部暂存程序。`smoke.js` 实际启动 Electron，验证内置角色和动作图集、两份独立授权及投影一致性，输出 PNG 和包含提交号、运行号、状态修订的验收记录。Windows 构建需要 .NET 8 SDK，合包包含宿主的运行依赖。 [窗体验收](https://github.com/shiina-makotsu/digital-life/actions/workflows/desktop-check.yml)
+
+「鼠标操作」可在真实桌面窗口中移动、点击、滚动或拖拽。每次在桌宠或托盘面板选动作和目标，Esc 可停止。Linux 需要可用的 X11 XTEST，macOS 需授予鼠标控制权限。 [操作说明](../../docs/desktop-files.md#系统鼠标操作)

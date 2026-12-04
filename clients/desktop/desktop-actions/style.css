@@ -10,7 +10,7 @@ button,input,select{font:inherit;border:1px solid #dcd2e8;border-radius:8px;padd
 button{cursor:pointer}
 button:disabled{opacity:.48;cursor:default}
 button:focus-visible{outline:2px solid #7d5fb7;outline-offset:2px}
-.primary{background:#714eab;color:white;border-color:#714eab}
+.primary,button[aria-pressed="true"]{background:#714eab;color:white;border-color:#714eab}
 .card{background:#fffafd;border:1px solid #e1d8ee;border-radius:13px;padding:12px;margin-top:11px}
 label{display:grid;gap:3px;margin:5px 0 8px;font-weight:650}
 .actions{margin:6px 0 2px}

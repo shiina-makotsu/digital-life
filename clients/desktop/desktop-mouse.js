@@ -1,0 +1,86 @@
+import { setTimeout as delay } from 'node:timers/promises'
+
+const verbs = {
+  move: '移动鼠标', click: '单击', double: '双击', triple: '三击',
+  hold: '按住', drag: '拖拽', scroll: '滚动',
+}
+const buttons = ['左键', '右键', '中键', '后退侧键', '前进侧键']
+const directions = {up: [-1, 0], down: [1, 0], left: [0, -1], right: [0, 1]}
+
+function integer(value, min, max) {
+  if (!Number.isInteger(value) || value < min || value > max) throw new Error('mouse_invalid')
+  return value
+}
+
+export function mouseRequest(input) {
+  const {kind, aim} = input
+  if (!Object.hasOwn(verbs, kind) || !['screen', 'cursor'].includes(aim)) throw new Error('mouse_invalid')
+  const action = {kind, aim, label: verbs[kind]}
+  if (kind === 'move') return action
+  if (kind === 'scroll') {
+    if (!Object.hasOwn(directions, input.direction)) throw new Error('mouse_invalid')
+    const steps = integer(input.steps, 1, 20)
+    const [y, x] = directions[input.direction]
+    return {...action, y: y * steps, x: x * steps}
+  }
+  const button = integer(input.button, 0, buttons.length - 1)
+  return {...action, button, label: `${verbs[kind]} · ${buttons[button]}`,
+    duration: kind === 'hold' ? integer(input.duration, 250, 5000) : 0}
+}
+
+export function containsPoint(bounds, point) {
+  return Number.isInteger(point?.x) && Number.isInteger(point?.y)
+    && point.x >= bounds.x && point.y >= bounds.y
+    && point.x < bounds.x + bounds.width && point.y < bounds.y + bounds.height
+}
+
+export function nearPoint(a, b, tolerance = 6) {
+  return Math.hypot(a.x - b.x, a.y - b.y) <= tolerance
+}
+
+export async function runMouseGesture(action, source, target, {move, down, up, scroll, guard, signal,
+  slide = () => {}, pause = delay}) {
+  const wait = async ms => {
+    await pause(ms, undefined, {signal})
+    guard()
+  }
+  if (action.kind === 'drag' && nearPoint(source, target, 4)) throw new Error('mouse_same_point')
+  guard()
+  await move(source)
+  guard()
+  if (action.kind === 'move') return
+  if (action.kind === 'scroll') return scroll(action.y, action.x)
+
+  const count = action.kind === 'triple' ? 3 : action.kind === 'double' ? 2 : 1
+  for (let index = 1; index <= count; index++) {
+    guard()
+    await down(action.button, index)
+    try {
+      if (action.kind === 'drag') {
+        const distance = Math.hypot(source.x - target.x, source.y - target.y)
+        const steps = Math.max(10, Math.min(48, Math.ceil(distance / 28)))
+        for (let step = 1; step <= steps; step++) {
+          await wait(24)
+          const point = {
+            x: Math.round(source.x + (target.x - source.x) * step / steps),
+            y: Math.round(source.y + (target.y - source.y) * step / steps),
+          }
+          await move(point)
+          slide(point)
+        }
+        await wait(60)
+      } else {
+        let remaining = action.kind === 'hold' ? action.duration : 36
+        while (remaining > 0) {
+          const chunk = Math.min(40, remaining)
+          await wait(chunk)
+          remaining -= chunk
+        }
+      }
+    } finally {
+      // 取消不会跳过松键。助手断开管道时还有本机的最后一次释放。
+      await up()
+    }
+    if (index < count) await wait(58)
+  }
+}

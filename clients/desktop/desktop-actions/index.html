@@ -4,50 +4,94 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Makotsu · 桌面文件</title>
+  <title>Makotsu · 桌面操作</title>
   <link rel="stylesheet" href="style.css">
   <script src="index.js" defer></script>
 </head>
 <body>
   <div id="pick" hidden><p role="status" id="pick-text"></p></div>
   <main id="panel" hidden>
-    <header><div><h1>桌面文件</h1><p id="layout-label"></p></div><button id="refresh" type="button">刷新</button></header>
+    <header>
+      <div><h1>桌面操作</h1><p id="layout-label"></p></div>
+      <button id="refresh" type="button">刷新</button>
+    </header>
+    <nav class="actions" aria-label="桌面操作类型">
+      <button id="files-view" type="button" aria-pressed="true">桌面文件</button>
+      <button id="mouse-view" type="button" aria-pressed="false">鼠标操作</button>
+    </nav>
     <p id="notice" role="status" hidden></p>
-    <section class="card" id="proposal" hidden>
-      <h2>Makotsu 等你确认</h2>
-      <p id="proposal-text"></p>
-      <div class="actions"><button id="approve" type="button" class="primary">执行</button><button id="skip" type="button">跳过</button></div>
-    </section>
-    <section class="card">
-      <label>查找文件<input id="search" type="search" placeholder="输入名称"></label>
-      <label>桌面文件<select id="items" size="6"></select></label>
-      <div class="actions" id="item-actions">
-        <button type="button" data-action="open">打开</button>
-        <button type="button" data-action="run">运行</button>
-        <button type="button" data-action="place">拖到新位置</button>
-        <button type="button" data-action="trash">吃掉</button>
-      </div>
-      <label>移入目录 <select id="folders"></select></label>
-      <div class="actions"><button type="button" data-action="move">拖进目录</button></div>
-    </section>
-    <section class="card">
-      <h2>自主操作</h2>
-      <p>授权当前文件的一次操作。整理时可移入目录，清理时可回收，用电脑时可运行已授权程序。</p>
+    <div id="files-panel">
+      <section class="card" id="proposal" hidden>
+        <h2>Makotsu 等你确认</h2>
+        <p id="proposal-text"></p>
+        <div class="actions"><button id="approve" type="button" class="primary">执行</button><button id="skip" type="button">跳过</button></div>
+      </section>
+      <section class="card">
+        <label>查找文件<input id="search" type="search" placeholder="输入名称"></label>
+        <label>桌面文件<select id="items" size="6"></select></label>
+        <div class="actions" id="item-actions">
+          <button type="button" data-action="open">打开</button>
+          <button type="button" data-action="run">运行</button>
+          <button type="button" data-action="place">拖到新位置</button>
+          <button type="button" data-action="trash">吃掉</button>
+        </div>
+        <label>移入目录 <select id="folders"></select></label>
+        <div class="actions"><button type="button" data-action="move">拖进目录</button></div>
+      </section>
+      <section class="card">
+        <h2>自主操作</h2>
+        <p>授权当前文件的一次操作。整理时可移入目录，清理时可回收，用电脑时可运行已授权程序。</p>
+        <div class="options">
+          <label>操作<select id="grant-kind">
+            <option value="move">拖进指定目录</option><option value="trash">送入回收站</option><option value="run">运行程序</option>
+          </select></label>
+          <label>方式<select id="grant-mode">
+            <option value="confirm">执行前确认</option><option value="allow">允许自主</option>
+          </select></label>
+        </div>
+        <button id="grant" type="button">保存授权</button>
+        <ul id="grants" class="records"></ul>
+      </section>
+      <section class="card">
+        <h2>本机操作记录</h2>
+        <ul id="receipts" class="records"></ul>
+      </section>
+    </div>
+    <form id="mouse-panel" class="card" hidden>
+      <label>动作<select id="mouse-kind">
+        <option value="click">单击</option>
+        <option value="double">双击</option>
+        <option value="triple">三击</option>
+        <option value="hold">按住</option>
+        <option value="drag">拖拽</option>
+        <option value="scroll">滚动</option>
+        <option value="move">移动和悬停</option>
+      </select></label>
       <div class="options">
-        <label>操作<select id="grant-kind">
-          <option value="move">拖进指定目录</option><option value="trash">送入回收站</option><option value="run">运行程序</option>
+        <label id="mouse-button-field">按键<select id="mouse-button">
+          <option value="0">左键</option><option value="1">右键</option><option value="2">中键</option>
+          <option value="3">后退侧键</option><option value="4">前进侧键</option>
         </select></label>
-        <label>方式<select id="grant-mode">
-          <option value="confirm">执行前确认</option><option value="allow">允许自主</option>
+        <label id="mouse-duration-field" hidden>按住时间<select id="mouse-duration">
+          <option value="500">半秒</option><option value="1000">1 秒</option>
+          <option value="2000">2 秒</option><option value="3000">3 秒</option><option value="5000">5 秒</option>
         </select></label>
+        <label id="mouse-direction-field" hidden>方向<select id="mouse-direction">
+          <option value="down">向下</option><option value="up">向上</option>
+          <option value="left">向左</option><option value="right">向右</option>
+        </select></label>
+        <label id="mouse-steps-field" hidden>滚动格数<input id="mouse-steps" type="number" min="1" max="20" step="1" value="3"></label>
       </div>
-      <button id="grant" type="button">保存授权</button>
-      <ul id="grants" class="records"></ul>
-    </section>
-    <section class="card">
-      <h2>本机操作记录</h2>
-      <ul id="receipts" class="records"></ul>
-    </section>
+      <label>取点方式<select id="mouse-aim">
+        <option value="screen">点击屏幕目标</option>
+        <option value="cursor">把光标移到目标，按 F8 取点</option>
+      </select></label>
+      <p id="mouse-help">选择位置后 Makotsu 会走过去操作。按 Esc 可随时停止。</p>
+      <div class="actions">
+        <button type="submit" class="primary" id="mouse-start">选择目标</button>
+        <button type="button" id="mouse-permission" hidden>授权鼠标控制</button>
+      </div>
+    </form>
   </main>
 </body>
 </html>

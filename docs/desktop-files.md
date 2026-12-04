@@ -12,6 +12,16 @@
 
 桌宠在 Windows 用 Explorer 的图标位置走到文件旁。Windows 若开启自动排列，可拖进目录。macOS、Linux 和无法查询 Explorer 布局的环境可在操作前点出图标位置。部分 Wayland 环境限制应用移动窗口。文件打开、回收和同卷移动仍使用系统操作。 [macOS FileManager](https://developer.apple.com/documentation/foundation/filemanager/moveitem%28atpath%3Atopath%3A%29)自主操作在无位置数据时会在桌宠当前位置播放动作。 [Windows Explorer 图标位置](https://devblogs.microsoft.com/oldnewthing/20211122-00/?p=105948) · [Electron 本机文件操作](https://www.electronjs.org/docs/latest/api/shell)
 
+## 系统鼠标操作
+
+右键 Makotsu，切到「鼠标操作」，也可从托盘直接进入。选定动作后点击画面取点，或者把光标停在目标上按 F8 取点。拖拽依次选起点和终点。F8 取点适合已经打开的菜单和弹出窗口。
+
+- 左键、右键、中键和前进、后退侧键都可以单击、双击、三击、按住或拖拽。移动和悬停、纵向和横向滚动也会产生真实的系统鼠标输入。
+- Makotsu 会走到目标旁再动手，拖拽时沿实际光标路径移动。按 Esc 或挪动自己的鼠标可以停止，正在按住的键会释放。
+- Windows 受系统输入完整性检查约束。macOS 需先从面板申请鼠标控制权限。Linux 支持 X11，Wayland 会话会提示当前系统接口不可用。 [Win32 输入](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) · [macOS Core Graphics](https://developer.apple.com/documentation/coregraphics/cgeventpost) · [X11 XTEST](https://www.x.org/docs/Xext/xtestlib.pdf)
+
+系统鼠标操作由本机界面逐次启动。自主整理、回收和运行继续使用针对具体文件的一次性授权，各次本机操作记录可在文件面板查看。
+
 ## 自主授权
 
 在「自主操作」选中文件和操作。整理时可选择移入的目录，回收和运行均可选择「执行前确认」或「允许自主」。选择确认后，桌宠会显示待确认提示，你可以在文件面板执行或跳过。选择允许自主后，角色会在符合作息的活动中执行一次。每项授权可独立撤销，执行后会核销。

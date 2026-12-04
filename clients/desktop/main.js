@@ -246,7 +246,10 @@ function trayMenu() {
     ...(hasPet ? [
       { label: '显示桌宠', click: () => legacy ? showSurface(pet) : showPlugin(pet) },
       { label: '隐藏桌宠', click: () => hidePlugin(pet) },
-      ...(!legacy ? [{ label: '桌面文件…', click: () => fileInteractions?.show() }] : []),
+      ...(!legacy ? [
+        { label: '桌面文件…', click: () => fileInteractions?.show() },
+        { label: '鼠标操作…', click: () => fileInteractions?.show('mouse') },
+      ] : []),
     ] : []),
     ...(legacy ? [{ label: '打开房间', click: () => showSurface('room') }] : []),
     ...(hasWallpaper ? [

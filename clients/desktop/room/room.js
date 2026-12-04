@@ -192,14 +192,14 @@ if (surface === 'desktop' && bridge) {
     bubble.hidden = !text
     if (!persistent && text) bubbleTimeout = setTimeout(() => { bubble.hidden = true }, 4800)
   }
-  bridge.onFileMotion(({clip, label, carrying, clicking, left}) => {
+  bridge.onFileMotion(({clip, label, carrying, clicking, left, persistent}) => {
     desktopFileClip = ['walk', 'wave', 'pick_up', 'eating', 'adjust_coat'].includes(clip) ? clip : undefined
     root.dataset.fileFacing = desktopFileClip === 'walk' && left ? 'left' : 'right'
     held.hidden = !carrying
     tap.hidden = !clicking
     if (!desktopFileClip) lastHit = undefined
     held.classList.toggle('swallowing', clip === 'eating')
-    showBubble(label, Boolean(desktopFileClip))
+    showBubble(label, Boolean(desktopFileClip) || persistent)
     updateMotion(true)
   })
   const hit = (value) => {

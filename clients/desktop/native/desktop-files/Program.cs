@@ -198,6 +198,7 @@ internal static class Program {
                 return 0;
             }
             SetProcessDpiAwarenessContext(new IntPtr(-4));
+            if (args[0] == "mouse") return MouseInput.Run();
             using var desktop = new DesktopView();
             if (args[0] == "list") {
                 Console.WriteLine(JsonSerializer.Serialize(new { items = desktop.List(), canPlace = desktop.CanPlace }));

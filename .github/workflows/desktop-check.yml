@@ -68,6 +68,7 @@ jobs:
         env:
           # Xvfb 上透明窗截图不稳定。文件变化、授权和动画仍在真实窗口验证。
           DL_FILE_SMOKE_IMAGES: ${{ runner.os == 'Linux' && '0' || '1' }}
+      - run: ${{ matrix.display }}npm exec -- electron smoke-desktop-mouse-app.js
       - run: ${{ matrix.display }}npm exec -- electron smoke-wallpaper-app.js
         env:
           DL_WALLPAPER_COM_ROUND_TRIP: '1'
