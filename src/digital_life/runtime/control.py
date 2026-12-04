@@ -98,7 +98,7 @@ class ControlPlane:
                 return False
             if tx.state["launch_after"] is not None and tx.state["launch_after"] > tx.now:
                 return False
-            tx.write(runtime_status="starting", launch_after=tx.now + self.launch_lease)
+            tx.set_runtime_status("starting", launch_after=tx.now + self.launch_lease)
             return True
 
     @staticmethod

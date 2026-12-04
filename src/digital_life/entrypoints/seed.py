@@ -19,10 +19,15 @@ from digital_life.config import (
     database_url,
     require_fixture_profile,
 )
+from digital_life.plugins.presentation import LIFE_PERMISSION, PRESENTATION_PLUGINS
 
 
 def seed_fixture(
-    connection: Connection, *, integrations: bool = False, desktop_chat: bool = False
+    connection: Connection,
+    *,
+    integrations: bool = False,
+    desktop_chat: bool = False,
+    presentation_subjects: tuple[str, ...] = (),
 ) -> None:
     connection.execute(
         text("""
@@ -60,6 +65,9 @@ def seed_fixture(
             [FIXTURE_GROUP, FIXTURE_PRIVATE],
         ),
     ]
+    grants.extend(
+        (subject, [LIFE_PERMISSION], False, None, []) for subject in presentation_subjects
+    )
     if integrations:
         grants.extend(
             [
@@ -121,6 +129,11 @@ def main() -> None:
                 connection,
                 integrations=os.getenv("DL_INTEGRATIONS_ENABLED", "1") == "1",
                 desktop_chat=bool(os.getenv("DL_FIXTURE_DESKTOP_TOKEN")),
+                presentation_subjects=tuple(
+                    plugin.subject
+                    for plugin in PRESENTATION_PLUGINS
+                    if os.getenv(plugin.token_variable)
+                ),
             )
             if args.upgrade_fixture_channel:
                 connection.execute(

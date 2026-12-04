@@ -60,7 +60,8 @@ def test_worker_preserves_checkpoint_and_inbound_when_stopped(database):
         clock=lambda: clock[0],
         launch_worker=launched.append,
     ) as client:
-        wake = post(client, "wake-first", "wake", revision=1)
+        revision = client.get(C + "/state", headers=ADMIN).json()["state_revision"]
+        wake = post(client, "wake-first", "wake", revision=revision)
         assert worker.tick(initial, clock[0])
         assert operation(client, wake)["status"] == "succeeded"
         asleep = post(client, "sleep", "force_sleep")

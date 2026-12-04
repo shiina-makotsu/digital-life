@@ -7,6 +7,7 @@ import pytest
 from psycopg import sql
 from sqlalchemy import text
 
+from digital_life.adapters.storage.presentation import set_connection
 from digital_life.config import FIXTURE_CHARACTER
 from digital_life.ops.backup import (
     BackupError,
@@ -17,6 +18,7 @@ from digital_life.ops.backup import (
     restore_isolated,
 )
 from digital_life.ops.backup import database as open_database
+from digital_life.plugins.presentation import PRESENTATION_PLUGINS
 
 
 def test_w7_verified_restore_quarantines_delivery_and_old_worker(database, tmp_path):
@@ -32,6 +34,15 @@ def test_w7_verified_restore_quarantines_delivery_and_old_worker(database, tmp_p
             sql.SQL("CREATE DATABASE {}").format(sql.Identifier(target))
         )
     with source.begin() as connection:
+        for plugin in PRESENTATION_PLUGINS:
+            set_connection(
+                connection,
+                FIXTURE_CHARACTER,
+                plugin,
+                enabled=True,
+                if_revision=1,
+                now=connection.execute(text("SELECT current_timestamp")).scalar_one(),
+            )
         connection.execute(
             text("""
             UPDATE characters SET runtime_epoch = 9, runtime_owner = 'old-worker',
@@ -60,6 +71,7 @@ def test_w7_verified_restore_quarantines_delivery_and_old_worker(database, tmp_p
     try:
         manifest = create_backup(settings.database_url, archive)
         assert manifest["row_counts"]["deliveries"] == 1
+        assert manifest["row_counts"]["presentation_plugins"] == 2
         assert inspect_archive(archive) == manifest
         with pytest.raises(BackupError, match="new path"):
             create_backup(settings.database_url, archive)
@@ -93,6 +105,11 @@ def test_w7_verified_restore_quarantines_delivery_and_old_worker(database, tmp_p
             assert tuple(delivery) == ("unknown", "operator_review", None)
             assert not connection.execute(
                 text("SELECT bool_or(enabled) FROM delivery_channels")
+            ).scalar_one()
+            assert connection.execute(
+                text(
+                    "SELECT bool_and(NOT enabled AND connection_revision = 3) FROM presentation_plugins"
+                )
             ).scalar_one()
             assert (
                 connection.execute(text("SELECT status FROM wake_alarms")).scalar_one()

@@ -1,7 +1,7 @@
 {
-  "revision": 3,
-  "document_version": "0.3",
-  "published_on": "2026-12-03",
+  "revision": 4,
+  "document_version": "0.4",
+  "published_on": "2026-12-04",
   "decision": {
     "id": "D-01 C",
     "status": "confirmed",
@@ -47,13 +47,14 @@
     "Telegram": "Telegram Bot API"
   },
   "public_api": {
-    "version": "0.4.1",
-    "operations": 17,
+    "version": "0.5.0",
+    "operations": 20,
     "contract": "schemas/openapi.v1.json"
   },
   "profiles": {
     "w2": "local_runtime",
-    "w5": "local_integrated_fixture"
+    "w5": "local_integrated_fixture",
+    "presentation": "local_life_presentation"
   },
   "prototype_choices": {
     "D-07": "A: 合成角色，无真实人设",
@@ -65,5 +66,26 @@
     "linux-x86_64",
     "macos-arm64",
     "macos-x86_64"
-  ]
+  ],
+  "presentation": {
+    "development_order": "核心验收完成后继续桌面适配",
+    "plugin_protocol": {
+      "major": 1,
+      "minor": 1
+    },
+    "plugins": [
+      {
+        "id": "builtin.desktop-pet",
+        "enabled_by_default": false,
+        "surface": "系统桌面",
+        "interaction": "显式点击角色打开互动窗"
+      },
+      {
+        "id": "builtin.life-wallpaper",
+        "enabled_by_default": false,
+        "surface": "系统壁纸",
+        "source": "已提交的生活状态与事件轨迹"
+      }
+    ]
+  }
 }

@@ -1,4 +1,5 @@
 import json
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -14,6 +15,10 @@ JSON_COLUMNS = {"activity"}
 
 def json_value(value: object) -> str | None:
     return None if value is None else json.dumps(value, ensure_ascii=False)
+
+
+def world_time_at(state: Mapping, now: datetime) -> datetime:
+    return max(now, state["world_anchor"], state["settled_at"] or now)
 
 
 def alarm_view(row) -> dict:
@@ -78,6 +83,14 @@ class RuntimeTransaction:
             state_revision=next_revision, last_state_at=self.now, settled_at=self.now, **changes
         )
         return next_revision
+
+    def set_runtime_status(self, status: str, **changes) -> None:
+        if status == self.state["runtime_status"]:
+            if changes:
+                self.write(**changes)
+            return
+        revision = self.change(runtime_status=status, **changes)
+        self.emit("runtime.status_changed", {"status": status}, revision)
 
     def emit(
         self,

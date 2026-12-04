@@ -22,7 +22,7 @@ from digital_life.adapters.channels.models import (
 from digital_life.adapters.channels.ports import HttpJsonTransport, JsonTransport, service_endpoint
 
 PROTOCOL_MAJOR = 1
-CORE_PROTOCOL_MINOR = 0
+CORE_PROTOCOL_MINOR = 1
 
 
 class PluginError(RuntimeError):

@@ -24,6 +24,23 @@ def test_cursor_rejects_other_subjects_revisions_and_expiration():
     assert codec.decode(token, CursorScope("reader", "role", 5), SYNTHETIC_ANCHOR) is None
     assert codec.decode(token, scope, SYNTHETIC_ANCHOR + timedelta(days=2)) is None
     assert codec.decode(token + "?", scope, SYNTHETIC_ANCHOR) is None
+    life = CursorScope("reader", "role", 4, "life:desktop:1")
+    life_token = codec.encode(life, 8, SYNTHETIC_ANCHOR)
+    assert codec.decode(life_token, life, SYNTHETIC_ANCHOR) == 8
+    assert codec.decode(life_token, scope, SYNTHETIC_ANCHOR) is None
+    assert codec.decode(token, life, SYNTHETIC_ANCHOR) is None
+
+
+def test_presentation_operations_match_the_life_profile_contract():
+    app = create_app(
+        Settings("postgresql+psycopg:///unused", Fernet.generate_key(), (), life_enabled=True)
+    )
+    implemented = {route.operation_id for route in app.routes} - set(PROFILE["operation_ids"])
+    assert implemented == set(OPENAPI["x-presentation-profile"]["operation_ids"])
+    public_count = sum(
+        len(set(item) & {"get", "post", "put", "delete"}) for item in OPENAPI["paths"].values()
+    )
+    assert public_count == BASELINE["public_api"]["operations"]
 
 
 def test_empty_event_page_has_an_opaque_next_cursor():

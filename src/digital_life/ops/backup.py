@@ -43,6 +43,7 @@ TABLES = (
     "delivery_reviews",
     "model_budget_requests",
     "observations",
+    "presentation_plugins",
 )
 FORMAT_VERSION = 1
 TLS_OPTIONS = {

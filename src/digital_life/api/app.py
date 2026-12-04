@@ -21,14 +21,16 @@ from digital_life.api.delivery import mount_delivery_routes
 from digital_life.api.event_stream import event_view, mount_stream_route
 from digital_life.api.monitor import mount_monitor
 from digital_life.api.observations import mount_observation_route
+from digital_life.api.presentation import mount_presentation_routes
 from digital_life.api.problem import problem_response
 from digital_life.cognition.runtime import maintain_memory
 from digital_life.config import Settings
 from digital_life.contracts import OPENAPI, PROFILE, accepts_schema
 from digital_life.cursors import CursorCodec, CursorScope
 from digital_life.errors import ApplicationError
+from digital_life.plugins.presentation import LIFE_PERMISSION
 from digital_life.runtime.control import ControlPlane, LocalLauncher
-from digital_life.runtime.store import RuntimeTransaction, alarm_view, read_alarm
+from digital_life.runtime.store import RuntimeTransaction, alarm_view, read_alarm, world_time_at
 
 CHARACTER = "/v1/characters/{character_id}"
 LOGGER = logging.getLogger(__name__)
@@ -197,6 +199,11 @@ def create_app(
                 features.append("chat_delivery")
             if "sensor.write" in permissions:
                 features.append("observations")
+        if settings.life_enabled:
+            if LIFE_PERMISSION in permissions:
+                features.append("life_projection")
+            if "character.admin" in permissions:
+                features.append("presentation_plugins")
         return {
             "api_version": OPENAPI["info"]["version"],
             "adapter_protocol": 1,
@@ -232,7 +239,7 @@ def create_app(
                 "state_revision": state["state_revision"],
                 "event_cursor": codec.encode(scope, state["high_water"], now),
                 "observed_at": utc_text(now),
-                "world_time": utc_text(max(now, state["world_anchor"], state["settled_at"] or now)),
+                "world_time": utc_text(world_time_at(state, now)),
                 "world_timezone": state["world_timezone"],
                 "runtime_status": state["runtime_status"],
                 "mode": state["mode"],
@@ -345,5 +352,8 @@ def create_app(
         )
         mount_observation_route(app, storage_engine, authenticated_subject, clock)
         mount_monitor(app)
+
+    if settings.life_enabled:
+        mount_presentation_routes(app, repository, codec, authenticated_subject, clock)
 
     return app

@@ -27,6 +27,9 @@ SET
 
 UPDATE public.actor_grants SET scope_revision = scope_revision + 1;
 
+UPDATE public.presentation_plugins
+SET enabled = false, connection_revision = connection_revision + 1, changed_at = current_timestamp;
+
 UPDATE public.wake_alarms
 SET status = 'cancelled', resolved_at = current_timestamp
 WHERE status = 'armed';

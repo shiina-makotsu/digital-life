@@ -23,7 +23,7 @@ def expire_owner(tx: RuntimeTransaction) -> None:
         return
     if state["sleep_cause"] != "manual" and state["runtime_status"] != "stopping":
         tx.sleep("forced_sleep", "unexpected_stop")
-    tx.write(runtime_status="offline", runtime_owner=None, runtime_lease_until=None)
+    tx.set_runtime_status("offline", runtime_owner=None, runtime_lease_until=None)
 
 
 class RuntimeWorker:
@@ -47,10 +47,10 @@ class RuntimeWorker:
             if tx.state["runtime_owner"] is not None:
                 return None
             lease = Lease(uuid4().hex, tx.state["runtime_epoch"] + 1)
-            tx.write(
+            tx.set_runtime_status(
+                "running",
                 runtime_epoch=lease.epoch,
                 runtime_owner=lease.owner,
-                runtime_status="running",
                 runtime_lease_until=tx.now + self.lease_time,
                 launch_after=None,
             )
@@ -102,7 +102,7 @@ class RuntimeWorker:
             elif command_type == "prepare_shutdown":
                 if tx.state["sleep_cause"] != "manual":
                     tx.sleep("forced_sleep", "planned_stop")
-                tx.write(runtime_status="stopping")
+                tx.set_runtime_status("stopping")
             elif command_type == "wake":
                 tx.sleep("awake")
         except ApplicationError as error:
@@ -117,4 +117,4 @@ class RuntimeWorker:
                 return
             if tx.state["runtime_status"] != "stopping" and tx.state["sleep_cause"] != "manual":
                 tx.sleep("forced_sleep", "unexpected_stop")
-            tx.write(runtime_status="offline", runtime_owner=None, runtime_lease_until=None)
+            tx.set_runtime_status("offline", runtime_owner=None, runtime_lease_until=None)

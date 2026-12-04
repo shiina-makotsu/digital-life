@@ -191,7 +191,7 @@ class Room:
                 revision = self.tx.change(activity=view)
                 self.tx.emit("activity.changed", view, revision)
         else:
-            self.tx.emit("room.background_changed", view)
+            self.tx.emit("room.background_changed", view, self.tx.change())
 
     def start(self, kind: str, key: str) -> bool:
         spec = ACTIVITIES[kind]

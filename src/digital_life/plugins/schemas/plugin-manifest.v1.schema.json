@@ -17,11 +17,11 @@
     },
     "capabilities": {
       "type": "array", "uniqueItems": true, "minItems": 1,
-      "items": {"enum": ["brain.decide", "brain.react", "vision.perceive", "audio.transcribe", "audio.synthesize", "hand.execute", "world.activity", "game.observe", "channel.inbound", "channel.delivery", "memory.search"]}
+      "items": {"enum": ["brain.decide", "brain.react", "vision.perceive", "audio.transcribe", "audio.synthesize", "hand.execute", "world.activity", "game.observe", "channel.inbound", "channel.delivery", "memory.search", "world.read_life"]}
     },
     "permissions": {
       "type": "array", "uniqueItems": true,
-      "items": {"enum": ["channel.receive", "channel.deliver", "observation.read", "observation.write", "media.read_scoped", "model.invoke", "action.execute", "history.read_scoped"]}
+      "items": {"enum": ["channel.receive", "channel.deliver", "observation.read", "observation.write", "media.read_scoped", "model.invoke", "action.execute", "history.read_scoped", "life.read"]}
     },
     "connection": {
       "oneOf": [
@@ -36,7 +36,7 @@
   "allOf": [
     {
       "if": {"properties": {"connection": {"properties": {"mode": {"const": "core_api"}}}}},
-      "then": {"properties": {"capabilities": {"items": {"enum": ["channel.inbound", "channel.delivery", "game.observe"]}}}},
+      "then": {"properties": {"capabilities": {"items": {"enum": ["channel.inbound", "channel.delivery", "game.observe", "world.read_life"]}}}},
       "else": {"properties": {"capabilities": {"items": {"enum": ["brain.decide", "brain.react", "vision.perceive", "audio.transcribe", "audio.synthesize", "hand.execute", "world.activity", "memory.search"]}}}}
     },
     {
@@ -50,6 +50,13 @@
     {
       "if": {"properties": {"capabilities": {"contains": {"const": "game.observe"}}}},
       "then": {"properties": {"permissions": {"contains": {"const": "observation.write"}}}}
+    },
+    {
+      "if": {"properties": {"capabilities": {"contains": {"const": "world.read_life"}}}},
+      "then": {"properties": {
+        "protocol": {"properties": {"min_core_minor": {"minimum": 1}}},
+        "permissions": {"contains": {"const": "life.read"}}
+      }}
     },
     {
       "if": {"properties": {"capabilities": {"contains": {"const": "hand.execute"}}}},

@@ -8,7 +8,7 @@
 | --- | --- |
 | 运行与生活 | 独立启停，租约与运行代次，管理员唤醒与闹钟，单房间活动、草稿检查点、库存和两天虚拟时钟轨迹 |
 | 认知与记忆 | 本地候选与情绪规则、模拟模型、会话隔离的项目召回、短期原文与可溯源摘要、纠正和删除失效 |
-| 接入与观测 | 17 项 HTTP 操作、SSE 和本地监控页，两条聊天适配器、明确的发件许可和实际回执状态 |
+| 接入与观测 | 双聊天适配、SSE、本地监控、发件许可与回执；内置展示插件开关和只读生活轨迹 |
 | 游戏与消耗 | 种子驱动的虚拟小游戏、结构化观察、手部看门狗、四种模式和 PostgreSQL 预算预留 |
 | 运维 | PostgreSQL 16 迁移、离线备份和隔离恢复，Windows、Linux 和 macOS 构建及启动验收 |
 
@@ -16,11 +16,11 @@
 
 [项目基线](schemas/project-baseline.v1.json) · [公开契约](schemas/openapi.v1.json) · [聊天适配](docs/channel-connectors.md) · [备份与恢复](docs/operations.md) · [博客草稿](docs/blog.md) · [实验包参考审阅](docs/experimental-reference.md) · [发布包](https://github.com/shiina-makotsu/digital-life/releases)
 
-## 后续开发目标
+## 核心优先与桌面插件
 
-**W8 电脑作为房间**已列入开发计划。桌宠和动态壁纸呈现同一角色的房间、作息和活动。先做 Windows 桌宠，再验证 Windows 壁纸宿主和可授权的桌面工作区。其他平台按实际能力交付桌面客户端。 [设计、选型与验收](docs/desktop-room.md)
+先按核心验收表完成作息、认知、记忆、社交、适配和恢复的实际闭环，再继续桌面与壁纸的对接。核心在两种展示都关闭时仍能运行。 [核心实施状态与开工门槛](docs/core-readiness.md)
 
-W8 已选定 Electron 薄客户端、先用 Lively 验证 Windows 壁纸、首版只授权角色专用工作区和内置小游戏。开发中的桌面客户端可连接本机接入服务，展示同一房间的状态。 [已确认决策与升级边界](docs/desktop-room-review.md) · [桌面客户端试用](clients/desktop/README.md)
+桌宠和生活壁纸是可独立开关的内置插件。桌宠直接在系统桌面上活动，点击角色打开互动面板。生活壁纸沿用原来的场景样式，根据核心已提交的生活状态和轨迹展示。现有桌面原型保留作动画、聊天与平台验收参考。 [设计](docs/desktop-room.md) · [插件接口与启用方式](docs/presentation-plugins.md)
 
 ## 本地启动
 

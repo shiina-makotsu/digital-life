@@ -73,7 +73,9 @@ def test_integrated_profile_links_observation_stream_and_dual_channels(database)
             endpoint, headers=headers, json={**observation, "source_event_id": "screen-2"}
         )
         assert stale.status_code == 409
-        assert client.get(C + "/events", headers=READER).json()["events"] == []
+        visible = client.get(C + "/events", headers=READER).json()["events"]
+        assert [event["type"] for event in visible] == ["runtime.status_changed"]
+        assert visible[0]["data"] == {"status": "running"}
         with client.stream(
             "GET", C + "/event-stream", headers=OWNER, params={"after": cursor}
         ) as stream:

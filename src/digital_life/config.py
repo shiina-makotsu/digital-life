@@ -6,6 +6,8 @@ from secrets import compare_digest
 
 from sqlalchemy.engine import make_url
 
+from digital_life.plugins.presentation import PRESENTATION_PLUGINS
+
 SYNTHETIC_ANCHOR = datetime(2026, 12, 3, 1, 0, tzinfo=UTC)
 FIXTURE_CHARACTER = "test-roommate"
 FIXTURE_CHANNEL = "sim-chat-account"
@@ -25,7 +27,7 @@ OPTIONAL_SUBJECTS = (
     ("fixture-telegram", "DL_FIXTURE_TELEGRAM_TOKEN"),
     ("fixture-sensor", "DL_FIXTURE_SENSOR_TOKEN"),
     ("fixture-desktop", "DL_FIXTURE_DESKTOP_TOKEN"),
-)
+) + tuple((plugin.subject, plugin.token_variable) for plugin in PRESENTATION_PLUGINS)
 
 
 def require_fixture_profile() -> None:
