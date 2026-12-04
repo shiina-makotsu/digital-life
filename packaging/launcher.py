@@ -259,6 +259,7 @@ def sync_desktop(
     origin: str,
     headless: bool,
     running: dict[str, subprocess.Popen],
+    started_revisions: dict[str, tuple[int, int]],
 ) -> None:
     for plugin in listing["plugins"]:
         surface, token = PLUGINS[plugin["manifest"]["plugin_id"]]
@@ -270,9 +271,24 @@ def sync_desktop(
             and plugin["enabled"]
             and plugin["installed"]
         )
+        revisions = (listing["desktop"]["connection_revision"], plugin["connection_revision"])
+        stopped_reading = False
+        process = running.get(surface)
+        if (
+            allowed
+            and process is not None
+            and process.poll() is None
+            and started_revisions.get(surface) != revisions
+        ):
+            try:
+                stopped_reading = read_record(lifecycle_file).get("state") == "denied"
+            except ValueError:
+                pass
         # 停止时走 Electron 正常退出，先恢复系统壁纸再删除其安装文件。
-        if not allowed and surface in running:
+        # 快速关开时可能错过关闭状态。只有新修订且旧连接已停止读取才重启。
+        if (not allowed or stopped_reading) and surface in running:
             stopped = running.pop(surface)
+            started_revisions.pop(surface, None)
             finish(stopped, stop_file=stop_file)
             print(f"Desktop plugin stopped: {surface}", flush=True)
         location = sync_payload(surface, plugin["installed"], info["version"])
@@ -319,6 +335,7 @@ def sync_desktop(
         stop_file.unlink(missing_ok=True)
         write_record(lifecycle_file, {"state": "starting"})
         running[surface] = spawn([str(ROOT / info["desktop"]["executable"])], desktop_env)
+        started_revisions[surface] = revisions
 
 
 def reuse_linux_sandbox() -> None:
@@ -383,6 +400,7 @@ def start(info: dict, *, headless: bool, channel_config: str | None) -> None:
 
     services = {}
     desktop_processes = {}
+    desktop_revisions = {}
     updater = None
     try:
         services["api"] = spawn([entrypoint("api")], environment)
@@ -435,7 +453,15 @@ def start(info: dict, *, headless: bool, channel_config: str | None) -> None:
             if environment.get("DL_LIFE_ENABLED", "1") == "1":
                 try:
                     listing = get("/presentation-plugins")
-                    sync_desktop(info, listing, environment, origin, headless, desktop_processes)
+                    sync_desktop(
+                        info,
+                        listing,
+                        environment,
+                        origin,
+                        headless,
+                        desktop_processes,
+                        desktop_revisions,
+                    )
                     previous_error = None
                 except (URLError, TimeoutError, OSError) as error:
                     if str(error) != previous_error:

@@ -36,7 +36,12 @@
       "getCharacterPersona",
       "saveCharacterPersona",
       "recognizeCharacterPersona",
-      "getCharacterPersonaPortrait"
+      "getCharacterPersonaPortrait",
+      "listPortraitActions",
+      "getPortraitAction",
+      "savePortraitAction",
+      "getPortraitActionMedia",
+      "setPortraitActionVisibility"
     ],
     "default_chat_access": "closed"
   },
@@ -46,7 +51,12 @@
       "getCharacterPersona",
       "saveCharacterPersona",
       "recognizeCharacterPersona",
-      "getCharacterPersonaPortrait"
+      "getCharacterPersonaPortrait",
+      "listPortraitActions",
+      "getPortraitAction",
+      "savePortraitAction",
+      "getPortraitActionMedia",
+      "setPortraitActionVisibility"
     ]
   },
   "info": {
@@ -6463,6 +6473,583 @@
           }
         }
       }
+    },
+    "/v1/characters/{character_id}/persona/actions": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "preset_id",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^(?:builtin|legacy|[a-f0-9]{32})$"
+          }
+        },
+        {
+          "name": "revision",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        {
+          "name": "portrait_id",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "pattern": "^(?:primary|[a-f0-9]{32})$",
+            "default": "primary"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "listPortraitActions",
+        "summary": "读取指定立绘的动作列表",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作完成。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortraitActionList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/characters/{character_id}/persona/actions/{action_id}": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "preset_id",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^(?:builtin|legacy|[a-f0-9]{32})$"
+          }
+        },
+        {
+          "name": "revision",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        {
+          "name": "portrait_id",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "pattern": "^(?:primary|[a-f0-9]{32})$",
+            "default": "primary"
+          }
+        },
+        {
+          "name": "action_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getPortraitAction",
+        "summary": "读取动作和帧时长",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作完成。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortraitActionView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "savePortraitAction",
+        "summary": "导入动作或保存帧编辑",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作完成。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortraitActionView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortraitActionEdit"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/characters/{character_id}/persona/actions/{action_id}/media": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "preset_id",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^(?:builtin|legacy|[a-f0-9]{32})$"
+          }
+        },
+        {
+          "name": "revision",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        {
+          "name": "portrait_id",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "pattern": "^(?:primary|[a-f0-9]{32})$",
+            "default": "primary"
+          }
+        },
+        {
+          "name": "action_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$"
+          }
+        },
+        {
+          "name": "action_revision",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        {
+          "name": "frame",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 95
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getPortraitActionMedia",
+        "summary": "读取循环 GIF 或一张 PNG 动作帧",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "指定 frame 时返回 PNG，省略时返回循环 GIF。",
+            "content": {
+              "image/gif": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/characters/{character_id}/persona/actions/{action_id}/visibility": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "preset_id",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^(?:builtin|legacy|[a-f0-9]{32})$"
+          }
+        },
+        {
+          "name": "revision",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        {
+          "name": "portrait_id",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "pattern": "^(?:primary|[a-f0-9]{32})$",
+            "default": "primary"
+          }
+        },
+        {
+          "name": "action_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "setPortraitActionVisibility",
+        "summary": "删除或恢复立绘动作",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作完成。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortraitActionView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortraitActionVisibility"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6491,6 +7078,182 @@
       }
     },
     "schemas": {
+      "PortraitActionView": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "revision",
+          "durations",
+          "total_ms",
+          "hidden"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "durations": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 96,
+            "items": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 120000
+            }
+          },
+          "total_ms": {
+            "type": "integer",
+            "minimum": 20,
+            "maximum": 120000
+          },
+          "hidden": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PortraitActionList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "actions"
+        ],
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortraitActionView"
+            }
+          }
+        }
+      },
+      "PortraitActionEdit": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "if_revision",
+          "name"
+        ],
+        "properties": {
+          "if_revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "animation": {
+            "type": "string",
+            "maxLength": 11184840
+          },
+          "frames": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 96,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "duration_ms"
+              ],
+              "properties": {
+                "source": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 95
+                },
+                "data": {
+                  "type": "string",
+                  "maxLength": 11184840
+                },
+                "duration_ms": {
+                  "type": "integer",
+                  "minimum": 20,
+                  "maximum": 120000
+                }
+              },
+              "oneOf": [
+                {
+                  "required": [
+                    "source"
+                  ],
+                  "not": {
+                    "required": [
+                      "data"
+                    ]
+                  }
+                },
+                {
+                  "required": [
+                    "data"
+                  ],
+                  "not": {
+                    "required": [
+                      "source"
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          "total_ms": {
+            "type": "integer",
+            "minimum": 20,
+            "maximum": 120000
+          }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "animation"
+            ],
+            "not": {
+              "required": [
+                "frames"
+              ]
+            }
+          },
+          {
+            "required": [
+              "frames"
+            ],
+            "not": {
+              "required": [
+                "animation"
+              ]
+            }
+          }
+        ]
+      },
+      "PortraitActionVisibility": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "if_revision",
+          "hidden"
+        ],
+        "properties": {
+          "if_revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "hidden": {
+            "type": "boolean"
+          }
+        }
+      },
       "CharacterPersonaFields": {
         "type": "object",
         "additionalProperties": false,
@@ -11436,7 +12199,12 @@
       "getCharacterPersona",
       "saveCharacterPersona",
       "recognizeCharacterPersona",
-      "getCharacterPersonaPortrait"
+      "getCharacterPersonaPortrait",
+      "listPortraitActions",
+      "getPortraitAction",
+      "savePortraitAction",
+      "getPortraitActionMedia",
+      "setPortraitActionVisibility"
     ]
   }
 }

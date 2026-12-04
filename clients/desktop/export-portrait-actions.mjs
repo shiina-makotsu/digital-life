@@ -1,0 +1,23 @@
+// 从同一套桌宠帧定义导出供服务器使用的内置动作清单。
+import {readFile, writeFile} from 'node:fs/promises'
+import {runInNewContext} from 'node:vm'
+
+const player = await readFile(new URL('room/pet.js', import.meta.url), 'utf8')
+const labels = {
+  idle: '正面待机', walk: '走路', reading: '看书', writing: '写字', crafting: '做手工',
+  computer: '用电脑', pouring: '倒茶', cooking: '做饭', drinking: '喝茶', eating: '吃东西',
+  sleeping: '睡觉', phone: '玩手机', cleaning: '打扫', delivery: '拿外卖',
+}
+const data = runInNewContext(player + `
+  JSON.stringify([...petClips].map(([id, clip]) => ({
+    id, name: everydayMotions.get(id) || labels[id], asset: clip.asset,
+    grid: clip.grid, first: clip.first, edges: clip.edges, reverse: clip.reverse,
+    durations: clip.frameDurations || Array(clip.frames).fill(clip.stepMs),
+  })), null, 2) + '\\n'
+`, {labels})
+const output = new URL('../../src/digital_life/api/monitor_assets/makotsu-actions.json', import.meta.url)
+if (process.argv.includes('--check')) {
+  if (await readFile(output, 'utf8') !== data) throw Error('Update the built-in portrait actions manifest')
+} else {
+  await writeFile(output, data)
+}

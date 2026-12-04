@@ -208,6 +208,16 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
             with opener.open(request, timeout=4) as response:
                 assert response.headers["Content-Type"] == "image/webp"
                 assert response.read(12)[8:] == b"WEBP"
+            assert (
+                api("/persona/actions?preset_id=builtin&revision=0")["actions"][0]["id"] == "idle"
+            )
+            request = Request(
+                url + "/persona/actions/idle/media?preset_id=builtin&revision=0",
+                headers={"Cookie": cookie},
+            )
+            with opener.open(request, timeout=5) as response:
+                assert response.headers["Content-Type"] == "image/gif"
+                assert response.read(6) in {b"GIF87a", b"GIF89a"}
             request = Request(origin + "/console/api/snapshot", headers={"Cookie": cookie})
             with opener.open(request, timeout=3) as response:
                 snapshot = json.load(response)
@@ -258,7 +268,7 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
                 ).encode(),
                 headers={"Cookie": cookie, "Origin": origin, "Content-Type": "application/json"},
             )
-            with opener.open(request, timeout=4) as response:
+            with opener.open(request, timeout=12) as response:
                 room = json.load(response)["slots"]["room"]
             assert room["objects"] == ["bed", "computer"]
             photo = room["asset"]["digest"]

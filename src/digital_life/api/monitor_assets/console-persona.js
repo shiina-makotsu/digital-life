@@ -1,3 +1,5 @@
+import {loadPortraitActions} from '/console/assets/console-portrait-actions.js';
+
 const el = id => document.getElementById(id);
 const builtinPortrait = '/console/assets/makotsu-portrait.webp';
 const builtinThumb = '/console/assets/makotsu-face.webp';
@@ -36,7 +38,7 @@ function readImage(file) {
   });
 }
 
-function pictures(presets) {
+export function pictures(presets) {
   return presets.flatMap(preset => preset.portraits.map((portrait, index) => ({
     id: preset.id + '/' + portrait.id,
     name: index === 0 ? preset.name : preset.name + ' · ' + (index + 1),
@@ -54,6 +56,11 @@ function columns(width) {
 export async function loadPersona(session, {request, act, notice}) {
   const path = '/v1/characters/' + encodeURIComponent(session.character_id) + '/persona';
   let saved = await request(path);
+  if (new URLSearchParams(location.search).get('tab') === 'actions') {
+    el('persona-details-tab').removeAttribute('aria-current');
+    el('persona-actions-tab').setAttribute('aria-current', 'page');
+    return loadPortraitActions(path, pictures(saved.presets), saved.active_preset_id, {request, act, notice});
+  }
   let profileId, selection, previous;
   let staged = false;
   let uploads = [];

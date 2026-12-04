@@ -1,6 +1,10 @@
 <header class="page-heading">
   <div><h1>人设管理</h1></div>
 </header>
+<nav class="persona-tabs" aria-label="人设分页">
+  <a href="/console/persona" id="persona-details-tab" aria-current="page">资料</a>
+  <a href="/console/persona?tab=actions" id="persona-actions-tab">动作</a>
+</nav>
 <div id="persona-workspace" class="persona-workspace" hidden>
   <aside class="section-card persona-portrait-card" id="persona-portrait-card" aria-label="角色立绘">
     <div class="persona-portrait-caption">
@@ -64,3 +68,52 @@
     </form>
   </div>
 </div>
+<div id="motion-workspace" class="persona-workspace" hidden>
+  <aside class="section-card persona-portrait-card" aria-labelledby="motion-portrait-name">
+    <div class="persona-portrait"><img id="motion-portrait" alt="角色立绘"></div>
+    <div class="persona-portrait-caption"><h2 id="motion-portrait-name"></h2></div>
+    <div id="motion-portrait-list" class="persona-thumbnails" aria-label="立绘列表"></div>
+  </aside>
+  <section class="section-card motion-panel" aria-labelledby="motion-heading">
+    <div class="card-head motion-panel-head">
+      <h2 id="motion-heading">动作</h2>
+      <div class="form-actions">
+        <button type="button" id="motion-view">切换到动作帧</button>
+        <button class="solid" type="button" id="motion-import">导入动作</button>
+        <input type="file" id="motion-import-file" accept="image/gif,image/png,image/jpeg,image/webp" multiple hidden>
+      </div>
+    </div>
+    <div class="form-actions" id="motion-undo-panel" hidden>
+      <span class="subtle" id="motion-undo-message"></span>
+      <button type="button" id="motion-undo">撤销删除</button>
+    </div>
+    <div id="motion-list" class="motion-list"></div>
+  </section>
+</div>
+<dialog id="motion-detail" class="motion-dialog" aria-labelledby="motion-dialog-heading">
+  <header class="motion-dialog-head">
+    <h2 id="motion-dialog-heading">动作详情</h2>
+    <button id="motion-close" type="button" aria-label="关闭动作详情" title="关闭">×</button>
+  </header>
+  <form id="motion-edit" class="console-form motion-edit">
+    <div class="motion-dialog-scroll">
+      <div class="motion-stage"><img id="motion-preview" alt="循环播放的动作"></div>
+      <div class="motion-fields">
+        <label>动作名称<input name="name" maxlength="80" required></label>
+        <label>动作时长（秒）<input name="seconds" type="number" min="0.02" max="120" step="0.01" required></label>
+      </div>
+      <div class="card-head">
+        <h3>动作帧</h3>
+        <button type="button" id="motion-insert">导入动作帧</button>
+      </div>
+      <p class="subtle">点一帧换图，拖到另一帧交换位置。</p>
+      <input type="file" id="motion-insert-file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+      <input type="file" id="motion-replace-file" accept="image/png,image/jpeg,image/webp" hidden>
+      <div id="motion-frames" class="motion-editor-frames"></div>
+      <p id="motion-detail-notice" class="notice" role="status" hidden></p>
+    </div>
+    <footer class="motion-dialog-foot">
+      <button type="submit" class="solid" id="motion-save">保存动作</button>
+    </footer>
+  </form>
+</dialog>

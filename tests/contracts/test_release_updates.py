@@ -38,6 +38,57 @@ def release_bytes():
     return raw.getvalue()
 
 
+def test_launcher_recovers_denied_pet_after_an_unobserved_disable_enable(
+    manager, tmp_path, monkeypatch
+):
+    launcher = importlib.import_module("launcher")
+    monkeypatch.setattr(launcher, "DESKTOP_RUNTIME", tmp_path)
+    monkeypatch.setattr(launcher, "sync_payload", lambda *_: tmp_path)
+    spawned = []
+    finished = []
+
+    class Child:
+        def poll(self):
+            return None
+
+    def spawn(*_args):
+        child = Child()
+        spawned.append(child)
+        return child
+
+    monkeypatch.setattr(launcher, "spawn", spawn)
+    monkeypatch.setattr(launcher, "finish", lambda child, **_: finished.append(child))
+    plugin = {
+        "enabled": True,
+        "installed": True,
+        "connection_revision": 1,
+        "manifest": {"plugin_id": "builtin.desktop-pet"},
+    }
+    listing = {"desktop": {"enabled": True, "connection_revision": 1}, "plugins": [plugin]}
+    info = {"version": "0.11.0", "desktop": {"executable": "desktop/Makotsu"}}
+    running, revisions = {}, {}
+
+    def reconcile():
+        launcher.sync_desktop(
+            info,
+            listing,
+            {"DL_DESKTOP_PET_TOKEN": "fixture"},
+            "http://127.0.0.1:8765",
+            False,
+            running,
+            revisions,
+        )
+
+    reconcile()
+    first = running["desktop"]
+    write_record(tmp_path / "desktop.json", {"state": "denied"})
+    reconcile()
+    assert running["desktop"] is first and not finished
+    plugin["connection_revision"] = 3
+    reconcile()
+    assert finished == [first] and len(spawned) == 2 and running["desktop"] is spawned[-1]
+
+
 def test_verified_platform_update_stages_and_respects_independent_policy(
     manager, tmp_path, monkeypatch
 ):

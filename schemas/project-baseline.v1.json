@@ -56,7 +56,7 @@
   },
   "public_api": {
     "version": "0.9.0",
-    "operations": 57,
+    "operations": 62,
     "contract": "schemas/openapi.v1.json"
   },
   "profiles": {

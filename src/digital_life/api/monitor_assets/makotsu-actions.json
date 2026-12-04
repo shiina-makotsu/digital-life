@@ -1,0 +1,743 @@
+[
+  {
+    "id": "idle",
+    "name": "正面待机",
+    "asset": "makotsu_idle_front.png",
+    "grid": [
+      4,
+      2
+    ],
+    "first": 0,
+    "durations": [
+      1600,
+      500,
+      500,
+      700,
+      65,
+      85,
+      70,
+      580
+    ]
+  },
+  {
+    "id": "walk",
+    "name": "走路",
+    "asset": "makotsu_walk.png",
+    "grid": [
+      4,
+      3
+    ],
+    "first": 0,
+    "durations": [
+      90,
+      90,
+      90,
+      90,
+      90,
+      90,
+      90,
+      90,
+      90,
+      90,
+      90,
+      90
+    ]
+  },
+  {
+    "id": "reading",
+    "name": "看书",
+    "asset": "desk.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 0,
+    "durations": [
+      190,
+      190,
+      190,
+      190
+    ]
+  },
+  {
+    "id": "writing",
+    "name": "写字",
+    "asset": "desk.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 4,
+    "durations": [
+      190,
+      190,
+      190,
+      190
+    ]
+  },
+  {
+    "id": "crafting",
+    "name": "做手工",
+    "asset": "desk.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 8,
+    "durations": [
+      190,
+      190,
+      190,
+      190
+    ]
+  },
+  {
+    "id": "computer",
+    "name": "用电脑",
+    "asset": "desk.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 12,
+    "durations": [
+      190,
+      190,
+      190,
+      190
+    ]
+  },
+  {
+    "id": "pouring",
+    "name": "倒茶",
+    "asset": "kitchen.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 0,
+    "durations": [
+      190,
+      190,
+      190,
+      190
+    ]
+  },
+  {
+    "id": "cooking",
+    "name": "做饭",
+    "asset": "kitchen.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 4,
+    "durations": [
+      190,
+      190,
+      190,
+      190
+    ]
+  },
+  {
+    "id": "drinking",
+    "name": "喝茶",
+    "asset": "kitchen.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 8,
+    "durations": [
+      190,
+      190,
+      190,
+      190
+    ]
+  },
+  {
+    "id": "eating",
+    "name": "吃东西",
+    "asset": "kitchen.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 12,
+    "durations": [
+      190,
+      190,
+      190,
+      190
+    ]
+  },
+  {
+    "id": "sleeping",
+    "name": "睡觉",
+    "asset": "rest.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 0,
+    "durations": [
+      380,
+      380,
+      380,
+      380
+    ]
+  },
+  {
+    "id": "phone",
+    "name": "玩手机",
+    "asset": "rest.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 4,
+    "durations": [
+      190,
+      190,
+      190,
+      190
+    ]
+  },
+  {
+    "id": "cleaning",
+    "name": "打扫",
+    "asset": "rest.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 8,
+    "durations": [
+      190,
+      190,
+      190,
+      190
+    ]
+  },
+  {
+    "id": "delivery",
+    "name": "拿外卖",
+    "asset": "rest.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 12,
+    "durations": [
+      190,
+      190,
+      190,
+      190
+    ]
+  },
+  {
+    "id": "crouched_rest",
+    "name": "蹲坐",
+    "asset": "postures.png",
+    "grid": [
+      4,
+      3
+    ],
+    "first": 0,
+    "edges": [
+      0,
+      357,
+      805,
+      1086
+    ],
+    "durations": [
+      2050,
+      760,
+      110,
+      850
+    ]
+  },
+  {
+    "id": "chair_rest",
+    "name": "坐椅子",
+    "asset": "postures.png",
+    "grid": [
+      4,
+      3
+    ],
+    "first": 4,
+    "edges": [
+      0,
+      357,
+      805,
+      1086
+    ],
+    "durations": [
+      2050,
+      760,
+      110,
+      850
+    ]
+  },
+  {
+    "id": "prone_rest",
+    "name": "趴着",
+    "asset": "postures.png",
+    "grid": [
+      4,
+      3
+    ],
+    "first": 8,
+    "edges": [
+      0,
+      357,
+      805,
+      1086
+    ],
+    "durations": [
+      2050,
+      760,
+      110,
+      850
+    ]
+  },
+  {
+    "id": "cross_legged",
+    "name": "盘腿坐",
+    "asset": "relaxed-postures.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 0,
+    "edges": [
+      0,
+      313,
+      640,
+      849,
+      1254
+    ],
+    "durations": [
+      2050,
+      760,
+      110,
+      850
+    ]
+  },
+  {
+    "id": "side_seated",
+    "name": "侧坐",
+    "asset": "relaxed-postures.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 4,
+    "edges": [
+      0,
+      313,
+      640,
+      849,
+      1254
+    ],
+    "durations": [
+      2050,
+      760,
+      110,
+      850
+    ]
+  },
+  {
+    "id": "side_lying",
+    "name": "侧躺",
+    "asset": "relaxed-postures.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 8,
+    "edges": [
+      0,
+      313,
+      640,
+      849,
+      1254
+    ],
+    "durations": [
+      2050,
+      760,
+      110,
+      850
+    ]
+  },
+  {
+    "id": "leaning",
+    "name": "斜倚休息",
+    "asset": "relaxed-postures.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 12,
+    "edges": [
+      0,
+      313,
+      640,
+      849,
+      1254
+    ],
+    "durations": [
+      2050,
+      760,
+      110,
+      850
+    ]
+  },
+  {
+    "id": "stretch",
+    "name": "伸懒腰",
+    "asset": "fidgets.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 0,
+    "edges": [
+      0,
+      313,
+      627,
+      940,
+      1254
+    ],
+    "durations": [
+      170,
+      255,
+      385,
+      270
+    ]
+  },
+  {
+    "id": "yawn",
+    "name": "打哈欠",
+    "asset": "fidgets.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 4,
+    "edges": [
+      0,
+      313,
+      627,
+      940,
+      1254
+    ],
+    "durations": [
+      170,
+      255,
+      385,
+      270
+    ]
+  },
+  {
+    "id": "rub_eye",
+    "name": "揉眼",
+    "asset": "fidgets.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 8,
+    "edges": [
+      0,
+      313,
+      627,
+      940,
+      1254
+    ],
+    "durations": [
+      170,
+      255,
+      385,
+      270
+    ]
+  },
+  {
+    "id": "brush_hair",
+    "name": "拨头发",
+    "asset": "fidgets.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 12,
+    "edges": [
+      0,
+      313,
+      627,
+      940,
+      1254
+    ],
+    "durations": [
+      170,
+      255,
+      385,
+      270
+    ]
+  },
+  {
+    "id": "nod",
+    "name": "点头",
+    "asset": "gestures.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 0,
+    "edges": [
+      0,
+      313,
+      627,
+      940,
+      1254
+    ],
+    "durations": [
+      170,
+      255,
+      385,
+      270
+    ]
+  },
+  {
+    "id": "shake_head",
+    "name": "摇头",
+    "asset": "gestures.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 4,
+    "edges": [
+      0,
+      313,
+      627,
+      940,
+      1254
+    ],
+    "durations": [
+      170,
+      255,
+      385,
+      270
+    ]
+  },
+  {
+    "id": "think",
+    "name": "歪头托腮",
+    "asset": "gestures.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 8,
+    "edges": [
+      0,
+      313,
+      627,
+      940,
+      1254
+    ],
+    "durations": [
+      170,
+      255,
+      385,
+      270
+    ]
+  },
+  {
+    "id": "wave",
+    "name": "挥手",
+    "asset": "gestures.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 12,
+    "edges": [
+      0,
+      313,
+      627,
+      940,
+      1254
+    ],
+    "durations": [
+      170,
+      255,
+      385,
+      270
+    ]
+  },
+  {
+    "id": "sit_down",
+    "name": "坐下",
+    "asset": "movement.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 0,
+    "edges": [
+      0,
+      318,
+      624,
+      939,
+      1254
+    ],
+    "durations": [
+      200,
+      180,
+      180,
+      270
+    ]
+  },
+  {
+    "id": "squat_down",
+    "name": "蹲下",
+    "asset": "movement.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 4,
+    "edges": [
+      0,
+      318,
+      624,
+      939,
+      1254
+    ],
+    "durations": [
+      200,
+      180,
+      180,
+      270
+    ]
+  },
+  {
+    "id": "pick_up",
+    "name": "弯腰捡东西",
+    "asset": "movement.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 8,
+    "edges": [
+      0,
+      318,
+      624,
+      939,
+      1254
+    ],
+    "durations": [
+      170,
+      255,
+      385,
+      270
+    ]
+  },
+  {
+    "id": "adjust_coat",
+    "name": "整理袖口和衣服",
+    "asset": "movement.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 12,
+    "edges": [
+      0,
+      318,
+      624,
+      939,
+      1254
+    ],
+    "durations": [
+      170,
+      255,
+      385,
+      270
+    ]
+  },
+  {
+    "id": "rise_from_chair",
+    "name": "从椅子起身",
+    "asset": "movement.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 0,
+    "edges": [
+      0,
+      318,
+      624,
+      939,
+      1254
+    ],
+    "reverse": true,
+    "durations": [
+      270,
+      180,
+      180,
+      200
+    ]
+  },
+  {
+    "id": "rise_from_squat",
+    "name": "从蹲姿起身",
+    "asset": "movement.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 4,
+    "edges": [
+      0,
+      318,
+      624,
+      939,
+      1254
+    ],
+    "reverse": true,
+    "durations": [
+      270,
+      180,
+      180,
+      200
+    ]
+  },
+  {
+    "id": "look_around",
+    "name": "左看看右看看",
+    "asset": "gestures.png",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 4,
+    "edges": [
+      0,
+      313,
+      627,
+      940,
+      1254
+    ],
+    "durations": [
+      160,
+      560,
+      570,
+      230
+    ]
+  }
+]

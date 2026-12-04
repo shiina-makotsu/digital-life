@@ -41,6 +41,12 @@
 
 立绘支持 2 MiB 以内的静态 PNG、JPEG 或 WebP。保存将图片和资料绑定在同一个角色修订中。多个窗口同时修改时，旧版本的保存会提示刷新。 [人设与模型预算](room-behavior.md#人设与模型预算)
 
+### 立绘动作
+
+「动作」分页左侧用于切换立绘，右侧可查看这张立绘的循环 GIF。右上角可切换为动作帧。内置立绘的动作沿用 Makotsu 的桌宠帧。角色为同一张立绘保存的动作可在该角色的多个预设中查看。
+
+可导入一个 GIF 或一组 PNG、JPEG、WebP 动作帧。点某项「详情」后，上方循环播放，下方可点一帧更换图片、插入或删除帧、拖动交换位置。可调整整段秒数。关闭按钮固定在右上角，保存后重新合成循环 GIF。列表中的「删除」可直接隐藏动作，当前页面可撤销刚才的删除。
+
 ## 插件和模型预算
 
 场景、服务器管理、账号连接和 Skill 库都是随包安装且默认开启的插件。可随时在插件页关闭。服务器管理界面的设计参考了 [PicoClaw Web 启动器](https://github.com/sipeed/picoclaw/blob/main/docs/guides/configuration.zh.md#web-启动器控制台) 和 [PicoClaw 工具迭代上限](https://github.com/sipeed/picoclaw/blob/main/pkg/config/config.go)。Digital Life 的设置以单轮模型预算为单位，保存后由执行前的模型预算预留检查。
