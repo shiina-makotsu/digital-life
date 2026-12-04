@@ -142,8 +142,10 @@ def diagnose_loader(program: Path, env: dict[str, str], *args: str) -> None:
             capture_output=True,
             timeout=25,
         )
-        for line in trace.stdout.decode(errors="replace").splitlines()[-130:]:
-            print(line.encode("ascii", "backslashreplace").decode("ascii"))
+        lines = (trace.stdout + b"\n" + trace.stderr).decode(errors="replace").splitlines()
+        errors = [line for line in lines if "ERROR:" in line or "Parent Module:" in line]
+        for line in (*errors[:80], *lines[-18:]):
+            print(line.encode("ascii", "backslashreplace").decode("ascii"), flush=True)
     finally:
         subprocess.run([*flags, "-sls"], env=env, check=False)
 
