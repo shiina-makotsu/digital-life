@@ -30,6 +30,7 @@ from digital_life.api.memory import mount_memory_routes
 from digital_life.api.model_settings import setup_model_routes
 from digital_life.api.monitor import mount_monitor
 from digital_life.api.observations import mount_observation_route
+from digital_life.api.personas import mount_persona_routes
 from digital_life.api.presentation import mount_presentation_routes
 from digital_life.api.problem import problem_response
 from digital_life.api.scenes import mount_scene_routes
@@ -431,6 +432,7 @@ def create_app(
             settings.release_version,
         )
     if settings.integrations_enabled or settings.life_enabled or update_enabled:
+        mount_persona_routes(app, repository, authenticated_subject, settings, clock)
         mount_monitor(
             app,
             integrations=settings.integrations_enabled,

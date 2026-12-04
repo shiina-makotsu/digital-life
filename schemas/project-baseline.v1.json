@@ -56,7 +56,7 @@
   },
   "public_api": {
     "version": "0.9.0",
-    "operations": 53,
+    "operations": 57,
     "contract": "schemas/openapi.v1.json"
   },
   "profiles": {
@@ -126,7 +126,7 @@
     "environment": "virtual_room",
     "game_view": "RoomGameState",
     "cat_enabled_by_default": false,
-    "persona_format": "local_utf8_markdown",
+    "persona_format": "per_character_structured_profile_with_local_utf8_markdown_fallback",
     "document": "docs/room-behavior.md"
   },
   "memory_learning": {

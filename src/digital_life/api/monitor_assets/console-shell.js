@@ -6,6 +6,7 @@
   const flags = document.body.dataset;
   const entries = [
     ['overview', '/console', '◈', '生活总览'],
+    ['persona', '/console/persona', '♙', '人设'],
     ['settings', '/console/settings', '⚙', '模型设置', flags.integrations === '1'],
     ['accounts', '/console/accounts', '♧', '账号与会话', flags.integrations === '1'],
     ['scenes', '/console/scenes', '◇', '场景', flags.presentation === '1'],

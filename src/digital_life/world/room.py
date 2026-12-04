@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 
+from digital_life.adapters.storage.personas import preferred_game_side
 from digital_life.adapters.storage.repository import utc_text
 from digital_life.cognition.policy import Affect
 from digital_life.runtime.store import RuntimeTransaction, json_value
@@ -346,7 +347,8 @@ class Room:
             self.change_inventory({"model_kits": -1}, activity)
             self.objects["model_kit"] = []
         if kind == "game":
-            self.objects["game"] = new_game(activity, self.tx.now, self.game_side)
+            side = preferred_game_side(self.tx.connection, self.tx.character, self.game_side)
+            self.objects["game"] = new_game(activity, self.tx.now, side)
         if kind in ("use_phone", "use_computer"):
             details = start_device(self.objects, activity)
             self.record_operation(activity, "opened", details)

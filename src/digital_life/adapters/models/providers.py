@@ -332,15 +332,22 @@ def generate_reply(
     output_tokens: int,
     *,
     persona: str = "",
+    character_name: str = "Makotsu",
 ):
-    dialect = PRESETS[preset].dialect
     system = (
-        "你是 Makotsu。根据用户本条消息简短自然地回复。"
+        f"你是 {character_name}。根据用户本条消息简短自然地回复。"
         "尊重已有安排，只说你知道的事实，不宣称执行了没有回执的操作。"
         "描述故障时区分持续异常与恢复后再发。没有恢复证据时不要说又断了。"
     )
     if persona:
         system += "\n当前场景的人设：\n" + persona
+    return request_text(preset, url, key, model, system, message, output_tokens)
+
+
+def request_text(
+    preset: str, url: str, key: str, model: str, system: str, message: str, output_tokens: int
+):
+    dialect = PRESETS[preset].dialect
     if dialect == "google":
         route = f"/models/{quote(model, safe='')}:generateContent"
         body = {

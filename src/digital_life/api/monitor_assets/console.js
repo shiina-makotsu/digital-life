@@ -2,6 +2,7 @@ import '/console/scene/activity-labels.js';
 import {lifeSnapshot, projectionVersion} from '/console/scene/projection.js';
 
 import {loadScenes} from '/console/assets/console-scenes.js';
+import {loadPersona} from '/console/assets/console-persona.js';
 
 const el = id => document.getElementById(id);
 const pane = document.body.dataset.page;
@@ -22,6 +23,11 @@ const errors = {
   scene_image_required: '请先选择背景图片。',
   scene_settings_changed: '场景设置已被其他窗口修改，请刷新后再操作。',
   scene_not_found: '所选场景已不存在，请重新选择。',
+  persona_changed: '人设已在其他窗口保存，刷新后可读取最新版本。',
+  persona_preset_not_found: '这套人设预设已不存在，请刷新后再选择。',
+  invalid_persona_fields: '请填写角色名，并检查人设字段的长度。',
+  invalid_persona_portrait: '请选择 2 MiB 以内的静态 PNG、JPEG 或 WebP 立绘。',
+  invalid_persona_text: '请输入 12,000 字以内的人设文本。',
 };
 let characterPath;
 
@@ -419,6 +425,7 @@ async function start() {
   const handlers = {
     overview: loadOverview, plugins: loadPlugins, skills: loadSkills, server: loadServer,
     scenes: () => loadScenes(session, {request, act, notice, disabledPage}),
+    persona: () => loadPersona(session, {request, act, notice}),
   };
   await act(() => handlers[pane]?.(session));
 }

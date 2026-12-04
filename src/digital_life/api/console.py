@@ -34,6 +34,7 @@ WEB_HEADERS = {
 }
 PAGES = {
     "overview": "生活总览",
+    "persona": "人设管理",
     "plugins": "插件",
     "skills": "Skill",
     "server": "服务器管理",
@@ -196,6 +197,9 @@ def mount_console(
             "console.js": "application/javascript",
             "console-shell.js": "application/javascript",
             "console-scenes.js": "application/javascript",
+            "console-persona.js": "application/javascript",
+            "makotsu-portrait.webp": "image/webp",
+            "makotsu-face.webp": "image/webp",
             "console-login.js": "application/javascript",
         }
         if filename not in files:

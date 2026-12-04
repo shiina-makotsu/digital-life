@@ -1,0 +1,66 @@
+<header class="page-heading">
+  <div><h1>人设管理</h1></div>
+</header>
+<div id="persona-workspace" class="persona-workspace" hidden>
+  <aside class="section-card persona-portrait-card" id="persona-portrait-card" aria-label="角色立绘">
+    <div class="persona-portrait-caption">
+      <h2>角色立绘</h2>
+      <p id="persona-source" class="subtle"></p>
+    </div>
+    <div id="persona-gallery" hidden>
+      <div class="persona-gallery-heading">
+        <button id="persona-gallery-back" type="button" aria-label="取消浏览，返回立绘" title="返回立绘">←</button>
+        <button id="persona-batch-select" type="button" aria-pressed="false">批量选择</button>
+      </div>
+      <div id="persona-thumbnails" class="persona-thumbnails" aria-label="立绘缩略图"></div>
+      <nav id="persona-portrait-pages" class="persona-pagination" aria-label="立绘页码"></nav>
+      <div class="form-actions persona-portrait-actions">
+        <button id="persona-change-image" type="button">上传立绘</button>
+        <span id="persona-batch-count" class="subtle" role="status" hidden></span>
+        <button id="persona-batch-confirm" class="solid persona-batch-confirm" type="button" hidden>确定</button>
+      </div>
+      <input id="persona-image" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+    </div>
+    <div id="persona-portrait-preview">
+      <div id="persona-single-view" class="persona-portrait">
+        <button id="persona-close-preview" class="persona-preview-back" type="button"
+          aria-label="取消本次选择，返回缩略图" title="取消本次选择" hidden>←</button>
+        <img id="persona-portrait" alt="角色立绘">
+      </div>
+      <div id="persona-chosen-view" class="persona-thumbnails" aria-label="已选立绘" hidden></div>
+      <div class="form-actions persona-portrait-actions">
+        <button id="persona-choose-other-image" type="button">选择其他立绘</button>
+      </div>
+    </div>
+  </aside>
+  <div class="persona-details">
+    <section class="section-card persona-preset-bar" aria-label="切换人设预设">
+      <label class="persona-preset-field">人设预设<select id="persona-profile-preset" aria-label="人设预设"></select></label>
+      <button id="persona-new-preset" type="button">新建预设</button>
+    </section>
+    <section class="section-card persona-import" aria-labelledby="persona-import-title">
+      <div class="card-head"><h2 id="persona-import-title">从文本导入</h2>
+        <button id="persona-builtin" type="button">载入内置人设</button>
+      </div>
+      <form id="persona-recognize" class="console-form">
+        <label>人设原文<textarea name="text" rows="4" maxlength="12000" required
+          placeholder="粘贴角色卡、Markdown 或一段描述"></textarea></label>
+        <div class="form-actions">
+          <label class="inline-check" id="persona-assist-option"><input type="checkbox" name="assist">用主模型补充识别</label>
+          <button type="submit">智能识别</button>
+        </div>
+        <p id="persona-recognition-status" class="subtle" role="status" hidden></p>
+        <details id="persona-unmatched" hidden><summary>查看未分类原文</summary>
+          <pre id="persona-unmatched-text"></pre>
+        </details>
+      </form>
+    </section>
+    <form class="console-form" id="persona-editor">
+      <div id="persona-fields" class="persona-fields"></div>
+      <div class="persona-save-bar">
+        <span id="persona-save-state" class="subtle" role="status"></span>
+        <button class="solid" type="submit" id="persona-save">保存人设</button>
+      </div>
+    </form>
+  </div>
+</div>

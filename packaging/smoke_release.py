@@ -190,6 +190,24 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
             )
             with opener.open(login, timeout=3) as response:
                 cookie = response.headers["Set-Cookie"].split(";", 1)[0]
+            with opener.open(origin + "/console/persona", timeout=3) as response:
+                assert b'id="persona-portrait"' in response.read()
+            catalog = api("/persona")
+            assert catalog["source"] == "builtin" and catalog["fields"]["name"] == "Makotsu"
+            draft = api("/persona/recognize", body={"text": "性格：安静"}, method="POST")
+            assert draft["fields"] == {"personality": "安静"}
+            profile = api(
+                "/persona",
+                body={
+                    "if_revision": catalog["revision"],
+                    "fields": {**catalog["fields"], **draft["fields"]},
+                },
+            )
+            assert profile["revision"] == 1 and profile["fields"]["personality"] == "安静"
+            request = Request(url + "/persona/portrait?revision=1", headers={"Cookie": cookie})
+            with opener.open(request, timeout=4) as response:
+                assert response.headers["Content-Type"] == "image/webp"
+                assert response.read(12)[8:] == b"WEBP"
             request = Request(origin + "/console/api/snapshot", headers={"Cookie": cookie})
             with opener.open(request, timeout=3) as response:
                 snapshot = json.load(response)

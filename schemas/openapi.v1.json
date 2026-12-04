@@ -32,9 +32,22 @@
       "addChannelConversation",
       "setChannelAccess",
       "getChatArchive",
-      "getChatReasoning"
+      "getChatReasoning",
+      "getCharacterPersona",
+      "saveCharacterPersona",
+      "recognizeCharacterPersona",
+      "getCharacterPersonaPortrait"
     ],
     "default_chat_access": "closed"
+  },
+  "x-persona-profile": {
+    "record_revision": 1,
+    "operation_ids": [
+      "getCharacterPersona",
+      "saveCharacterPersona",
+      "recognizeCharacterPersona",
+      "getCharacterPersonaPortrait"
+    ]
   },
   "info": {
     "title": "数字生命 API",
@@ -6082,10 +6095,383 @@
           }
         }
       }
+    },
+    "/v1/characters/{character_id}/persona": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "preset_id",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "pattern": "^(?:builtin|legacy|[a-f0-9]{32})$"
+          },
+          "description": "预览指定预设。省略时读取当前使用的人设。"
+        }
+      ],
+      "get": {
+        "summary": "读取角色的人设档案和内置模板",
+        "operationId": "getCharacterPersona",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作完成。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CharacterPersonaView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "按修订保存人设，可同时更新立绘",
+        "operationId": "saveCharacterPersona",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作完成。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CharacterPersonaView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveCharacterPersona"
+              }
+            }
+          }
+        },
+        "description": "保存并启用选中的人设预设。预设名称取该人设的角色名，立绘可引用另一预设的修订。"
+      }
+    },
+    "/v1/characters/{character_id}/persona/recognize": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "post": {
+        "summary": "把输入原文归类成可编辑的人设草稿",
+        "operationId": "recognizeCharacterPersona",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作完成。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CharacterPersonaRecognition"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecognizeCharacterPersona"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/characters/{character_id}/persona/portrait": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "revision",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "指定人设修订。当前修订不同会返回 409。"
+        },
+        {
+          "name": "preset_id",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "pattern": "^(?:builtin|legacy|[a-f0-9]{32})$"
+          },
+          "description": "读取指定预设的立绘。"
+        },
+        {
+          "name": "thumbnail",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "boolean",
+            "default": false
+          },
+          "description": "返回便于浏览的正脸缩略图。"
+        },
+        {
+          "name": "portrait_id",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "pattern": "^(?:primary|[a-f0-9]{32})$",
+            "default": "primary"
+          },
+          "description": "读取指定预设内的单张立绘。"
+        }
+      ],
+      "get": {
+        "summary": "读取角色当前的立绘",
+        "operationId": "getCharacterPersonaPortrait",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作完成。",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求未完成。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "securitySchemes": {
+      "consoleSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "digital_life_console"
+      },
       "serviceBearer": {
         "type": "http",
         "scheme": "bearer",
@@ -6105,6 +6491,559 @@
       }
     },
     "schemas": {
+      "CharacterPersonaFields": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "identity": {
+            "type": "string",
+            "maxLength": 2400
+          },
+          "appearance": {
+            "type": "string",
+            "maxLength": 2400
+          },
+          "personality": {
+            "type": "string",
+            "maxLength": 2400
+          },
+          "values": {
+            "type": "string",
+            "maxLength": 2400
+          },
+          "emotions": {
+            "type": "string",
+            "maxLength": 2400
+          },
+          "boundaries": {
+            "type": "string",
+            "maxLength": 2400
+          },
+          "speech": {
+            "type": "string",
+            "maxLength": 2400
+          },
+          "examples": {
+            "type": "string",
+            "maxLength": 2400
+          },
+          "relationships": {
+            "type": "string",
+            "maxLength": 2400
+          },
+          "private_chat": {
+            "type": "string",
+            "maxLength": 2400
+          },
+          "group_chat": {
+            "type": "string",
+            "maxLength": 2400
+          },
+          "background": {
+            "type": "string",
+            "maxLength": 2400
+          },
+          "history": {
+            "type": "string",
+            "maxLength": 2400
+          },
+          "goals": {
+            "type": "string",
+            "maxLength": 2400
+          },
+          "habits": {
+            "type": "string",
+            "maxLength": 2400
+          },
+          "interests": {
+            "type": "string",
+            "maxLength": 2400
+          },
+          "game": {
+            "type": "string",
+            "maxLength": 2400
+          },
+          "game_direction": {
+            "type": "string",
+            "maxLength": 5,
+            "enum": [
+              "",
+              "left",
+              "right"
+            ]
+          },
+          "writing": {
+            "type": "string",
+            "maxLength": 2400
+          }
+        }
+      },
+      "CharacterPersonaView": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "source": {
+            "enum": [
+              "builtin",
+              "markdown",
+              "custom"
+            ]
+          },
+          "fields": {
+            "$ref": "#/components/schemas/CharacterPersonaFields"
+          },
+          "builtin": {
+            "$ref": "#/components/schemas/CharacterPersonaFields"
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "key": {
+                        "enum": [
+                          "name",
+                          "identity",
+                          "appearance",
+                          "personality",
+                          "values",
+                          "emotions",
+                          "boundaries",
+                          "speech",
+                          "examples",
+                          "relationships",
+                          "private_chat",
+                          "group_chat",
+                          "background",
+                          "history",
+                          "goals",
+                          "habits",
+                          "interests",
+                          "game",
+                          "game_direction",
+                          "writing"
+                        ]
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "max_length": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "label",
+                      "max_length"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "label",
+                "fields"
+              ]
+            }
+          },
+          "has_portrait": {
+            "type": "boolean"
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "preset_id": {
+            "type": "string",
+            "pattern": "^(?:builtin|legacy|[a-f0-9]{32})$"
+          },
+          "preset_revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "active_preset_id": {
+            "type": "string",
+            "pattern": "^(?:builtin|legacy|[a-f0-9]{32})$"
+          },
+          "presets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "name",
+                "revision",
+                "has_portrait",
+                "portraits"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^(?:builtin|legacy|[a-f0-9]{32})$"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "revision": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "has_portrait": {
+                  "type": "boolean"
+                },
+                "portraits": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "id",
+                      "has_portrait"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^(?:primary|[a-f0-9]{32})$",
+                        "default": "primary"
+                      },
+                      "has_portrait": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "revision",
+          "source",
+          "fields",
+          "builtin",
+          "groups",
+          "has_portrait",
+          "updated_at",
+          "preset_id",
+          "preset_revision",
+          "active_preset_id",
+          "presets"
+        ]
+      },
+      "SaveCharacterPersona": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "if_revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "identity": {
+                "type": "string",
+                "maxLength": 2400
+              },
+              "appearance": {
+                "type": "string",
+                "maxLength": 2400
+              },
+              "personality": {
+                "type": "string",
+                "maxLength": 2400
+              },
+              "values": {
+                "type": "string",
+                "maxLength": 2400
+              },
+              "emotions": {
+                "type": "string",
+                "maxLength": 2400
+              },
+              "boundaries": {
+                "type": "string",
+                "maxLength": 2400
+              },
+              "speech": {
+                "type": "string",
+                "maxLength": 2400
+              },
+              "examples": {
+                "type": "string",
+                "maxLength": 2400
+              },
+              "relationships": {
+                "type": "string",
+                "maxLength": 2400
+              },
+              "private_chat": {
+                "type": "string",
+                "maxLength": 2400
+              },
+              "group_chat": {
+                "type": "string",
+                "maxLength": 2400
+              },
+              "background": {
+                "type": "string",
+                "maxLength": 2400
+              },
+              "history": {
+                "type": "string",
+                "maxLength": 2400
+              },
+              "goals": {
+                "type": "string",
+                "maxLength": 2400
+              },
+              "habits": {
+                "type": "string",
+                "maxLength": 2400
+              },
+              "interests": {
+                "type": "string",
+                "maxLength": 2400
+              },
+              "game": {
+                "type": "string",
+                "maxLength": 2400
+              },
+              "game_direction": {
+                "type": "string",
+                "maxLength": 5,
+                "enum": [
+                  "",
+                  "left",
+                  "right",
+                  "左",
+                  "右"
+                ]
+              },
+              "writing": {
+                "type": "string",
+                "maxLength": 2400
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "portrait": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2796256,
+            "description": "省略保留当前立绘，null 恢复内置立绘。也可传 PNG、JPEG 或 WebP 数据 URL。"
+          },
+          "preset_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-f0-9]{32}$",
+            "description": "指定要更新的自定义预设。null 新建。省略时编辑当前已保存预设。"
+          },
+          "portrait_from": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "preset_id",
+              "revision"
+            ],
+            "properties": {
+              "preset_id": {
+                "type": "string",
+                "pattern": "^(?:builtin|legacy|[a-f0-9]{32})$"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "portrait_id": {
+                "type": "string",
+                "pattern": "^(?:primary|[a-f0-9]{32})$",
+                "default": "primary"
+              }
+            },
+            "description": "复制该预设修订的立绘。可代替 portrait。"
+          },
+          "portraits": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "minItems": 1,
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "preset_id",
+                    "revision"
+                  ],
+                  "properties": {
+                    "preset_id": {
+                      "type": "string",
+                      "pattern": "^(?:builtin|legacy|[a-f0-9]{32})$"
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "portrait_id": {
+                      "type": "string",
+                      "pattern": "^(?:primary|[a-f0-9]{32})$",
+                      "default": "primary"
+                    }
+                  },
+                  "description": "复制该预设修订的立绘。可代替 portrait。"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "string",
+                      "maxLength": 2796256
+                    }
+                  }
+                }
+              ]
+            },
+            "description": "保存整套立绘。第一项为默认图，其余为备选。"
+          }
+        },
+        "required": [
+          "if_revision",
+          "fields"
+        ],
+        "allOf": [
+          {
+            "not": {
+              "required": [
+                "portrait",
+                "portrait_from"
+              ],
+              "properties": {
+                "portrait_from": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          {
+            "not": {
+              "required": [
+                "portrait",
+                "portraits"
+              ],
+              "properties": {
+                "portraits": {
+                  "type": "array"
+                }
+              }
+            }
+          },
+          {
+            "not": {
+              "required": [
+                "portrait_from",
+                "portraits"
+              ],
+              "properties": {
+                "portraits": {
+                  "type": "array"
+                },
+                "portrait_from": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "RecognizeCharacterPersona": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 12000
+          },
+          "assist_with_model": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "CharacterPersonaRecognition": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "$ref": "#/components/schemas/CharacterPersonaFields"
+          },
+          "unmatched": {
+            "type": "string"
+          },
+          "model_status": {
+            "enum": [
+              "skipped",
+              "used",
+              "unavailable",
+              "budget",
+              "too_long",
+              "failed"
+            ]
+          }
+        },
+        "required": [
+          "fields",
+          "unmatched",
+          "model_status"
+        ]
+      },
       "SceneAsset": {
         "type": "object",
         "additionalProperties": false,
@@ -10493,7 +11432,11 @@
       "importScene",
       "recognizeSceneObjects",
       "resetScene",
-      "getSceneImage"
+      "getSceneImage",
+      "getCharacterPersona",
+      "saveCharacterPersona",
+      "recognizeCharacterPersona",
+      "getCharacterPersonaPortrait"
     ]
   }
 }

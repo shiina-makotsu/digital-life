@@ -22,7 +22,9 @@ from digital_life.adapters.models.budget import (
 from digital_life.adapters.models.policy import LOCAL_ACK, POLICIES
 from digital_life.adapters.models.providers import generate_reply, provider_cipher
 from digital_life.adapters.storage.outbox import Outbox, bound_sources_are_current, ready
+from digital_life.adapters.storage.personas import effective_persona, persona_revision
 from digital_life.cognition.persona import Persona, utf8_prefix
+from digital_life.cognition.persona_fields import DEFAULT_FIELDS
 from digital_life.errors import ApplicationError
 from digital_life.plugins.skills import matching_instructions
 from digital_life.runtime.store import RuntimeTransaction
@@ -35,7 +37,9 @@ class ConfiguredChat:
         self.engine = engine
         self.cipher = provider_cipher(key)
         self.rates = RateCard(rate_ceiling, rate_ceiling, rate_ceiling, rate_ceiling)
-        self.persona = Persona.load(persona_path)
+        self.fallback_persona = (
+            Persona.load(persona_path) if persona_path else Persona.from_fields(DEFAULT_FIELDS)
+        )
         self.ledger = BudgetLedger(
             engine,
             BudgetLimits(
@@ -95,7 +99,10 @@ class ConfiguredChat:
             input_budget = min(4200, POLICIES[mode].context_limit * 2)
             persona_limit = input_budget // 3
             skill = matching_instructions(connection, character, raw, persona_limit // 2)
-            persona = self.persona.chat_context(
+            revision, current_persona = effective_persona(
+                connection, character, self.fallback_persona
+            )
+            persona = current_persona.chat_context(
                 "private" if managed == "private" else "group",
                 persona_limit - (len(skill.encode()) + 2 if skill else 0),
             )
@@ -119,7 +126,11 @@ class ConfiguredChat:
             ).scalar_one_or_none():
                 return None
             estimate = TokenUsage(
-                len(message.encode()) + len(persona.encode()) + 480, OUTPUT_TOKENS
+                len(message.encode())
+                + len(persona.encode())
+                + len(current_persona.name.encode())
+                + 480,
+                OUTPUT_TOKENS,
             )
             reservation = self.ledger.reserve(
                 character,
@@ -145,7 +156,7 @@ class ConfiguredChat:
                 character, request_id, tx.now, connection=connection
             ):
                 return None
-            return profile, secret, message, persona, request_id
+            return profile, secret, message, persona, current_persona.name, revision, request_id
 
     def render(self, character: str, subject: str, item: dict, clock) -> None:
         try:
@@ -154,7 +165,7 @@ class ConfiguredChat:
             return
         if context is None:
             return
-        profile, secret, message, persona, request_id = context
+        profile, secret, message, persona, name, revision, request_id = context
         start = perf_counter_ns()
         try:
             reply, usage = generate_reply(
@@ -165,6 +176,7 @@ class ConfiguredChat:
                 message,
                 OUTPUT_TOKENS,
                 persona=persona,
+                character_name=name,
             )
         except (ApplicationError, AttributeError, TypeError, ValueError):
             self.ledger.mark_usage_unknown(character, request_id)
@@ -200,6 +212,7 @@ class ConfiguredChat:
                 or not ready(tx, tx.now)
                 or not bound_sources_are_current(tx, row, tx.now)
                 or current is None
+                or persona_revision(connection, character) != revision
                 or any(
                     current[key] != profile[key] for key in ("provider_id", "revision", "model_id")
                 )
