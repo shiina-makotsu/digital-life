@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { chmod, mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DesktopFiles, petBesideIcon } from '../desktop-files.js'
@@ -8,7 +8,7 @@ import { DesktopFilePermits } from '../desktop-file-permits.js'
 import { portableMove } from '../desktop-files-native.js'
 
 async function fixture(t) {
-  const root = await mkdtemp(join(tmpdir(), 'digital-life-files-'))
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'digital-life-files-')))
   t.after(() => rm(root, {recursive:true, force:true}))
   const desktop = join(root, '桌面')
   await mkdir(desktop)

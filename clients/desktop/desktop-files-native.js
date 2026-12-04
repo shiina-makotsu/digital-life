@@ -50,17 +50,32 @@ export function portableMove(platform) {
     checkResponse({status})
   }
   if (platform === 'linux') return async (source, destination) => {
-    await sameVolume(source, destination)
-    await command('/bin/mv', ['-T', '--no-clobber', '--', source, destination])
-    if (await lstat(source).catch(error => error.code === 'ENOENT' ? null : Promise.reject(error))) {
-      throw new Error('desktop_move_conflict')
-    }
+    const original = await sameVolume(source, destination)
+    if (await fileAt(destination)) throw new Error('desktop_move_conflict')
+    // 不同版本的 GNU mv 在跳过同名目标时可能返回不同的退出码。按结果核对原文件身份。
+    await command('/bin/mv', ['-T', '--no-clobber', '--', source, destination]).catch(() => {})
+    const [moved, remaining] = await Promise.all([fileAt(destination), fileAt(source)])
+    if (moved?.dev === original.dev && moved.ino === original.ino
+      && (remaining?.dev !== original.dev || remaining.ino !== original.ino)) return
+    throw new Error(moved ? 'desktop_move_conflict' : 'desktop_move_failed')
   }
   return undefined
 }
 
 async function sameVolume(source, destination) {
   // Linux 的 mv 只在同一文件系统执行，避免跨卷拷贝失败留下两份。
-  const [file, directory] = await Promise.all([lstat(source), lstat(dirname(destination))])
+  const [file, directory] = await Promise.all([
+    lstat(source, {bigint:true}), lstat(dirname(destination), {bigint:true}),
+  ])
   if (file.dev !== directory.dev) throw new Error('desktop_move_unsupported')
+  return file
+}
+
+
+async function fileAt(path) {
+  try { return await lstat(path, {bigint:true}) }
+  catch (error) {
+    if (error.code === 'ENOENT') return null
+    throw error
+  }
 }

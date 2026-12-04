@@ -166,7 +166,7 @@ void app.whenReady().then(async () => {
   stop.abort()
   window.destroy()
   await rm(local, {recursive:true, force:true})
-  console.log('Desktop file UI, local authorization, native move and system trash verified.')
+  console.log('Desktop file UI, local authorization, native move and system trash verified.', JSON.stringify(native))
   app.exit(0)
 }).catch(async error => {
   stop.abort()

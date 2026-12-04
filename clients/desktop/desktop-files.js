@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { lstat, readdir, realpath } from 'node:fs/promises'
-import { extname, join, resolve } from 'node:path'
+import { basename, dirname, extname, join, resolve } from 'node:path'
 
 const launchable = new Set([
   '.exe', '.com', '.app', '.lnk', '.url', '.desktop', '.msi', '.cmd', '.bat',
@@ -47,6 +47,13 @@ async function walkable(root, entry) {
 const pointValue = point => point && Number.isInteger(point.x) && Number.isInteger(point.y)
   && Math.abs(point.x) < 100_000 && Math.abs(point.y) < 100_000
 
+function desktopIconKey(path, suppliedRoot, root, platform) {
+  // Explorer 和 Node 可能对用户目录使用不同别名，例如短路径和已解析的桌面路径。
+  const parent = pathKey(dirname(path), platform)
+  if (parent === pathKey(suppliedRoot, platform)) return pathKey(join(root, basename(path)), platform)
+  return pathKey(path, platform)
+}
+
 export class DesktopFiles {
   #items = new Map()
 
@@ -67,7 +74,7 @@ export class DesktopFiles {
       .sort((left, right) => left.name.localeCompare(right.name, 'zh-CN', {numeric: true}))
     const layout = await this.layout?.list().catch(() => null)
     const icons = new Map((layout?.items || []).filter(item => typeof item.path === 'string' && pointValue(item.point))
-      .map(item => [pathKey(item.path, this.platform), item.point]))
+      .map(item => [desktopIconKey(item.path, this.root, root, this.platform), item.point]))
     const items = new Map()
     for (const entry of files.slice(0, maxItems)) {
       const file = await walkable(root, entry)
@@ -76,7 +83,7 @@ export class DesktopFiles {
       const point = icons.get(pathKey(file.path, this.platform)) ?? null
       const kind = itemKind(entry.name, file.stat, this.platform)
       const view = {id, name: entry.name, kind, positioned: Boolean(point),
-        canPlace: Boolean(point && layout?.canPlace), canMove: Boolean(this.moveFile && kind !== 'program'),
+        canPlace: Boolean(point && layout?.canPlace), canMove: Boolean(this.moveFile),
         canRun: this.canRun(entry.name, file.stat, kind)}
       items.set(id, {root, path: file.path, identity: identity(file.stat), point, view})
     }
@@ -108,7 +115,8 @@ export class DesktopFiles {
     if (!item.point) return null
     const fresh = await this.layout?.list().catch(() => null)
     const matched = fresh?.items.find(candidate =>
-      typeof candidate.path === 'string' && pathKey(candidate.path, this.platform) === pathKey(item.path, this.platform))
+      typeof candidate.path === 'string'
+        && desktopIconKey(candidate.path, this.root, item.root, this.platform) === pathKey(item.path, this.platform))
     if (!pointValue(matched?.point)) throw failure('desktop_icon_unavailable')
     return matched.point
   }
