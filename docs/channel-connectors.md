@@ -6,6 +6,8 @@
 python -m digital_life.entrypoints.channel --config ./channel.local.toml
 ```
 
+发布包可以用 `run.cmd channel --config channel.local.toml` 或 `./run.sh channel --config channel.local.toml`。附加 `--check` 只读取本机诊断。首轮使用 Telegram 和 OneBot，两条渠道各选自己的测试会话。 [配置、排障和逐项验收](telegram-onebot-acceptance.md)
+
 如果核心使用默认端口 8765，连接器默认监听回环地址的 8090。外部事件由部署方配置的 HTTPS 反向代理转发。OneBot 反向 WebSocket 需要发布包中的 WebSocket 依赖，并使用 `Universal` 或分别配置 `API` 和 `Event` 角色。HTTP 模式另外用原始请求体和上报密钥验证 `X-Signature`。Telegram 每个账号选 webhook 或长轮询。Webhook 需提前在 Bot API 配置匹配的回调地址与 secret token。
 
 | 渠道 | 入站路径 | 账号绑定 |

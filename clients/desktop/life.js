@@ -14,6 +14,15 @@ export function lifeSnapshot(raw, character) {
   const state = projectState({
     ...raw, event_cursor: raw.next_cursor, sleep: { phase: raw.sleep_phase }, activity: raw.primary_activity,
   }, character)
+  try {
+    const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23',
+      timeZone: state.world_timezone }).format(new Date(state.world_time)))
+    state.world_period = hour >= 7 && hour < 19 ? 'day' : 'night'
+  } catch {
+    state.world_period = 'day'
+  }
+  const id = raw.primary_activity?.activity_id
+  if (state.activity && typeof id === 'string' && id.length <= 128) state.activity.id = id
   const game = raw.primary_activity?.game
   if (state.activity?.kind === 'game' && game?.app === 'lane_dodge'
     && ['frame', 'total', 'lane', 'blocked_lane', 'hand_inputs', 'collisions'].every((key) => Number.isSafeInteger(game[key]) && game[key] >= 0)

@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Digital Life Channel Connector Readiness 1",
+  "description": "GET /channels/status/{channel_id} on the independent loopback connector. Authenticate with that account's connector core token.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "platform", "transport", "ready", "checks"],
+  "properties": {
+    "version": {"const": 1},
+    "platform": {"enum": ["onebot", "telegram", "discord"]},
+    "transport": {"enum": ["reverse_ws", "http", "polling", "webhook", "gateway"]},
+    "ready": {"type": "boolean"},
+    "checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["platform", "outbound"],
+      "properties": {
+        "platform": {"$ref": "#/$defs/check"},
+        "outbound": {"$ref": "#/$defs/check"},
+        "polling": {"$ref": "#/$defs/check"},
+        "catalog": {"$ref": "#/$defs/check"},
+        "gateway": {"$ref": "#/$defs/check"}
+      }
+    }
+  },
+  "$defs": {
+    "check": {
+      "oneOf": [
+        {"type": "object", "required": ["code"], "additionalProperties": false, "properties": {"code": {"const": "pending"}}},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "checked_at", "since", "last_ready_at"],
+          "properties": {
+            "code": {"type": "string", "pattern": "^[a-z][a-z0-9_]+$", "not": {"const": "pending"}},
+            "checked_at": {"type": "string", "format": "date-time"},
+            "since": {"type": "string", "format": "date-time"},
+            "last_ready_at": {"type": ["string", "null"], "format": "date-time"}
+          }
+        }
+      ]
+    }
+  }
+}

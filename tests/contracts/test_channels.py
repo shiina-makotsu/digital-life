@@ -429,6 +429,34 @@ def test_core_gateway_preserves_auth_and_path_for_receipts():
     assert headers == {"Authorization": "Bearer local-token"}
 
 
+def test_telegram_polling_checks_webhook_conflicts_and_renewed_offsets(tmp_path):
+    from datetime import UTC, datetime, timedelta
+
+    at = datetime(2026, 12, 4, tzinfo=UTC)
+    store = SqliteOffsetStore(tmp_path / "tg.sqlite")
+    store.save(TG.channel_id, 900, at)
+    assert store.load(TG.channel_id, at + timedelta(days=5)) == 900
+    assert store.load(TG.channel_id, at + timedelta(days=7)) == 0
+    store.save(TG.channel_id, 13, at + timedelta(days=7))
+    assert (
+        SqliteOffsetStore(tmp_path / "tg.sqlite").load(TG.channel_id, at + timedelta(days=7)) == 13
+    )
+
+    async def verify():
+        wire = FakeHttp(
+            JsonReply(200, {"ok": True, "result": {"url": "https://existing.invalid/telegram"}}),
+            JsonReply(409, {"ok": False, "error_code": 409}),
+        )
+        telegram = TelegramAdapter(TG, "22:synthetic", wire, ingress_mode="polling")
+        with pytest.raises(ChannelError, match="telegram_webhook_already_registered"):
+            await telegram.verify_ingress()
+        assert [call[0].rsplit("/", 1)[1] for call in wire.calls] == ["getWebhookInfo"]
+        with pytest.raises(ChannelError, match="telegram_polling_conflict"):
+            await telegram.poll(13)
+
+    asyncio.run(verify())
+
+
 def test_standalone_service_sample_is_disabled_and_requires_no_credentials():
     from pathlib import Path
 

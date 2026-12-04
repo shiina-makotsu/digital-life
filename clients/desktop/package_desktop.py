@@ -9,7 +9,18 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-ENTRY_FILES = ("main.js", "preload.cjs", "session.js", "chat-session.js", "life.js", "package.json")
+ENTRY_FILES = (
+    "main.js",
+    "preload.cjs",
+    "session.js",
+    "chat-session.js",
+    "life.js",
+    "package.json",
+    "wallpaper-controller.js",
+    "wallpaper-host.js",
+    "wallpaper-renderer.js",
+    "windows-wallpaper.js",
+)
 TARGETS = {"darwin": "macos", "linux": "linux", "win32": "windows"}
 
 
@@ -48,6 +59,28 @@ def package() -> None:
         shutil.copyfile(ROOT / name_in_app, installed / name_in_app)
     for directory in ("room", "chat"):
         shutil.copytree(ROOT / directory, installed / directory)
+    if sys.platform == "win32":
+        native = output / "native"
+        subprocess.run(
+            [
+                "dotnet",
+                "publish",
+                str(ROOT / "native/wallpaper/WallpaperBridge.csproj"),
+                "-c",
+                "Release",
+                "-r",
+                "win-x64" if architecture == "x86_64" else "win-arm64",
+                "--self-contained",
+                "true",
+                "-p:PublishSingleFile=true",
+                "-p:EnableCompressionInSingleFile=true",
+                "-p:DebugType=None",
+                "-o",
+                str(native),
+            ],
+            check=True,
+        )
+        shutil.copyfile(native / "WallpaperBridge.exe", installed / "WallpaperBridge.exe")
     (resources / "default_app.asar").unlink(missing_ok=True)
     shutil.copyfile(ROOT / "README.md", build / "README.md")
     shutil.copyfile(ROOT.parent.parent / "LICENSE", build / "LICENSE-Digital-Life")

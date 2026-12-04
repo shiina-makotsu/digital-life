@@ -1,6 +1,6 @@
 # W8 桌面房间调研、决策与开工验收
 
-设计修订 4，2026-12-04。W8-D01 A、W8-D02 A、W8-D03 A 作为平台适配路线，预留 B、C 升级边界。桌宠直接在系统桌面，壁纸按原生活场景投影，互动由独立面板承载。Windows、macOS、Linux 都是桌面交付目标。 [现行设计与验收状态](desktop-room.md) · [基线修订 7](../schemas/project-baseline.v1.json)
+设计修订 5，2026-12-04。W8-D01 A、W8-D02 A、W8-D03 A 作为平台适配路线，预留 B、C 升级边界。桌宠直接在系统桌面，壁纸按原生活场景投影，互动由独立面板承载。Windows 首版随活动更换静态系统图片。 [现行设计与验收状态](desktop-room.md) · [Windows 壁纸与恢复](windows-wallpaper.md) · [基线修订 8](../schemas/project-baseline.v1.json)
 
 ## 一、GitHub 调研与采用边界
 

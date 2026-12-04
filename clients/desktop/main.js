@@ -1,9 +1,14 @@
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, powerMonitor, screen, Tray } from 'electron'
 import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { connectionConfig, followRoom, projectionVersion } from './session.js'
 import { createFixtureChat } from './chat-session.js'
 import { followLife, pluginConfig } from './life.js'
+import { WallpaperController } from './wallpaper-controller.js'
+import { WallpaperHost } from './wallpaper-host.js'
+import { wallpaperImage } from './wallpaper-renderer.js'
+import { windowsWallpaper } from './windows-wallpaper.js'
 
 const roomPath = fileURLToPath(new URL('./room/index.html', import.meta.url))
 const roomUrl = pathToFileURL(roomPath).href
@@ -21,6 +26,11 @@ const legacy = process.env.DL_DESKTOP_LEGACY_REHEARSAL === '1'
 const plugins = new Map()
 let locked = false
 let pointerTimer
+let systemWallpaper
+let wallpaperStatus = 'off'
+let wallpaperTransition
+let quitPending = false
+let quitAllowed = false
 const sprites = new Set(['desk.png', 'fidgets.png', 'gestures.png', 'kitchen.png', 'makotsu_idle_front.png',
   'makotsu_walk.png', 'movement.png', 'postures.png', 'relaxed-postures.png', 'rest.png'])
 
@@ -36,13 +46,21 @@ function pushPlugin(surface, projection) {
     window.webContents.send('room:state', plugin.projection)
   }
   if (projection.connection === 'denied') window?.hide()
+  if (surface === 'wallpaper' && systemWallpaper) {
+    systemWallpaper.update(plugin.projection)
+    if (projection.connection === 'denied' && systemWallpaper.active) changeWallpaper(false)
+  }
 }
 
 function showPlugin(surface) {
-  const plugin = plugins.get(surface)
-  if (!plugin || locked) return
+  if (!plugins.has(surface) || locked) return
   showSurface(surface)
-  if (plugin.reader) return
+  startReader(surface)
+}
+
+function startReader(surface) {
+  const plugin = plugins.get(surface)
+  if (!plugin || plugin.reader || locked) return
   const reader = new AbortController()
   plugin.reader = reader
   void followLife(plugin.config, (value) => pushPlugin(surface, value), reader.signal).finally(() => {
@@ -50,11 +68,40 @@ function showPlugin(surface) {
   })
 }
 
-function hidePlugin(surface) {
+function stopReader(surface) {
   const plugin = plugins.get(surface)
   plugin?.reader?.abort()
   if (plugin) plugin.reader = null
+}
+
+function hidePlugin(surface) {
+  if (surface !== 'wallpaper' || !systemWallpaper?.active || locked) stopReader(surface)
   windows.get(surface)?.hide()
+}
+
+function reportWallpaper(status) {
+  wallpaperStatus = status
+  if (tray && !quitPending) trayMenu()
+}
+
+function changeWallpaper(enabled) {
+  if (!systemWallpaper || wallpaperTransition || quitPending) return
+  const job = async () => {
+    if (enabled) {
+      await systemWallpaper.start()
+      if (!systemWallpaper.active || quitPending) return
+      const plugin = plugins.get('wallpaper')
+      if (plugin.reader && !locked) systemWallpaper.update(plugin.projection)
+      startReader('wallpaper')
+    } else {
+      await systemWallpaper.stop()
+      if (!windows.get('wallpaper')?.isVisible()) stopReader('wallpaper')
+    }
+  }
+  wallpaperTransition = job().catch(() => reportWallpaper('wallpaper_unavailable')).finally(() => {
+    wallpaperTransition = null
+    if (!quitPending) trayMenu()
+  })
 }
 
 function pushProjection(value) {
@@ -168,6 +215,18 @@ function trayMenu() {
     ...(legacy ? [{ label: '打开房间', click: () => showSurface('room') }] : []),
     { label: '生活壁纸预览', enabled: plugins.has('wallpaper'), click: () => showPlugin('wallpaper') },
     { label: '关闭生活壁纸预览', enabled: plugins.has('wallpaper'), click: () => hidePlugin('wallpaper') },
+    ...(systemWallpaper ? [
+      { label: systemWallpaper.active ? '关闭 Windows 生活壁纸' : '启用 Windows 生活壁纸',
+        enabled: plugins.has('wallpaper') && !wallpaperTransition && !locked,
+        click: () => changeWallpaper(!systemWallpaper.active) },
+      { label: ({ off: '系统壁纸关闭', awaiting_snapshot: '等待已授权的生活状态', applied: '生活壁纸已应用',
+        partly_applied: '部分屏幕已应用', apply_unconfirmed: '系统变更待核实', static_wallpaper_required: '当前桌面需要先选一张静态图片',
+        no_restorable_display: '暂无可还原的显示器', restore_pending: '部分显示器待恢复',
+        user_wallpaper_kept: '已保留你后来设置的壁纸', wallpaper_unavailable: '系统壁纸宿主暂不可用' })[wallpaperStatus],
+      enabled: false },
+      ...(wallpaperStatus === 'restore_pending' ? [{ label: '重试恢复原壁纸', enabled: !wallpaperTransition,
+        click: () => changeWallpaper(false) }] : []),
+    ] : []),
     ...(fixtureChat ? [{ label: '聊天演练', click: () => showSurface('chat') }] : []),
     {
       label: '桌宠点击穿透',
@@ -187,7 +246,21 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('window-all-closed', () => {})
-  app.on('before-quit', () => {
+  app.on('before-quit', (event) => {
+    if (systemWallpaper && !quitAllowed) {
+      event.preventDefault()
+      if (quitPending) return
+      quitPending = true
+      stopReader('wallpaper')
+      void (async () => {
+        await wallpaperTransition
+        await systemWallpaper.stop()
+      })().catch(() => {}).finally(() => {
+        quitAllowed = true
+        app.quit()
+      })
+      return
+    }
     stop.abort()
     clearInterval(pointerTimer)
     for (const plugin of plugins.values()) plugin.reader?.abort()
@@ -203,9 +276,15 @@ if (!app.requestSingleInstanceLock()) {
         if (config) plugins.set(surface, { config, reader: null, projection: { ...latest } })
       } catch { console.error(`Invalid ${surface} plugin configuration`) }
     }
+    if (!legacy && process.platform === 'win32') {
+      const host = new WallpaperHost(join(app.getPath('userData'), 'life-wallpaper'), windowsWallpaper())
+      systemWallpaper = new WallpaperController(host, (projection) => wallpaperImage(roomPath, projection), reportWallpaper)
+    }
     tray = new Tray(icon())
     tray.setToolTip('数字生命')
     trayMenu()
+    // 异常退出的系统修改通过本机记录恢复。宿主每次启动仍需用户显式启用。
+    if (systemWallpaper) changeWallpaper(false)
     tray.on('click', () => legacy ? showSurface('room') : showPlugin('desktop'))
     action('room:projection', (_, surface) => projectionFor(surface))
     action('room:show', () => { if (legacy) showSurface('room') })
@@ -246,6 +325,9 @@ if (!app.requestSingleInstanceLock()) {
         pet.setPosition(x, y)
       }
     })
+    screen.on('display-added', () => {
+      if (systemWallpaper && !systemWallpaper.active && wallpaperStatus === 'restore_pending') changeWallpaper(false)
+    })
     if (!legacy) {
       // 透明区域继续交给桌面。即使窗体处于穿透态，也能读取系统光标进行命中检测。
       let wasInside = false
@@ -267,16 +349,20 @@ if (!app.requestSingleInstanceLock()) {
         pauses.add(reason)
         if (locked) return
         locked = true
+        systemWallpaper?.pause(true)
         for (const surface of plugins.keys()) {
           if (windows.get(surface)?.isVisible()) restore.add(surface)
           hidePlugin(surface)
         }
+        stopReader('wallpaper')
       }
       const resumeDisplay = (reason) => {
         pauses.delete(reason)
         if (!locked || pauses.size > 0) return
         locked = false
+        systemWallpaper?.pause(false)
         for (const surface of restore) showPlugin(surface)
+        if (systemWallpaper?.active) startReader('wallpaper')
         restore.clear()
       }
       powerMonitor.on('lock-screen', () => suspendDisplay('lock'))

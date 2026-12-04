@@ -1,6 +1,6 @@
 {
-  "revision": 7,
-  "document_version": "0.7",
+  "revision": 8,
+  "document_version": "0.8",
   "published_on": "2026-12-04",
   "decision": {
     "id": "D-01 C",
@@ -47,6 +47,13 @@
     "Telegram": "Telegram Bot API",
     "Discord": "Discord Bot Gateway 和 REST"
   },
+  "channel_acceptance": {
+    "live_first": ["telegram", "onebot"],
+    "first_trial_modes": {"telegram": "polling", "onebot": "reverse_ws"},
+    "model_policy": "local_rules",
+    "diagnostics_contract": "schemas/channel-diagnostics.v1.schema.json",
+    "document": "docs/telegram-onebot-acceptance.md"
+  },
   "public_api": {
     "version": "0.6.0",
     "operations": 40,
@@ -86,7 +93,10 @@
         "id": "builtin.life-wallpaper",
         "enabled_by_default": false,
         "surface": "系统壁纸",
-        "source": "已提交的生活状态与事件轨迹"
+        "source": "已提交的生活状态与事件轨迹",
+        "windows_mode": "activity_snapshot",
+        "windows_enabled_by_default": false,
+        "native_document": "docs/windows-wallpaper.md"
       }
     ]
   },

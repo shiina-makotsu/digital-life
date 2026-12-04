@@ -7,6 +7,7 @@ from typing import Literal
 
 from .models import (
     Account,
+    ChannelDiagnosticError,
     ChannelError,
     Conversation,
     JsonObject,
@@ -173,6 +174,8 @@ class TelegramAdapter:
 
     async def verify_account(self) -> None:
         reply = await self._request("getMe", {})
+        if reply.status in (401, 403):
+            raise ChannelDiagnosticError("telegram_token_rejected")
         data = reply.payload.get("result")
         if (
             reply.status != 200
@@ -181,7 +184,26 @@ class TelegramAdapter:
             or numeric_id(data.get("id")) != self.account.bot_account_id
             or data.get("is_bot") is not True
         ):
-            raise ChannelError("Telegram account mismatch")
+            raise ChannelDiagnosticError("telegram_account_unverified")
+
+    async def verify_ingress(self, expected_webhook: str | None = None) -> None:
+        reply = await self._request("getWebhookInfo", {})
+        data = reply.payload.get("result")
+        if reply.status != 200 or reply.payload.get("ok") is not True or not isinstance(data, dict):
+            raise ChannelDiagnosticError("telegram_webhook_info_unavailable")
+        current = data.get("url")
+        if not isinstance(current, str):
+            raise ChannelDiagnosticError("telegram_webhook_info_unavailable")
+        if self.ingress_mode == "polling" and current:
+            raise ChannelDiagnosticError("telegram_webhook_already_registered")
+        if self.ingress_mode == "webhook" and not current:
+            raise ChannelDiagnosticError("telegram_webhook_not_registered")
+        if (
+            self.ingress_mode == "webhook"
+            and expected_webhook is not None
+            and current != expected_webhook
+        ):
+            raise ChannelDiagnosticError("telegram_webhook_mismatch")
 
     async def poll(self, offset: int) -> list[JsonObject]:
         if self.ingress_mode != "polling":
@@ -200,6 +222,8 @@ class TelegramAdapter:
                 ],
             },
         )
+        if reply.status == 409:
+            raise ChannelDiagnosticError("telegram_polling_conflict")
         updates = reply.payload.get("result")
         if (
             reply.status != 200

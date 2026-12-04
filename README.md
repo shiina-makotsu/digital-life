@@ -20,6 +20,8 @@
 
 核心在桌宠与壁纸都关闭时能运行。两种展示读取同一生活投影。房间活动、设备操作和游戏状态可追溯到独立回执。 [核心实施状态](docs/core-readiness.md) · [房间活动和场景人设](docs/room-behavior.md)
 
+首轮真实渠道联调从 Telegram 和 OneBot 开始。Windows 系统壁纸可从托盘单独启用。 [双渠道联调清单](docs/telegram-onebot-acceptance.md) · [Windows 壁纸与恢复](docs/windows-wallpaper.md)
+
 桌宠和生活壁纸是可独立开关的内置插件。桌宠直接在系统桌面上活动，点击角色打开互动面板。生活壁纸沿用原来的场景样式，根据核心已提交的生活状态和轨迹展示。现有桌面原型保留作动画、聊天与平台验收参考。 [设计](docs/desktop-room.md) · [插件接口与启用方式](docs/presentation-plugins.md)
 
 ## 本地启动

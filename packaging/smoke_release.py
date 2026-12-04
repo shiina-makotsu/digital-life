@@ -109,6 +109,15 @@ def smoke(archive: Path, database_url: str) -> None:
             ("seed",),
         ):
             subprocess.run([*command, *args], cwd=stage, env=environment, check=True)
+        check = subprocess.run(
+            [*command, "channel", "--config", "config/channel.example.toml", "--check"],
+            cwd=stage,
+            env=environment,
+            capture_output=True,
+            text=True,
+        )
+        if check.returncode != 1 or json.loads(check.stdout) != {"ready": False, "accounts": []}:
+            raise RuntimeError("Packaged connector diagnostics did not match the disabled sample.")
         entries = dict(
             line.split("=", 1)
             for line in (stage / ".env").read_text(encoding="utf-8").splitlines()

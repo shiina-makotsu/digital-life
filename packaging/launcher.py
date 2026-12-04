@@ -122,6 +122,11 @@ def main() -> None:
     actions.add_parser("seed", help="initialize the local fixture")
     actions.add_parser("api", help="start the API process")
     actions.add_parser("worker", help="start the independent worker process")
+    channel = actions.add_parser("channel", help="start or check Telegram and OneBot connectors")
+    channel.add_argument("--config", required=True)
+    channel.add_argument("--host", default="127.0.0.1")
+    channel.add_argument("--port", default=8090, type=int)
+    channel.add_argument("--check", action="store_true")
     args = parser.parse_args()
     info = verify_target()
     if args.action == "install":
@@ -149,7 +154,12 @@ def main() -> None:
     entry = EXECUTABLES / f"digital-life-{args.action}{extension}"
     if not entry.is_file():
         raise SystemExit("Digital Life is not installed. Run install again.")
-    run(str(entry), env=read_environment())
+    arguments = [str(entry)]
+    if args.action == "channel":
+        arguments.extend(["--config", args.config, "--host", args.host, "--port", str(args.port)])
+        if args.check:
+            arguments.append("--check")
+    run(*arguments, env=read_environment())
 
 
 if __name__ == "__main__":

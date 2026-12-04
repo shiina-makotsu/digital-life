@@ -5,7 +5,7 @@
 | 内置插件 | 凭证环境变量 | 展示与交互 |
 | --- | --- | --- |
 | `builtin.desktop-pet` | `DL_DESKTOP_PET_TOKEN` | 透明桌宠位于系统桌面。角色可点击，点击后打开一个互动面板，拖动和透明区域穿透走系统宿主。 |
-| `builtin.life-wallpaper` | `DL_LIFE_WALLPAPER_TOKEN` | 沿用原生活场景和轨迹样式，在桌面图标后按核心活动和时间还原生活进度。 |
+| `builtin.life-wallpaper` | `DL_LIFE_WALLPAPER_TOKEN` | 沿用原生活场景和轨迹样式。预览跟随核心活动和时间，Windows 可额外启用系统图片。 [Windows 壁纸](windows-wallpaper.md) |
 
 插件连接默认关闭。部署时按需配置独立凭证，每条至少 32 字节。跑过数据库迁移后重新执行 `digital-life-seed`，为已配置凭证的合成主体建立 `life.read` 授权。插件凭证只读本角色的生活投影。桌宠打开的演练窗口使用独立会话授权。
 

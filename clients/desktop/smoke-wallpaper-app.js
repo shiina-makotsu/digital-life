@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict'
+import { app } from 'electron'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { wallpaperImage } from './wallpaper-renderer.js'
+import { WallpaperHost } from './wallpaper-host.js'
+import { windowsWallpaper } from './windows-wallpaper.js'
+
+app.on('window-all-closed', () => {})
+const roomPath = fileURLToPath(new URL('./room/index.html', import.meta.url))
+const baseline = {
+  protocol_version: 1, connection: 'connected', snapshot: {
+    character_id: 'test-roommate', state_revision: 15, runtime_status: 'running', sleep_phase: 'awake',
+    world_period: 'day', world_timezone: 'Asia/Shanghai', world_time: '2026-12-04T08:00:00Z',
+    activity: { id: 'synthetic-wallpaper-activity', kind: 'read', status: 'running' },
+  },
+}
+
+async function nativeRoundTrip(png) {
+  const port = windowsWallpaper()
+  const before = await port.inspect()
+  if (!before.static || !before.monitors.some((monitor) => monitor.restorable)) return 'no_restorable_desktop'
+  const directory = await mkdtemp(join(tmpdir(), 'Makotsu Windows wallpaper smoke-'))
+  const host = new WallpaperHost(directory, port)
+  let restored = false
+  try {
+    const result = await host.apply(png)
+    assert.equal(result.code, 'applied')
+    assert(result.applied > 0)
+  } finally {
+    const result = await host.restore()
+    restored = result.pending === 0
+    if (restored) await rm(directory, { recursive: true, force: true })
+    assert(restored, 'Windows should restore the original images')
+  }
+  const after = await port.inspect()
+  const appearance = (view) => view.monitors.map((item) => [item.id, item.path.toLowerCase()]).sort()
+  assert.deepEqual(appearance(after), appearance(before))
+  return 'applied_and_restored'
+}
+
+void app.whenReady().then(async () => {
+  const reading = await wallpaperImage(roomPath, baseline)
+  const sleeping = await wallpaperImage(roomPath, { ...baseline, snapshot: { ...baseline.snapshot,
+    sleep_phase: 'sleeping', world_period: 'night', state_revision: 16,
+  } })
+  assert.equal(reading.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
+  assert(reading.readUInt32BE(16) >= 1600)
+  assert(!reading.equals(sleeping))
+  const output = join('dist', 'acceptance')
+  await mkdir(output, { recursive: true })
+  await writeFile(join(output, '11-system-wallpaper-frame.png'), reading)
+  await writeFile(join(output, '12-system-wallpaper-sleep.png'), sleeping)
+  const native = process.platform === 'win32' && process.env.DL_WALLPAPER_COM_ROUND_TRIP === '1'
+    ? await nativeRoundTrip(reading) : 'not_enabled'
+  await writeFile(join(output, 'wallpaper-acceptance.json'), JSON.stringify({
+    source: 'Electron offscreen window', revisions: [15, 16], native, commit: process.env.GITHUB_SHA || null,
+  }, null, 2) + '\n')
+  console.log(`Wallpaper renderer verified; Windows round trip: ${native}`)
+  app.exit(0)
+}).catch((error) => {
+  console.error(error.message)
+  app.exit(1)
+})

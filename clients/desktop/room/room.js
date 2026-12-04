@@ -3,7 +3,8 @@ const element = (id) => document.getElementById(id)
 const root = document.documentElement
 const query = new URLSearchParams(location.search)
 const surface = query.get('surface')
-root.dataset.surface = ['pet', 'desktop', 'wallpaper'].includes(surface) ? surface : 'room'
+const staticFrame = surface === 'wallpaper-frame'
+root.dataset.surface = staticFrame ? 'wallpaper' : ['pet', 'desktop', 'wallpaper'].includes(surface) ? surface : 'room'
 const pet = startPetPlayer(element('pet-avatar'), surface === 'desktop' && bridge?.readSprite ? bridge.readSprite : undefined)
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const preview = element('preview-motion')
@@ -48,7 +49,7 @@ function updateMotion(restart = false) {
   clearTimeout(motionTimer)
   const snapshot = projection?.snapshot
   const preferredClip = root.dataset.surface === 'room' && everydayMotions.has(preview.value) ? preview.value : null
-  const keepStill = document.hidden || reducedMotion.matches
+  const keepStill = staticFrame || document.hidden || reducedMotion.matches
   const connected = projection?.connection === 'connected' && snapshot?.runtime_status === 'running'
   const paused = keepStill || (!preferredClip && !connected)
   let clip = preferredClip || petClipFor(snapshot)
@@ -69,9 +70,10 @@ function updateMotion(restart = false) {
       motionTimer = setTimeout(updateMotion, Math.ceil(motion.until))
     }
   }
-  void pet.select(clip, { restart, still: Boolean(preferredClip && reducedMotion.matches) })
+  const frame = pet.select(clip, { restart, still: staticFrame || Boolean(preferredClip && reducedMotion.matches) })
   root.dataset.paused = String(paused)
   pet.setPaused(Boolean(paused))
+  return frame
 }
 
 function show(value) {
@@ -84,6 +86,7 @@ function show(value) {
   sampledAt = now - age
   if (!wasQuiet || !canUseEverydayMotion(snapshot) || status !== 'connected') quietSince = now
   root.dataset.phase = snapshot?.sleep_phase || 'unknown'
+  root.dataset.worldPeriod = snapshot?.world_period || 'day'
   const kind = snapshot?.activity?.status === 'running' ? snapshot.activity.kind : null
   root.dataset.place = snapshot && ['sleeping', 'forced_sleep'].includes(snapshot.sleep_phase)
     ? 'rest' : cooking.has(kind) ? 'counter' : working.has(kind) ? 'desk' : 'center'
@@ -103,7 +106,7 @@ function show(value) {
   element('activity').textContent = activity
   const game = snapshot?.activity?.game
   const board = element('wall-game')
-  board.hidden = surface !== 'wallpaper' || !game || snapshot.sleep_phase !== 'awake'
+  board.hidden = root.dataset.surface !== 'wallpaper' || !game || snapshot.sleep_phase !== 'awake'
   if (!board.hidden) {
     board.setAttribute('aria-label', `游戏第 ${game.frame} 帧，角色在第 ${game.lane + 1} 道`)
     board.replaceChildren(...[0, 1, 2].map((lane) => {
@@ -119,7 +122,14 @@ function show(value) {
     ? `显示上次同步状态 · ${new Date(snapshot.observed_at).toLocaleTimeString('zh-CN')}`
     : '正在等待本机接入服务。'
   if (status === 'denied') notice.textContent = '请核对角色 ID 和访问令牌后，重新打开客户端。'
-  updateMotion()
+  return updateMotion()
+}
+
+if (staticFrame) window.drawWallpaperFrame = async (value) => {
+  if (value?.connection !== 'connected' || !value.snapshot) return false
+  await show(value)
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  return !element('pet-avatar').hidden
 }
 
 if (root.dataset.surface === 'room') {
@@ -150,7 +160,7 @@ if (bridge) {
     element('open-chat').addEventListener('click', () => bridge.openChat())
   }
 } else {
-  show(null)
+  if (!staticFrame) show(null)
   element('pet-controls').hidden = true
 }
 

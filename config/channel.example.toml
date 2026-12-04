@@ -41,11 +41,11 @@ bot_account_id = "22"
 core_url = "http://127.0.0.1:8765"
 core_token_env = "DL_FIXTURE_TELEGRAM_TOKEN"
 bot_token_env = "DL_TELEGRAM_BOT_TOKEN"
-ingress = "webhook"
-webhook_secret_env = "DL_TELEGRAM_WEBHOOK_SECRET"
-# Configure your Bot's webhook with the same secret.
-# Callback path is /channels/telegram/sim-telegram-account/webhook.
-# For polling, first remove your Bot's webhook and set ingress="polling".
+ingress = "polling"
+# 推荐用独立测试 Bot 走长轮询。已有 webhook 时，连接器只报告冲突。
+# 如果部署已经使用 webhook，改成 ingress="webhook" 后填下面两项。
+# webhook_secret_env = "DL_TELEGRAM_WEBHOOK_SECRET"
+# webhook_public_url = "https://example.invalid/channels/telegram/sim-telegram-account/webhook"
 
 [[channels.routes]]
 conversation_id = "sim-telegram-private"

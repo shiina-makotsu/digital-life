@@ -92,6 +92,11 @@ class HttpJsonTransport:
     async def post(self, url: str, payload: JsonObject, headers: dict[str, str]) -> JsonReply:
         return await asyncio.to_thread(self._post, url, payload, headers)
 
+    async def get(self, url: str, headers: dict[str, str]) -> JsonReply:
+        return await asyncio.to_thread(
+            self._request, Request(service_endpoint(url), headers=headers)
+        )
+
     def _post(self, url: str, payload: JsonObject, headers: dict[str, str]) -> JsonReply:
         request = Request(
             service_endpoint(url),
@@ -99,6 +104,9 @@ class HttpJsonTransport:
             headers={"Content-Type": "application/json", **headers},
             method="POST",
         )
+        return self._request(request)
+
+    def _request(self, request: Request) -> JsonReply:
         try:
             try:
                 response = build_opener(NoRedirects()).open(request, timeout=self.timeout_seconds)

@@ -8,5 +8,7 @@ __pycache__/
 !.env.example
 dist/
 build/
+clients/desktop/native/**/bin/
+clients/desktop/native/**/obj/
 node_modules/
 *.egg-info/

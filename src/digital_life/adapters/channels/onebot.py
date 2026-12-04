@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from .models import (
     Account,
+    ChannelDiagnosticError,
     ChannelError,
     Conversation,
     JsonObject,
@@ -188,7 +189,7 @@ class OneBotAdapter:
         return found
 
     async def verify_account(self) -> None:
-        reply = await self.transport.request("get_login_info", {}, "account")
+        reply = await self.transport.request("get_login_info", {}, uuid4().hex)
         data = reply.get("data")
         if (
             reply.get("status") != "ok"
@@ -196,7 +197,7 @@ class OneBotAdapter:
             or not isinstance(data, dict)
             or numeric_id(data.get("user_id")) != self.account.bot_account_id
         ):
-            raise ChannelError("OneBot account mismatch")
+            raise ChannelDiagnosticError("onebot_account_mismatch")
 
     async def dispatch(self, action: str, body: JsonObject, echo: str) -> PlatformOutcome:
         reply = await self.transport.request(action, body, echo)

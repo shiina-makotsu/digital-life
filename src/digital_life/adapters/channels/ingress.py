@@ -30,18 +30,28 @@ class OneBotReverseTransport:
             raise ValueError("invalid OneBot WebSocket timeout")
         self.timeout_seconds = timeout_seconds
         self.socket: WebSocket | None = None
+        self.event_socket: WebSocket | None = None
+        self.generation = 0
         self.pending: dict[str, asyncio.Future] = {}
 
-    def attach(self, socket: WebSocket) -> bool:
-        if self.socket is not None:
+    def attach(self, socket: WebSocket, *, api: bool = True, events: bool = False) -> bool:
+        if (api and self.socket is not None) or (events and self.event_socket is not None):
             return False
-        self.socket = socket
+        if api:
+            self.socket = socket
+        if events:
+            self.event_socket = socket
+        self.generation += 1
         return True
 
     def detach(self, socket: WebSocket) -> None:
+        if self.event_socket is socket:
+            self.event_socket = None
+            self.generation += 1
         if self.socket is not socket:
             return
         self.socket = None
+        self.generation += 1
         for future in self.pending.values():
             if not future.done():
                 future.set_exception(ChannelError("OneBot socket disconnected"))
@@ -177,11 +187,16 @@ def channel_router(
         transport = route.connector.platform.transport
         bound = isinstance(transport, OneBotReverseTransport)
         is_api = role in ("API", "Universal")
-        if is_api and (not bound or not transport.attach(socket)):
+        is_event = role in ("Event", "Universal")
+        if is_api and not bound:
+            await socket.close(1008)
+            return
+        await socket.accept()
+        # API 任务只能拿到握手已完成的 socket，避免把连接刚进来当成发送失败。
+        if bound and not transport.attach(socket, api=is_api, events=is_event):
             await socket.close(1008)
             return
         try:
-            await socket.accept()
             while route.connector.enabled:
                 raw = await socket.receive_text()
                 if len(raw.encode()) > MAX_EVENT_BYTES:
@@ -200,7 +215,7 @@ def channel_router(
         except ChannelError:
             await socket.close(1011)
         finally:
-            if is_api:
+            if bound:
                 transport.detach(socket)
 
     return router

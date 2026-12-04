@@ -15,7 +15,7 @@
 ## 使用
 
 - 桌宠配置并授权后随客户端加载。托盘可以显示、隐藏或切换桌宠的点击穿透。
-- 在托盘选择「生活壁纸预览」打开场景。角色活动、睡眠、房间时钟与已提交游戏帧显示在预览窗口里。系统图标层挂载单独验收。
+- 在托盘选择「生活壁纸预览」打开场景。角色活动、睡眠、房间时钟与已提交游戏帧显示在预览窗口里。Windows 可另选「启用 Windows 生活壁纸」，随活动更换系统图片，关闭或退出时恢复原图。 [Windows 系统壁纸与恢复](../../docs/windows-wallpaper.md)
 - 临时断线时保持最后一次同步的画面。核心撤回插件授权时关闭对应显示窗口。重新启用授权以后，从托盘再打开即可恢复。
 - 动效使用随包的正面待机图集，包括蹲坐、坐椅子、趴着、侧躺、伸懒腰、点头、整理衣服等。锁屏、挂起、隐藏及减少动效时会暂停相应刷新或动画。 [Makotsu 图集](room/assets/makotsu/README.md)
 
@@ -32,6 +32,7 @@ npm test
 node smoke.js
 python package_desktop.py
 node smoke.js --plugins --packaged
+npm exec -- electron smoke-wallpaper-app.js
 ```
 
-验收工作流为 Windows、Linux 及两种 macOS 架构构建候选包。`smoke.js` 实际启动 Electron，验证内置角色和动作图集、两份独立授权及投影一致性，输出 PNG 和附带提交号、运行号、状态修订的验收记录。多显示器 DPI、系统图标层和 Linux 窗口协议的差异单列验证。
+验收工作流为 Windows、Linux 及两种 macOS 架构构建候选包。`smoke.js` 实际启动 Electron，验证内置角色和动作图集、两份独立授权及投影一致性，输出 PNG 和附带提交号、运行号、状态修订的验收记录。Windows 从源码打包需要 .NET 8 SDK 编译内置宿主，发布包已包含其运行依赖。多显示器 DPI、系统图标层和 Linux 窗口协议的差异单列验证。

@@ -38,6 +38,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-dotnet@v4
+        if: runner.os == 'Windows'
+        with:
+          dotnet-version: '8.0.x'
       - run: npm ci
       - run: npm test
       - name: Prepare Linux fonts and the sandbox helper
@@ -58,6 +62,9 @@ jobs:
           sudo chown root:root "$helper"
           sudo chmod 4755 "$helper"
       - run: ${{ matrix.display }}node smoke.js --plugins --packaged
+      - run: ${{ matrix.display }}npm exec -- electron smoke-wallpaper-app.js
+        env:
+          DL_WALLPAPER_COM_ROUND_TRIP: '1'
       - name: Attach actual Electron screenshots
         uses: actions/upload-artifact@v4
         with:
@@ -105,4 +112,4 @@ jobs:
           fi
           gh release create "$tag" dist/desktop-packages/* --target "$GITHUB_SHA" \
             --title "Makotsu Desktop $version Preview" --prerelease \
-            --notes "Verified desktop pet and life wallpaper preview for Windows, Linux and macOS. Connect to the companion core service and authorize each display plugin separately."
+            --notes "Verified desktop pet and life wallpaper preview for Windows, Linux and macOS. Windows includes the optional system wallpaper host. Connect to the companion core service and authorize each display plugin separately."

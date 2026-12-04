@@ -94,9 +94,12 @@ class SqliteReceiptJournal:
 
 
 class OffsetStore(Protocol):
-    def load(self, channel_id: str) -> int: ...
+    def load(self, channel_id: str, at: datetime | None = None) -> int: ...
 
-    def save(self, channel_id: str, next_offset: int) -> None: ...
+    def save(self, channel_id: str, next_offset: int, at: datetime | None = None) -> None: ...
+
+
+TELEGRAM_IDLE_RESET = timedelta(days=6)
 
 
 class SqliteOffsetStore:
@@ -105,30 +108,51 @@ class SqliteOffsetStore:
     def __init__(self, path: Path) -> None:
         self.path = path
         with closing(sqlite3.connect(path)) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS telegram_offsets (
-                    channel_id TEXT PRIMARY KEY, next_offset INTEGER NOT NULL
+                    channel_id TEXT PRIMARY KEY, next_offset INTEGER NOT NULL,
+                    arrived_at REAL
                 )
             """)
+            columns = connection.execute("PRAGMA table_info(telegram_offsets)").fetchall()
+            if not any(column[1] == "arrived_at" for column in columns):
+                connection.execute("ALTER TABLE telegram_offsets ADD COLUMN arrived_at REAL")
 
-    def load(self, channel_id: str) -> int:
+    def load(self, channel_id: str, at: datetime | None = None) -> int:
         with closing(sqlite3.connect(self.path)) as connection:
             row = connection.execute(
-                "SELECT next_offset FROM telegram_offsets WHERE channel_id = ?", (channel_id,)
+                "SELECT next_offset, arrived_at FROM telegram_offsets WHERE channel_id = ?",
+                (channel_id,),
             ).fetchone()
-            return row[0] if row else 0
+        if not row:
+            return 0
+        # 平台长时间空闲后可能换到较小的 update_id。提前清掉查询门槛，避免确认掉尚未收到的新事件。
+        if at is not None and (row[1] is None or row[1] <= (at - TELEGRAM_IDLE_RESET).timestamp()):
+            return 0
+        return row[0]
 
-    def save(self, channel_id: str, next_offset: int) -> None:
+    def save(self, channel_id: str, next_offset: int, at: datetime | None = None) -> None:
         if type(next_offset) is not int or next_offset < 0:
             raise ValueError("invalid Telegram offset")
         with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute(
                 """
-                INSERT INTO telegram_offsets VALUES (?, ?)
+                INSERT INTO telegram_offsets (channel_id, next_offset, arrived_at) VALUES (?, ?, ?)
                 ON CONFLICT (channel_id) DO UPDATE
-                SET next_offset = MAX(telegram_offsets.next_offset, excluded.next_offset)
+                SET next_offset = CASE
+                        WHEN excluded.arrived_at IS NOT NULL AND (telegram_offsets.arrived_at IS NULL
+                             OR telegram_offsets.arrived_at <= ?) THEN excluded.next_offset
+                        ELSE MAX(telegram_offsets.next_offset, excluded.next_offset) END,
+                    arrived_at = COALESCE(MAX(telegram_offsets.arrived_at, excluded.arrived_at),
+                                          excluded.arrived_at, telegram_offsets.arrived_at)
             """,
-                (channel_id, next_offset),
+                (
+                    channel_id,
+                    next_offset,
+                    at.timestamp() if at else None,
+                    (at - TELEGRAM_IDLE_RESET).timestamp() if at else None,
+                ),
             )
 
 
@@ -313,14 +337,14 @@ class ChannelConnector:
         if not self.enabled or not isinstance(self.platform, TelegramAdapter):
             return
         channel_id = self.account.channel_id
-        offset = store.load(channel_id)
+        offset = store.load(channel_id, self.clock())
         for event in await self.platform.poll(offset):
             event_id = event["update_id"]
             if event_id < offset:
                 continue
             await self.ingest(event)
             offset = event_id + 1
-            store.save(channel_id, offset)
+            store.save(channel_id, offset, self.clock())
 
     async def deliver_once(self, limit: int = 1) -> None:
         if type(limit) is not int or not 1 <= limit <= 20:

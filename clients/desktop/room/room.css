@@ -174,6 +174,8 @@ button:focus-visible { outline: 2px solid #554299; outline-offset: 2px; }
 [data-surface='wallpaper'] body { padding: 0; }
 [data-surface='wallpaper'] .room { max-width: none; }
 [data-surface='wallpaper'] .view { min-height: 100vh; border: none; border-radius: 0; }
+[data-surface='wallpaper'][data-world-period='night'] .view { background: linear-gradient(160deg, #333762, #5b547e 58%, #977994); }
+[data-surface='wallpaper'][data-world-period='night'] .window { background: radial-gradient(circle at 58% 41%, #f9ebd4 7%, transparent 8%), linear-gradient(150deg, #30365e, #614f74); }
 [data-surface='wallpaper'] header, [data-surface='wallpaper'] footer, [data-surface='wallpaper'] #motion-preview,
 [data-surface='wallpaper'] #notice { display: none; }
 [data-surface='wallpaper'][data-place='desk'] .pet-avatar { right: 40%; }

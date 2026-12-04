@@ -16,6 +16,14 @@ class ChannelError(RuntimeError):
     """An adapter boundary was unavailable or returned an invalid response."""
 
 
+class ChannelDiagnosticError(ChannelError):
+    """A stable, publishable diagnosis that contains no platform response or credentials."""
+
+    def __init__(self, code: str) -> None:
+        self.code = code
+        super().__init__(code)
+
+
 def utc_clock() -> datetime:
     return datetime.now(UTC)
 
