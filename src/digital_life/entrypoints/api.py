@@ -11,3 +11,7 @@ def main() -> None:
     uvicorn.run(
         create_app(Settings.from_environment()), host="127.0.0.1", port=port, access_log=False
     )
+
+
+if __name__ == "__main__":
+    main()

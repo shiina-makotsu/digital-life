@@ -438,8 +438,9 @@ def start(info: dict, *, headless: bool, channel_config: str | None, console_rea
         services["api"] = spawn(entrypoint("api"), environment)
         until = time.monotonic() + 30
         while True:
-            if services["api"].poll() is not None:
-                raise SystemExit("The API process exited during startup.")
+            status = services["api"].poll()
+            if status is not None:
+                raise SystemExit(f"The API process exited during startup with code {status}.")
             try:
                 get("/state")
                 break
