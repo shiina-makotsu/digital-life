@@ -262,6 +262,8 @@ export async function startDesktopFileInteractions({roomPath, petWindow, availab
       const convert = point => process.platform === 'darwin' ? point : screen.dipToScreenPoint(point)
       for (const event of ['display-removed', 'display-metrics-changed']) screen.on(event, cancelOnDisplayChange)
       observingDisplays = true
+      // 取点层销毁后，给系统把输入焦点交还给下方窗口的时间。
+      if (request.aim === 'screen') await delay(140, undefined, {signal: sign})
       await toPoint(source, request.label + ' · Esc 停止', sign, false, guard)
       guard()
       if ((await mouse.state()).busy) throw new Error('mouse_button_busy')
