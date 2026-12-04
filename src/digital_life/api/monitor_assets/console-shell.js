@@ -24,6 +24,18 @@
   const brand = node('a', '', 'console-brand');
   brand.href = '/console';
   brand.append(node('span', '✦', 'brand-mark'), node('span', '数字生命'));
+  const toggle = node('button', '☰', 'console-drawer-toggle');
+  toggle.type = 'button';
+  toggle.setAttribute('aria-label', '展开侧栏');
+  toggle.setAttribute('aria-controls', shell.id);
+  toggle.setAttribute('aria-haspopup', 'dialog');
+  toggle.setAttribute('aria-expanded', 'false');
+  shell.before(toggle);
+  const close = node('button', '×', 'console-drawer-close');
+  close.type = 'button';
+  close.setAttribute('aria-label', '关闭侧栏');
+  const header = node('div', '', 'console-drawer-header');
+  header.append(brand, close);
   const nav = node('nav', '', 'console-nav');
   nav.setAttribute('aria-label', '控制台');
   for (const [page, href, icon, label, visible] of entries) {
@@ -41,7 +53,24 @@
   const logout = node('button', '退出账号', 'nav-logout');
   logout.type = 'button';
   bottom.append(release, logout);
-  shell.append(brand, nav, bottom);
+  shell.append(header, nav, bottom);
+  toggle.addEventListener('click', () => {
+    shell.showModal();
+    toggle.setAttribute('aria-expanded', 'true');
+    close.focus();
+  });
+  close.addEventListener('click', () => shell.close());
+  shell.addEventListener('close', () => {
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.focus({preventScroll: true});
+  });
+  const outside = event => event.target === shell && event.clientX >= shell.getBoundingClientRect().right;
+  let pressedOutside = false;
+  shell.addEventListener('pointerdown', event => { pressedOutside = outside(event); });
+  shell.addEventListener('click', event => {
+    if (pressedOutside && outside(event)) shell.close();
+    pressedOutside = false;
+  });
   window.consoleSession = fetch('/console/api/session', {mode: 'same-origin', cache: 'no-store'})
     .then(async response => {
       if (response.status === 401) {

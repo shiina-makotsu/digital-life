@@ -170,7 +170,8 @@ def mount_console(
                 )
                 .replace(
                     "<main>",
-                    f'<aside id="console-sidebar"></aside><main class="console-main" data-console-page="{page}" {flags_text}>',
+                    '<dialog id="console-sidebar" aria-label="控制台侧栏"></dialog>'
+                    f'<main class="console-main" data-console-page="{page}" {flags_text}>',
                 )
                 .replace("<h1>接入与存档</h1>", f"<h1>{title}</h1>")
                 .replace(
@@ -200,7 +201,6 @@ def mount_console(
             "console-persona.js": "application/javascript",
             "console-portrait-actions.js": "application/javascript",
             "makotsu-portrait.webp": "image/webp",
-            "makotsu-face.webp": "image/webp",
             "console-login.js": "application/javascript",
         }
         if filename not in files:

@@ -6394,7 +6394,7 @@
             "type": "boolean",
             "default": false
           },
-          "description": "返回便于浏览的正脸缩略图。"
+          "description": "返回保留原画完整构图的立绘缩略图。"
         },
         {
           "name": "portrait_id",

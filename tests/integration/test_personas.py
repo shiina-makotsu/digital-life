@@ -55,7 +55,10 @@ def test_profile_import_edit_portrait_and_character_isolation(database):
         assert draft["fields"]["speech"] == "平和" and draft["fields"]["history"] == "曾住在灯塔"
         assert client.get(URI, headers=OWNER).json()["revision"] == 0
         image = BytesIO()
-        Image.new("RGB", (32, 48), "purple").save(image, "PNG")
+        full_body = Image.new("RGB", (32, 80), "purple")
+        full_body.paste("red", (0, 0, 32, 20))
+        full_body.paste("blue", (0, 60, 32, 80))
+        full_body.save(image, "PNG")
         portrait = "data:image/png;base64," + base64.b64encode(image.getvalue()).decode()
         saved = client.put(
             URI,
@@ -75,8 +78,11 @@ def test_profile_import_edit_portrait_and_character_isolation(database):
             and current_art.content != built_in_art
         )
         thumbnail = client.get(URI + "/portrait?revision=1&thumbnail=true", headers=OWNER)
-        with Image.open(BytesIO(thumbnail.content)) as face:
-            assert face.size == (180, 180)
+        with Image.open(BytesIO(thumbnail.content)) as reduced:
+            assert reduced.size == (180, 180)
+            assert reduced.getpixel((90, 12))[0] > 220
+            assert reduced.getpixel((90, 168))[2] > 220
+            assert reduced.getpixel((12, 90))[3] == 0
         assert (
             client.put(
                 URI, headers=OWNER, json={"if_revision": 0, "fields": draft["fields"]}

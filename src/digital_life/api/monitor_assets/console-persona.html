@@ -7,10 +7,6 @@
 </nav>
 <div id="persona-workspace" class="persona-workspace" hidden>
   <aside class="section-card persona-portrait-card" id="persona-portrait-card" aria-label="角色立绘">
-    <div class="persona-portrait-caption">
-      <h2>角色立绘</h2>
-      <p id="persona-source" class="subtle"></p>
-    </div>
     <div id="persona-gallery" hidden>
       <div class="persona-gallery-heading">
         <button id="persona-gallery-back" type="button" aria-label="取消浏览，返回立绘" title="返回立绘">←</button>
@@ -32,9 +28,13 @@
         <img id="persona-portrait" alt="角色立绘">
       </div>
       <div id="persona-chosen-view" class="persona-thumbnails" aria-label="已选立绘" hidden></div>
-      <div class="form-actions persona-portrait-actions">
-        <button id="persona-choose-other-image" type="button">选择其他立绘</button>
+    </div>
+    <div class="persona-portrait-footer">
+      <div class="persona-portrait-caption">
+        <h2>角色立绘</h2>
+        <p id="persona-source" class="subtle"></p>
       </div>
+      <button id="persona-choose-other-image" type="button">选择其他立绘</button>
     </div>
   </aside>
   <div class="persona-details">

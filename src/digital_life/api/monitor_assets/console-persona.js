@@ -2,7 +2,6 @@ import {loadPortraitActions} from '/console/assets/console-portrait-actions.js';
 
 const el = id => document.getElementById(id);
 const builtinPortrait = '/console/assets/makotsu-portrait.webp';
-const builtinThumb = '/console/assets/makotsu-face.webp';
 const modelStatuses = {
   used: '主模型已参与归类。', unavailable: '当前没有可用的主模型，已保留本地识别结果。',
   budget: '模型预算暂不可用，已保留本地识别结果。',
@@ -73,6 +72,7 @@ export async function loadPersona(session, {request, act, notice}) {
   const singleView = el('persona-single-view');
   const chosenView = el('persona-chosen-view');
   const gallery = el('persona-gallery');
+  const galleryBack = el('persona-gallery-back');
   const thumbs = el('persona-thumbnails');
   const pages = el('persona-portrait-pages');
   const profileSelect = el('persona-profile-preset');
@@ -82,6 +82,7 @@ export async function loadPersona(session, {request, act, notice}) {
   const imageInput = el('persona-image');
   const batchButton = el('persona-batch-select');
   const batchConfirm = el('persona-batch-confirm');
+  const chooseOtherImage = el('persona-choose-other-image');
   el('persona-assist-option').hidden = document.body.dataset.integrations !== '1';
 
   for (const group of saved.groups) {
@@ -118,7 +119,7 @@ export async function loadPersona(session, {request, act, notice}) {
 
   function imageUrl(item, thumbnail) {
     if (item.image) return item.image;
-    if (!item.hasPortrait) return thumbnail ? builtinThumb : builtinPortrait;
+    if (!item.hasPortrait) return builtinPortrait;
     const query = new URLSearchParams({
       preset_id: item.presetId, revision: item.revision, portrait_id: item.portraitId, thumbnail,
     });
@@ -150,6 +151,7 @@ export async function loadPersona(session, {request, act, notice}) {
     batch = undefined;
     gallery.hidden = true;
     el('persona-portrait-preview').hidden = false;
+    chooseOtherImage.hidden = false;
     const multiple = selection.length > 1;
     singleView.hidden = multiple;
     chosenView.hidden = !multiple;
@@ -166,7 +168,9 @@ export async function loadPersona(session, {request, act, notice}) {
   function showGallery() {
     el('persona-portrait-preview').hidden = true;
     gallery.hidden = false;
+    chooseOtherImage.hidden = true;
     renderGallery();
+    galleryBack.focus({preventScroll: true});
   }
 
   function chooseImages(items) {
@@ -174,7 +178,7 @@ export async function loadPersona(session, {request, act, notice}) {
     selection = items;
     staged = true;
     showSelection();
-    el('persona-choose-other-image').focus({preventScroll: true});
+    chooseOtherImage.focus({preventScroll: true});
   }
 
   function clickThumbnail(item) {
@@ -190,8 +194,11 @@ export async function loadPersona(session, {request, act, notice}) {
 
   function renderGallery() {
     if (gallery.hidden) { renderChosen(); return; }
-    const count = columns(gallery.clientWidth);
-    const rows = Math.max(1, Math.min(4, Math.floor((innerHeight - 265) / 112)));
+    const count = columns(thumbs.clientWidth);
+    const track = getComputedStyle(thumbs);
+    const rowHeight = parseFloat(track.gridAutoRows);
+    const rowGap = parseFloat(track.rowGap);
+    const rows = Math.max(1, Math.floor((thumbs.clientHeight + rowGap) / (rowHeight + rowGap)));
     const perPage = count * rows;
     const items = [...uploads, ...pictures(saved.presets)];
     const total = Math.ceil(items.length / perPage);
@@ -260,8 +267,8 @@ export async function loadPersona(session, {request, act, notice}) {
     if (busy) return;
     busy = true;
     const controls = [...editor.elements, ...imports.elements, builtin, imageInput, changeImage,
-      profileSelect, newPreset, batchButton, el('persona-gallery-back'), el('persona-close-preview'),
-      el('persona-choose-other-image')];
+      profileSelect, newPreset, batchButton, galleryBack, el('persona-close-preview'),
+      chooseOtherImage];
     for (const control of controls) control.disabled = true;
     renderGallery();
     el('persona-workspace').setAttribute('aria-busy', 'true');
@@ -274,8 +281,11 @@ export async function loadPersona(session, {request, act, notice}) {
     }
   }
 
-  el('persona-gallery-back').addEventListener('click', showSelection);
-  el('persona-choose-other-image').addEventListener('click', showGallery);
+  galleryBack.addEventListener('click', () => {
+    showSelection();
+    chooseOtherImage.focus({preventScroll: true});
+  });
+  chooseOtherImage.addEventListener('click', showGallery);
   el('persona-close-preview').addEventListener('click', () => {
     if (!previous) return;
     ({selection, staged} = previous);

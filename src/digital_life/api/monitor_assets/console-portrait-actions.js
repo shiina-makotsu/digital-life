@@ -68,7 +68,7 @@ export async function loadPortraitActions(path, portraits, activePreset, {reques
   }
 
   function artwork(item, thumbnail = false) {
-    if (!item.hasPortrait) return '/console/assets/' + (thumbnail ? 'makotsu-face.webp' : 'makotsu-portrait.webp');
+    if (!item.hasPortrait) return '/console/assets/makotsu-portrait.webp';
     return path + '/portrait?' + target(item, {thumbnail});
   }
 

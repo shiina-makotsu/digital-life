@@ -25,7 +25,6 @@ from digital_life.errors import ApplicationError
 
 PATH = "/v1/characters/{character_id}/persona"
 DEFAULT_PORTRAIT = files(__package__).joinpath("monitor_assets", "makotsu-portrait.webp")
-DEFAULT_THUMBNAIL = files(__package__).joinpath("monitor_assets", "makotsu-face.webp")
 PRESET_ID = r"^(?:builtin|legacy|[a-f0-9]{32})$"
 PORTRAIT_ID = r"^(?:primary|[a-f0-9]{32})$"
 IMAGE_DATA_LIMIT = 2_796_256
@@ -81,13 +80,7 @@ def prepare_portrait(data: str) -> bytes:
 
 def thumbnail_image(portrait: bytes) -> bytes:
     with Image.open(BytesIO(portrait), formats=("WEBP",)) as picture:
-        if picture.height > picture.width * 1.23:
-            # 全身图取上方居中的头部区域。完整立绘独立保留。
-            size = round(picture.width * 0.62)
-            left = (picture.width - size) // 2
-            top = round(picture.height * 0.055)
-            picture = picture.crop((left, top, left + size, top + size))
-        thumb = ImageOps.fit(picture, (180, 180), method=Image.Resampling.LANCZOS)
+        thumb = ImageOps.pad(picture.convert("RGBA"), (180, 180), method=Image.Resampling.LANCZOS)
         output = BytesIO()
         thumb.save(output, "WEBP", quality=85)
         return output.getvalue()
@@ -227,10 +220,9 @@ def mount_persona_routes(app: FastAPI, repository, authenticated_subject, settin
                 legacy=bool(legacy),
                 portrait_id=portrait_id,
             )
-        if thumbnail:
-            portrait = thumbnail_image(portrait) if portrait else DEFAULT_THUMBNAIL.read_bytes()
+        portrait = portrait or DEFAULT_PORTRAIT.read_bytes()
         return Response(
-            portrait or DEFAULT_PORTRAIT.read_bytes(),
+            thumbnail_image(portrait) if thumbnail else portrait,
             media_type="image/webp",
             headers={"X-Content-Type-Options": "nosniff"},
         )
