@@ -13,6 +13,7 @@ el("show-plugins").hidden = !presentationEnabled;
 el("show-updates").hidden = !updatesEnabled;
 const state = {
   session: null, models: null, provider: null, catalog: [], picked: new Set(),
+  chatgpt: null,
   accounts: [], account: null, chat: null, allow: new Set(), before: null, archiveRequest: 0, memoryRequest: 0, socialRequest: 0,
 };
 const errors = {
@@ -41,6 +42,16 @@ const errors = {
   telegram_webhook_already_registered: "该 Bot 已注册 Webhook。要启用轮询，请先在原有服务中解除 Webhook。",
   telegram_webhook_info_unavailable: "无法核对 Telegram Webhook，请检查服务器到 Telegram 的连接。",
   operation_unconfirmed: "未能确认平台响应，请检查连接后重试。",
+  chatgpt_plan_ineligible: "当前账号或工作区没有可用的 ChatGPT 套餐推理权限。",
+  chatgpt_plan_limit: "ChatGPT 套餐已达到用量限制，请在「管理用量」查看。",
+  chatgpt_plan_permission: "当前授权没有开启套餐推理，请重新授权。",
+  chatgpt_plan_sign_in_required: "ChatGPT 授权已失效，请重新登录。",
+  chatgpt_plan_account_changed: "已授权账号发生变化，请刷新模型列表。",
+  chatgpt_plan_model_unavailable: "当前账号没有这个模型，请刷新模型列表。",
+  chatgpt_plan_model_required: "请先保存一个套餐模型。",
+  chatgpt_plan_unavailable: "ChatGPT 套餐服务暂时不可用，请稍后重试。",
+  chatgpt_plan_storage_unavailable: "无法读取本机 ChatGPT 授权记录。",
+  chatgpt_plan_empty_reply: "模型已完成这次请求，未返回可显示的回复。",
 };
 const updateStates = {
   idle: "待检查", checking: "正在检查", up_to_date: "已是最新版本", available: "发现新版本",
@@ -98,6 +109,126 @@ async function perform(action, control) {
   }
 }
 
+async function chatgpt(path = "", method = "GET", body) {
+  const session = state.session;
+  if (!session || session.token) throw Error("请先登录控制台。");
+  const response = await fetch("/console/api/chatgpt" + path, {
+    method, cache: "no-store", signal: session.controller.signal,
+    headers: body === undefined ? {} : {"Content-Type": "application/json"},
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await response.json();
+  if (session !== state.session) throw new DOMException("closed", "AbortError");
+  if (!response.ok) throw Error(errors[data.code] || "ChatGPT 操作失败，请稍后重试。");
+  return data;
+}
+
+async function loadChatGPT() {
+  const status = await chatgpt();
+  state.chatgpt = status;
+  el("chatgpt-login-controls").hidden = !status.available;
+  el("chatgpt-model-controls").hidden = !status.connected;
+  el("chatgpt-preview").hidden = !status.model || !status.connected;
+  el("chatgpt-reply").hidden = true;
+  if (!status.available) {
+    el("chatgpt-state").textContent = "在本机 127.0.0.1 的控制台开启套餐授权。";
+    return;
+  }
+  const choice = el("chatgpt-account");
+  choice.replaceChildren(option("", "添加 ChatGPT 账号"),
+    ...status.accounts.map(account => option(account.id, account.label)));
+  choice.value = status.active || "";
+  updateChatGPTAccount();
+  el("chatgpt-state").textContent = status.connected
+    ? "已授权 " + (choice.selectedOptions[0]?.textContent || "ChatGPT") + "。试聊和人设识别按套餐计量。"
+    : "登录后可以授权使用 ChatGPT 套餐额度，无需填写 API Key。";
+  const url = new URL(location.href);
+  const result = url.searchParams.get("chatgpt");
+  if (result) {
+    url.searchParams.delete("chatgpt");
+    history.replaceState(null, "", url);
+    if (result === "welcome") el("chatgpt-welcome").showModal();
+    if (result === "declined") message("已取消 ChatGPT 授权。");
+    if (result === "permission") message(errors.chatgpt_plan_permission, true);
+    if (result === "failed") message("ChatGPT 登录未完成，请重新授权。", true);
+  }
+  el("chatgpt-model").replaceChildren(option("", "选择模型"));
+  if (status.connected) await loadChatGPTModels();
+}
+
+function updateChatGPTAccount() {
+  const selected = el("chatgpt-account").value;
+  el("chatgpt-disconnect").hidden = !state.chatgpt?.accounts?.some(
+    account => account.id === selected && account.connected,
+  );
+}
+el("chatgpt-account").addEventListener("change", updateChatGPTAccount);
+
+async function loadChatGPTModels() {
+  const {models} = await chatgpt("/models");
+  const list = el("chatgpt-model");
+  list.replaceChildren(option("", models.length ? "选择模型" : "此账号暂时没有可用模型"),
+    ...models.map(model => option(model.id, model.label)));
+  list.value = models.some(model => model.id === state.chatgpt.model) ? state.chatgpt.model : "";
+  el("chatgpt-preview").hidden = !list.value;
+}
+
+el("chatgpt-login").addEventListener("click", event => void perform(async () => {
+  const {authorization_url} = await chatgpt("/start", "POST", {
+    client_id: el("chatgpt-account").value || null,
+  });
+  location.assign(authorization_url);
+}, event.currentTarget));
+el("chatgpt-disconnect").addEventListener("click", event => void perform(async () => {
+  const result = await chatgpt("/disconnect", "POST", {client_id: el("chatgpt-account").value});
+  await loadChatGPT();
+  message(result.revocation_confirmed ? "已解除授权。" : "本机已停止使用额度。请在 ChatGPT 登录连接中确认撤销。");
+}, event.currentTarget));
+el("chatgpt-refresh").addEventListener("click", event => void perform(loadChatGPT, event.currentTarget));
+el("chatgpt-model-form").addEventListener("submit", event => {
+  event.preventDefault();
+  void perform(async () => {
+    const result = await chatgpt("/model", "PUT", {
+      client_id: state.chatgpt.active, model: el("chatgpt-model").value,
+    });
+    state.chatgpt.model = result.model;
+    el("chatgpt-preview").hidden = false;
+    el("chatgpt-reply").hidden = true;
+    message("已保存套餐模型。");
+  }, event.submitter);
+});
+el("chatgpt-preview").addEventListener("submit", event => {
+  event.preventDefault();
+  void perform(async () => {
+    el("chatgpt-reply").hidden = true;
+    const result = await chatgpt("/reply-preview", "POST", {
+      client_id: state.chatgpt.active, text: el("chatgpt-prompt").value.trim(),
+    });
+    el("chatgpt-reply").querySelector("p").textContent = result.text;
+    el("chatgpt-reply").hidden = false;
+  }, event.submitter);
+});
+
+function showChatGPTProvider() {
+  selectProvider(null);
+  el("preset").value = "openai";
+  el("base-url").value = state.models.presets.find(item => item.id === "openai")?.base_url || "";
+  el("provider-heading").textContent = "OpenAI";
+  el("provider-auth").value = "chatgpt";
+  renderProviderAuth();
+}
+
+function renderProviderAuth() {
+  const openai = el("preset").value === "openai" && !state.session?.token
+    && page.consolePage === "settings";
+  const plan = openai && el("provider-auth").value === "chatgpt";
+  el("provider-auth-field").hidden = !openai;
+  el("chatgpt-plan").hidden = !plan;
+  document.querySelectorAll("[data-key-field]").forEach(field => { field.hidden = plan; });
+  el("catalog-pane").hidden = plan || !state.catalog.length;
+  if (plan) void perform(loadChatGPT);
+}
+
 function currentProvider() {
   return state.models?.providers.find(item => item.provider_id === state.provider);
 }
@@ -108,6 +239,9 @@ function renderProviders() {
     control.append(node("small", provider.base_url));
     return control;
   });
+  if (!state.session?.token && page.consolePage === "settings") {
+    items.push(button("OpenAI · ChatGPT 套餐", showChatGPTProvider, "item"));
+  }
   el("provider-list").replaceChildren(...(items.length ? items : [node("p", "尚无供应商。", "dim")]));
 }
 function selectProvider(provider) {
@@ -117,6 +251,7 @@ function selectProvider(provider) {
   const selected = currentProvider();
   el("provider-heading").textContent = selected ? selected.name : "添加供应商";
   el("preset").value = selected?.preset || "custom";
+  el("provider-auth").value = "key";
   el("provider-name").value = selected?.name || "";
   el("base-url").value = selected?.base_url || "";
   el("api-key").value = "";
@@ -126,6 +261,7 @@ function selectProvider(provider) {
   el("model-filter").value = "";
   renderProviders();
   renderSaved();
+  renderProviderAuth();
 }
 function renderBindings() {
   const roles = Object.entries(state.models.roles).map(([role, title]) => {
@@ -438,6 +574,9 @@ async function connect(character, token, section) {
   el("connected").hidden = false;
   el("workspace").hidden = false;
   showSection(section);
+  if (section === "models" && !token && new URLSearchParams(location.search).has("chatgpt")) {
+    showChatGPTProvider();
+  }
 }
 
 el("connect").addEventListener("submit", event => {
@@ -453,6 +592,8 @@ function disconnect() {
   el("connect").hidden = false;
   el("connected").hidden = true;
   el("workspace").hidden = true;
+  el("chatgpt-plan").hidden = true;
+  state.chatgpt = null;
   el("plugin-list").replaceChildren();
   clearArchive();
 }
@@ -563,9 +704,13 @@ el("new-provider").addEventListener("click", () => selectProvider(null));
 el("preset").addEventListener("change", () => {
   const preset = state.models.presets.find(item => item.id === el("preset").value);
   el("base-url").value = preset?.base_url || "";
+  el("provider-auth").value = "key";
+  renderProviderAuth();
 });
+el("provider-auth").addEventListener("change", renderProviderAuth);
 el("provider-form").addEventListener("submit", event => {
   event.preventDefault();
+  if (!el("chatgpt-plan").hidden) return;
   void perform(async () => {
     const path = "/model-settings/providers" + (state.provider ? "/" + uri(state.provider) : "");
     const item = await api(path, state.provider ? "PUT" : "POST", {

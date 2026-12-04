@@ -56,6 +56,13 @@ class ConsoleSessions:
         if request.method not in READ_METHODS:
             self.require_origin(request)
         self.origin(request)
+        session = self.session_by_digest(digest(secret.encode()))
+        character = request.path_params.get("character_id")
+        if session and character is not None and character != session["character_id"]:
+            raise ApplicationError(403, "console_character_mismatch")
+        return session
+
+    def session_by_digest(self, fingerprint: bytes) -> dict | None:
         with self.repository.read() as connection:
             row = (
                 connection.execute(
@@ -63,7 +70,7 @@ class ConsoleSessions:
                     SELECT character_id, subject_id, credential_hash
                     FROM console_sessions WHERE session_hash=:hash AND expires_at>:now
                 """),
-                    {"hash": digest(secret.encode()), "now": self.clock()},
+                    {"hash": fingerprint, "now": self.clock()},
                 )
                 .mappings()
                 .one_or_none()
@@ -74,9 +81,6 @@ class ConsoleSessions:
                 for subject, token in self.settings.tokens
             ):
                 return None
-            character = request.path_params.get("character_id")
-            if character is not None and character != row["character_id"]:
-                raise ApplicationError(403, "console_character_mismatch")
             self.repository.get_grant(
                 connection, row["character_id"], row["subject_id"], "character.admin"
             )

@@ -6,7 +6,7 @@ const modelStatuses = {
   used: '主模型已参与归类。', unavailable: '当前没有可用的主模型，已保留本地识别结果。',
   budget: '模型预算暂不可用，已保留本地识别结果。',
   too_long: '待归类原文较长，已保留本地识别结果。',
-  failed: '主模型归类未完成，已保留本地识别结果。',
+  failed: '模型归类未完成，已保留本地识别结果。',
 };
 
 function fieldControl(field) {
@@ -84,6 +84,23 @@ export async function loadPersona(session, {request, act, notice}) {
   const batchConfirm = el('persona-batch-confirm');
   const chooseOtherImage = el('persona-choose-other-image');
   el('persona-assist-option').hidden = document.body.dataset.integrations !== '1';
+  const assistInput = imports.elements.namedItem('assist');
+  const chatGPTInput = imports.elements.namedItem('chatgpt');
+  let chatGPTAccount;
+  if (document.body.dataset.integrations === '1') {
+    void request('/console/api/chatgpt').then(status => {
+      if (status.connected && status.model) {
+        chatGPTAccount = status.active;
+        el('persona-chatgpt-option').hidden = false;
+      }
+    }).catch(() => {});
+  }
+  assistInput.addEventListener('change', () => {
+    if (assistInput.checked) chatGPTInput.checked = false;
+  });
+  chatGPTInput.addEventListener('change', () => {
+    if (chatGPTInput.checked) assistInput.checked = false;
+  });
 
   for (const group of saved.groups) {
     const card = document.createElement('section');
@@ -345,17 +362,22 @@ export async function loadPersona(session, {request, act, notice}) {
   imports.addEventListener('submit', event => {
     event.preventDefault();
     const text = imports.elements.namedItem('text').value.trim();
-    const assist = !el('persona-assist-option').hidden && imports.elements.namedItem('assist').checked;
+    const assist = !el('persona-assist-option').hidden && assistInput.checked;
+    const chatGPT = chatGPTAccount && chatGPTInput.checked;
     if (!text) { notice('先粘贴要识别的人设原文。', true); return; }
     void working(async () => {
-      const result = await request(path + '/recognize', {method: 'POST', timeout: 25000,
-        body: {text, assist_with_model: assist}});
+      const result = chatGPT
+        ? await request('/console/api/chatgpt/recognize', {method: 'POST', timeout: 85000,
+          body: {text, client_id: chatGPTAccount}})
+        : await request(path + '/recognize', {method: 'POST', timeout: 25000,
+          body: {text, assist_with_model: assist}});
       apply(result.fields);
       const count = Object.keys(result.fields).length;
       const status = el('persona-recognition-status');
       status.hidden = false;
       status.textContent = (count ? `已填入 ${count} 项，可继续编辑。` : '没有识别到可填入的字段。')
-        + (modelStatuses[result.model_status] || '');
+        + (chatGPT && result.model_status === 'used'
+          ? '已使用 ChatGPT 套餐协助识别。' : modelStatuses[result.model_status] || '');
       el('persona-unmatched').hidden = !result.unmatched;
       el('persona-unmatched-text').textContent = result.unmatched;
     });

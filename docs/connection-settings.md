@@ -11,6 +11,16 @@
 
 实际对话生成默认使用本地规则。正式模型取用需要在服务端同时配置 `DL_MODEL_CHAT_DAY_MICROUNITS` 和 `DL_MODEL_CHAT_RATE_CEILING`，单位分别为所选币种的日预算微单位和每百万 token 的保守费率上限。保存模型和绑定时不自动触发用于对话生成的付费推理。已打开的直接来信仍受睡眠、会话权限、社交限频和预算约束。遇到故障使用本地应答。同一递送预算按递送 ID 去重，回执缺失保留未知用量。
 
+### OpenAI 授权登录
+
+从本机 `http://127.0.0.1:8765/console/settings` 登录控制台。在「供应商 → 添加」选 OpenAI，可以在「接入方式」切换 API Key 和 ChatGPT 授权登录。点击 **Continue with ChatGPT**，在 OpenAI 页面选择账号并同意使用 ChatGPT 套餐。回到设置后拉取该账号可用的模型，选择一项并保存。也可以在供应商列表直接打开「OpenAI · ChatGPT 套餐」。
+
+套餐模型可用于该页的角色试聊，以及人设管理中勾选「用 ChatGPT 套餐补充识别」的主动操作。试聊会读取私聊人设片段，结果只显示在当前页面。人设识别只提交需要补充归类的原文，识别结果需保存才会写入正式人设。额度耗尽时可从「管理用量」查看应用限额和重置情况。 [套餐用量](https://chatgpt.com/settings/usage) · [官方模型与调用协议](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)
+
+这条授权用于角色所有者主动触发的本机操作。Telegram、OneBot、Discord 的来信处理及无人值守的生活任务沿用已配置的普通供应商或本地规则。公开 HTTPS 控制台可继续使用 API Key 接入。 [授权使用条款](https://openai.com/policies/sign-in-with-chatgpt-terms/)
+
+授权会话按本机安装及角色所有者隔离，默认加密保存于当前系统用户的 `~/.digital-life/chatgpt-plan`，并与 PostgreSQL 备份独立。可通过 `DL_CHATGPT_PLAN_DIR` 指定用户控制的本机目录。保留相同的 `DL_CURSOR_KEY` 可在重启后续用授权。选择已保存的账号可重新登录，解除授权会清除本机令牌并尝试撤销 OpenAI 会话。 [官方会话与令牌说明](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)
+
 ## 会话开放和存档
 
 启动 [渠道连接器](channel-connectors.md) 后进入「会话存档」，选中平台账号，然后保存会话范围。连接器默认使用自动目录，可在配置为具体账号时将 `discover_conversations` 设为 `false` 沿用部署方明确指定的既有路由。
@@ -37,6 +47,8 @@
 
 [模型目录与角色配置](images/settings-models.png) · [会话白名单和展开思考](images/settings-archive.png)
 
+[OpenAI 授权登录与试聊](images/settings-chatgpt-plan.png)使用实际控制台和模拟 ChatGPT 授权响应截图。
+
 ## 参考资料
 
 1. OpenAI. [Models API](https://platform.openai.com/docs/api-reference/models/list)；[Audio](https://platform.openai.com/docs/guides/audio)。
@@ -46,4 +58,8 @@
 5. xAI. [Grok Reasoning](https://docs.grok.com/developers/model-capabilities/text/reasoning)。
 6. BotUniverse. [OneBot v11 公共 API](https://github.com/botuniverse/onebot-11/blob/master/api/public.md)。
 7. Telegram. [Bot API](https://core.telegram.org/bots/api)。
+8. OpenAI. [Registration and sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)。
+9. OpenAI. [Models and inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)。
+10. OpenAI. [Accounts and sessions](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)。
+11. OpenAI. [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/)。
 8. Discord. [Gateway](https://docs.discord.com/developers/events/gateway)；[Get Guild Channels](https://docs.discord.com/developers/resources/guild#get-guild-channels)。

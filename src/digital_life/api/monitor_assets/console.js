@@ -31,6 +31,11 @@ const errors = {
   invalid_persona_fields: '请填写角色名，并检查人设字段的长度。',
   invalid_persona_portrait: '请选择 2 MiB 以内的静态 PNG、JPEG 或 WebP 立绘。',
   invalid_persona_text: '请输入 12,000 字以内的人设文本。',
+  chatgpt_plan_limit: 'ChatGPT 套餐已达用量限制。请前往模型设置查看用量。',
+  chatgpt_plan_sign_in_required: '请在模型设置中重新授权 ChatGPT。',
+  chatgpt_plan_permission: 'ChatGPT 套餐推理权限不可用，请检查授权。',
+  chatgpt_plan_account_changed: 'ChatGPT 账号已切换，请刷新人设页面。',
+  chatgpt_plan_unavailable: 'ChatGPT 套餐服务暂时不可用，请稍后重试。',
 };
 let characterPath;
 

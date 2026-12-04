@@ -13,6 +13,7 @@ from sqlalchemy import text
 
 from digital_life.adapters.storage.presentation import read_setting, set_setting
 from digital_life.api.channel_accounts import mount_channel_accounts
+from digital_life.api.chatgpt_plan import mount_chatgpt_plan
 from digital_life.api.console_auth import ConsoleSessions, LoginForm
 from digital_life.api.model_settings import Form
 from digital_life.api.server_management import mount_server_management
@@ -103,6 +104,7 @@ def mount_console(
     mount_server_management(app, require_session, repository, clock)
     if settings.integrations_enabled:
         mount_channel_accounts(app, require_session, repository, settings, managed)
+        mount_chatgpt_plan(app, sessions, require_session)
 
     @app.get("/", include_in_schema=False)
     def root() -> Response:

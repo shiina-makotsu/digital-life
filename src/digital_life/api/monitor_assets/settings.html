@@ -39,11 +39,48 @@
           <h2 id="provider-heading">添加供应商</h2>
           <form id="provider-form" class="form-grid" autocomplete="off">
             <label>供应商类型<select id="preset"></select></label>
-            <label>显示名称<input id="provider-name" placeholder="留空使用 URL 域名" maxlength="100"></label>
-            <label>API URL<input id="base-url" placeholder="https://example.com/v1" maxlength="1024"></label>
-            <label>API Key<input id="api-key" type="password" placeholder="填写供应商密钥" autocomplete="off"></label>
-            <div class="row actions"><button class="primary">保存并获取模型</button><button id="catalog-refresh" type="button" hidden>刷新模型列表</button></div>
+            <label id="provider-auth-field" hidden>接入方式<select id="provider-auth">
+              <option value="key">API Key</option>
+              <option value="chatgpt">ChatGPT 授权登录</option>
+            </select></label>
+            <label data-key-field>显示名称<input id="provider-name" placeholder="留空使用 URL 域名" maxlength="100"></label>
+            <label data-key-field>API URL<input id="base-url" placeholder="https://example.com/v1" maxlength="1024"></label>
+            <label data-key-field>API Key<input id="api-key" type="password" placeholder="填写供应商密钥" autocomplete="off"></label>
+            <div class="row actions" data-key-field><button class="primary">保存并获取模型</button><button id="catalog-refresh" type="button" hidden>刷新模型列表</button></div>
           </form>
+          <section class="stack" id="chatgpt-plan" aria-labelledby="chatgpt-plan-title" hidden>
+            <div class="row between">
+              <h2 id="chatgpt-plan-title">ChatGPT 套餐</h2>
+              <a href="https://chatgpt.com/settings/usage" rel="noreferrer" target="_blank">管理用量</a>
+            </div>
+            <p class="dim" id="chatgpt-state" role="status">正在读取授权状态…</p>
+            <p class="dim">账号授权保存在本机。选择套餐执行推理时，提交的文本及所需人设片段将发送至 OpenAI。</p>
+            <div class="row" id="chatgpt-login-controls" hidden>
+              <select id="chatgpt-account" aria-label="ChatGPT 账号"></select>
+              <button type="button" id="chatgpt-login">Continue with ChatGPT</button>
+              <button type="button" id="chatgpt-disconnect" hidden>解除授权</button>
+            </div>
+            <div class="stack" id="chatgpt-model-controls" hidden>
+              <form id="chatgpt-model-form" class="row">
+                <label>套餐模型<select id="chatgpt-model" required></select></label>
+                <button type="submit">保存模型</button>
+                <button type="button" id="chatgpt-refresh">刷新列表</button>
+              </form>
+              <form id="chatgpt-preview" class="stack" hidden>
+                <label>试聊<textarea id="chatgpt-prompt" required rows="2" maxlength="2000"
+                  placeholder="输入一句话，看看她会怎么回"></textarea></label>
+                <div class="row"><button class="primary" type="submit">试聊一次</button></div>
+                <div id="chatgpt-reply" class="message" role="status" hidden><p></p></div>
+              </form>
+            </div>
+            <dialog class="panel" id="chatgpt-welcome" aria-labelledby="chatgpt-welcome-title">
+              <form method="dialog" class="stack">
+                <h2 id="chatgpt-welcome-title">已启用你的 ChatGPT 套餐</h2>
+                <p>符合条件的请求会使用你的 ChatGPT 套餐。你可以在 ChatGPT 设置里管理用量。</p>
+                <div class="row"><button class="primary">知道了</button></div>
+              </form>
+            </dialog>
+          </section>
           <div id="catalog-pane" hidden>
             <div class="row catalog-actions">
               <input id="model-filter" type="search" placeholder="搜索模型" aria-label="搜索模型">
@@ -51,9 +88,11 @@
             </div>
             <div id="model-catalog" class="catalog"></div>
           </div>
-          <h3>已添加模型</h3>
-          <p class="dim">测试会发送内置样本，具体用量由供应商计费。</p>
-          <div id="saved-models" class="stack"></div>
+          <div data-key-field>
+            <h3>已添加模型</h3>
+            <p class="dim">测试会发送内置样本，具体用量由供应商计费。</p>
+            <div id="saved-models" class="stack"></div>
+          </div>
         </section>
         <section class="panel">
           <h2>配置模型</h2>

@@ -68,6 +68,7 @@ class Settings:
     release_version: str | None = None
     console_origin: str | None = None
     managed_channel_dir: Path | None = field(default=None, repr=False)
+    chatgpt_plan_dir: Path | None = field(default=None, repr=False)
     api_port: int = 8765
     boot_local_worker: bool = False
 
@@ -151,6 +152,9 @@ class Settings:
             release_version=os.getenv("DL_RELEASE_VERSION"),
             console_origin=console_origin or None,
             managed_channel_dir=Path(managed).resolve() if managed else None,
+            chatgpt_plan_dir=Path(plan_directory).resolve()
+            if (plan_directory := os.getenv("DL_CHATGPT_PLAN_DIR"))
+            else None,
             api_port=int(os.getenv("DL_PORT", "8765")),
             boot_local_worker=os.getenv("DL_BOOT_LOCAL_WORKER", "0") == "1",
         )
