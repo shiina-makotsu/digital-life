@@ -105,9 +105,11 @@ async function smoke() {
 
   async function choose(point, phase, clear = true) {
     const picker = await waitFor(() => BrowserWindow.getAllWindows().find(w =>
-      w.isVisible() && w.webContents.getURL().includes('purpose=' + phase)), 'visible point picker')
+      w.isVisible() && !w.webContents.isLoadingMainFrame()
+      && w.webContents.getURL().includes('purpose=' + phase)), 'visible point picker')
     await pilot.move(convert(point))
     if (clear) await window.webContents.executeJavaScript('window.events.length = 0')
+    await delay(120)
     await pilot.down(0, 1)
     await delay(40)
     await pilot.up()

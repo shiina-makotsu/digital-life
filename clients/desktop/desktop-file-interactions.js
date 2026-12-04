@@ -92,10 +92,12 @@ export async function startDesktopFileInteractions({roomPath, petWindow, availab
     return new Promise(resolve => {
       pickResolve = resolve
       for (const display of screen.getAllDisplays()) {
-        const bounds = purpose.startsWith('mouse-') ? display.bounds : display.workArea
+        const mousePoint = purpose.startsWith('mouse-')
+        const bounds = mousePoint ? display.bounds : display.workArea
         const window = new BrowserWindow({...bounds, frame: false, transparent: true,
           resizable: false, movable: false, fullscreenable: false, alwaysOnTop: true,
-          skipTaskbar: true, show: false, webPreferences: preferences})
+          // macOS 下切换窗口时，第一下点击也要用于取点。
+          skipTaskbar: true, show: false, acceptFirstMouse: mousePoint, webPreferences: preferences})
         restrict(window)
         pickerWindows.add(window)
         window.on('closed', () => { if (pickResolve) finishPick(null) })
