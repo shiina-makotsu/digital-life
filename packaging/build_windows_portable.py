@@ -94,6 +94,15 @@ def postgres_runtime() -> Path:
     return selected
 
 
+def windows_sdk_redist() -> Path:
+    kits = Path(os.environ["ProgramFiles(x86)"]) / "Windows Kits" / "10" / "Redist"
+    dated = sorted(kits.glob("*/ucrt/DLLs/x64"), reverse=True)
+    for candidate in (*dated, kits / "ucrt" / "DLLs" / "x64"):
+        if (candidate / "ucrtbase.dll").is_file():
+            return candidate
+    raise RuntimeError("The Windows SDK x64 Universal CRT Redistributable directory was not found.")
+
+
 def copy_postgres(source: Path, target: Path) -> None:
     bin_directory = target / "bin"
     bin_directory.mkdir(parents=True)
@@ -101,9 +110,10 @@ def copy_postgres(source: Path, target: Path) -> None:
         shutil.copyfile(source / "bin" / name, bin_directory / name)
     for dll in (source / "bin").glob("*.dll"):
         shutil.copyfile(dll, bin_directory / dll.name)
-    redist = postgres_runtime()
-    for name in ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
-        shutil.copyfile(redist / name, bin_directory / name)
+    # 两组再分发文件均从正式 SDK 取得，保证裸系统可以解析依赖和 API 转发器。
+    for directory in (postgres_runtime(), windows_sdk_redist()):
+        for dll in directory.glob("*.dll"):
+            shutil.copyfile(dll, bin_directory / dll.name)
     shutil.copytree(
         source / "lib", target / "lib", ignore=shutil.ignore_patterns("*.pdb", "*.lib", "*.a")
     )
@@ -115,12 +125,56 @@ def copy_postgres(source: Path, target: Path) -> None:
             shutil.copyfile(path, target / path.name)
 
 
-def verify_staged_startup(stage: Path, python: Path) -> None:
+def diagnose_loader(program: Path, env: dict[str, str]) -> None:
+    debugger = Path(os.environ["ProgramFiles(x86)"]) / "Windows Kits" / "10" / "Debuggers" / "x64"
+    gflags, cdb = debugger / "gflags.exe", debugger / "cdb.exe"
+    if not (gflags.is_file() and cdb.is_file()):
+        print("Windows SDK loader debugger is unavailable on this runner.", flush=True)
+        return
+    # 只在隔离的构建机发生加载错误时开启日志，随后还原标记。
+    flags = [str(gflags), "/i", program.name]
+    subprocess.run([*flags, "+sls"], env=env, check=True)
+    try:
+        trace = subprocess.run(
+            [str(cdb), "-g", "-G", "-c", "g;q", str(program), "--version"],
+            env=env,
+            capture_output=True,
+            timeout=25,
+        )
+        for line in trace.stdout.decode(errors="replace").splitlines()[-130:]:
+            print(line.encode("ascii", "backslashreplace").decode("ascii"))
+    finally:
+        subprocess.run([*flags, "-sls"], env=env, check=False)
+
+
+def verify_staged_startup(stage: Path, python: Path, postgres: Path) -> None:
     # 发行目录和本机数据目录都用干净路径先跑建库与启动，失败时立即输出运行记录。
     with tempfile.TemporaryDirectory(prefix="数字生命 stage ") as work:
         home = Path(work)
         data = home / "data"
         environment = clean_environment(home)
+        binaries = stage / "runtime" / "postgresql" / "bin"
+        for name in ("initdb.exe", "postgres.exe", "pg_ctl.exe"):
+            program = binaries / name
+            check = subprocess.run([str(program), "--version"], env=environment, timeout=20)
+            if check.returncode:
+                print(
+                    f"Bundled {name} loader exit: 0x{check.returncode & 0xFFFFFFFF:08x}", flush=True
+                )
+                original = subprocess.run(
+                    [str(postgres / "bin" / name), "--version"], env=environment, timeout=20
+                )
+                print(
+                    f"Upstream {name} isolated loader exit: 0x{original.returncode & 0xFFFFFFFF:08x}",
+                    flush=True,
+                )
+                print(
+                    "DLLs in the bundled PostgreSQL directory:",
+                    sorted(p.name for p in binaries.glob("*.dll")),
+                    flush=True,
+                )
+                diagnose_loader(program, environment)
+                check.check_returncode()
         subprocess.run(
             [str(python), "-c", "import ctypes, alembic, psycopg, digital_life.local_console"],
             env=environment,
@@ -174,7 +228,7 @@ def build(stage: Path, wheel: Path, output: Path, postgres: Path, makensis: Path
     shutil.rmtree(stage / "docs")
     for name in ("requirements.lock", "run.cmd"):
         (stage / name).unlink()
-    verify_staged_startup(stage, runtime / "python" / "python.exe")
+    verify_staged_startup(stage, runtime / "python" / "python.exe", postgres)
     for cache in stage.rglob("__pycache__"):
         if cache.is_dir():
             shutil.rmtree(cache)
