@@ -13,6 +13,7 @@ OBJECTS = {
     "stove": "炉灶",
     "kettle": "烧水壶",
     "toilet": "坐便器",
+    "sink": "盥洗台或水槽",
     "cat": "猫",
     "cat_bowl": "猫食碗",
 }
@@ -29,6 +30,7 @@ BUILTIN_OBJECTS = {
         "stove",
         "kettle",
         "toilet",
+        "sink",
         "cat",
         "cat_bowl",
     ],

@@ -14,6 +14,25 @@ from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_ope
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def clean_environment(home: Path) -> dict[str, str]:
+    updates = home / "data" / "updates"
+    updates.mkdir(parents=True, exist_ok=True)
+    (updates / "policy.json").write_text(
+        '{"automatic_check":false,"automatic_update":false}', encoding="utf-8"
+    )
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith(("DL_", "DIGITAL_LIFE_", "PYTHON", "PG", "VIRTUAL_ENV"))
+    }
+    return {
+        **environment,
+        "PATH": str(Path(os.environ["SystemRoot"]) / "System32"),
+        "DIGITAL_LIFE_PORTABLE_HOME": str(home),
+        "DIGITAL_LIFE_PORTABLE_NO_BROWSER": "1",
+    }
+
+
 def wait_for(check, description, seconds=120):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
@@ -79,21 +98,7 @@ def main() -> None:
         home = Path(work) / "Digital Life"
         data = home / "data"
         ready = data / "console" / "ready.json"
-        updates = data / "updates"
-        updates.mkdir(parents=True)
-        (updates / "policy.json").write_text(
-            '{"automatic_check":false,"automatic_update":false}', encoding="utf-8"
-        )
-        environment = {
-            key: value
-            for key, value in os.environ.items()
-            if not key.startswith(("DL_", "DIGITAL_LIFE_", "PYTHON", "PG", "VIRTUAL_ENV"))
-        }
-        environment.update(
-            PATH=str(Path(os.environ["SystemRoot"]) / "System32"),
-            DIGITAL_LIFE_PORTABLE_HOME=str(home),
-            DIGITAL_LIFE_PORTABLE_NO_BROWSER="1",
-        )
+        environment = clean_environment(home)
 
         def start():
             # 和双击使用同一个 EXE，/S 只代替首次确认。
@@ -103,7 +108,7 @@ def main() -> None:
             assert len(extracted) == 1, f"Unexpected extraction state: {extracted}"
             python = extracted[0].parent / "runtime" / "python" / "python.exe"
             check = subprocess.run(
-                [str(python), "-c", "import ctypes, digital_life.local_console, launcher, psycopg"],
+                [str(python), "-c", "import ctypes, digital_life.local_console, psycopg"],
                 env=environment,
                 cwd=extracted[0].parent,
                 capture_output=True,

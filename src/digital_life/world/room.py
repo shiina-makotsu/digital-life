@@ -22,6 +22,7 @@ from digital_life.world.game import FRAME_PERIOD, TOTAL_FRAMES, game_view, new_g
 from digital_life.world.locations import COFFEE_ACTIVITIES, DESKTOP_LOCATION, Locations
 from digital_life.world.policy import (
     ACTIVITIES,
+    DAILY_ROUTINES,
     DRAFT_NOTES,
     INITIAL_BODY,
     INITIAL_INVENTORY,
@@ -587,6 +588,22 @@ class Room:
         if kind == "bathroom":
             self.body["bathroom_need"] = 0
             return "已清空当前生理需求"
+        if kind in DAILY_ROUTINES:
+            days = self.objects["daily_routines"] or {}
+            self.objects["daily_routines"] = {**days, kind: day}
+            before = self.body["energy"]
+            if kind == "short_rest":
+                self.body["energy"] = min(100, before + 15)
+            self.record_operation(
+                activity,
+                "completed",
+                {
+                    "day": day,
+                    "energy_before": before,
+                    "energy_after": self.body["energy"],
+                },
+            )
+            return DAILY_ROUTINES[kind]
         if kind == "read":
             self.objects["read_page"] += 3
             return f"虚拟书架阅读进度保存至第 {self.objects['read_page']} 页"

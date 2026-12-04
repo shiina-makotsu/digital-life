@@ -4,6 +4,7 @@ window.lifeActivities = new Map(Object.entries({
   grind_coffee: '磨咖啡豆', brew_coffee: '冲煮咖啡', drink_coffee: '喝咖啡',
   brew_tea: '泡茶', drink_tea: '喝茶', read: '看书', clean: '收拾房间', craft: '做手工',
   use_phone: '玩手机', use_computer: '用电脑', bathroom: '去洗手间', walk: '散步',
+  wash_up: '洗漱', stretch: '拉伸', short_rest: '午间小憩',
   cook: '准备饭菜', order_food: '等外卖', eat_meal: '用餐', game: '玩内置游戏',
   assemble_model: '在拼胶', maintain_server: '维护虚拟服务器', feed_cat: '喂虚拟猫', play_with_cat: '逗虚拟猫',
 }))

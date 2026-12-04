@@ -99,6 +99,8 @@ def start_application(directory: Path) -> None:
     # 导入启动器前固定运行数据路径。不同版本的 EXE 共用同一份角色资料。
     os.environ["DIGITAL_LIFE_CONFIG_DIR"] = str(directory)
     os.environ["DL_LOCAL_CONSOLE_DIR"] = str(directory / "console")
+    # _pth 隔离模式不会把被执行脚本的目录自动加进模块搜索路径。
+    sys.path.insert(0, str(ROOT))
     import msvcrt
 
     from launcher import configure, start, verify_target

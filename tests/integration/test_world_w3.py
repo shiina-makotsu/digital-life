@@ -6,6 +6,7 @@ from sqlalchemy import text
 from digital_life.adapters.storage.repository import Repository
 from digital_life.config import FIXTURE_CHANNEL, FIXTURE_CHARACTER, FIXTURE_GROUP
 from digital_life.contracts import accepts_schema
+from digital_life.runtime.life import advance_life
 from digital_life.runtime.store import RuntimeTransaction
 from digital_life.runtime.worker import RuntimeWorker
 from digital_life.world.room import Room, advance_room
@@ -50,6 +51,52 @@ def snapshot(engine):
 def count(engine, query):
     with engine.begin() as connection:
         return connection.execute(text(query), CHARACTER).scalar_one()
+
+
+@pytest.mark.parametrize(
+    ("kind", "hour", "energy", "duration", "gain"),
+    [
+        ("wash_up", 8, 75, 4, 0),
+        ("short_rest", 13, 30, 18, 15),
+        ("stretch", 17, 60, 3, 0),
+    ],
+)
+def test_day_routine_changes_real_state_once(database, kind, hour, energy, duration, gain):
+    _, engine, _, _ = database
+    seed_awake(engine)
+    at = START + timedelta(days=1, hours=hour - 9)
+    day = "2026-12-04"
+    with engine.begin() as connection:
+        tx = RuntimeTransaction(connection, FIXTURE_CHARACTER, at)
+        room = Room.load(tx)
+        room.body["energy"] = energy
+        room.objects["meal_day"] = day
+        room.save()
+        advance_life(tx)
+        assert tx.state["activity"]["kind"] == kind
+    for when in (at + timedelta(minutes=duration), at + timedelta(minutes=duration, seconds=1)):
+        with engine.begin() as connection:
+            advance_life(RuntimeTransaction(connection, FIXTURE_CHARACTER, when))
+    after = snapshot(engine)
+    assert after["objects"]["daily_routines"][kind] == day
+    with engine.begin() as connection:
+        # 可重复推进时钟，但同一个生活活动只能产生一次完成回执和身体变化。
+        reports = (
+            connection.execute(
+                text("""
+            SELECT data FROM events WHERE type='room.operation_recorded'
+              AND data->>'activity_kind'=:kind AND data->>'phase'='completed'
+            """),
+                {"kind": kind},
+            )
+            .scalars()
+            .all()
+        )
+        (report,) = reports
+        assert report["decision_id"]
+        result = report["result"]
+        assert result["energy_after"] - result["energy_before"] == gain
+        assert after["body"]["energy"] == result["energy_after"]
 
 
 def test_w3_two_day_life_consumes_materials_once_and_continues_same_draft(database):

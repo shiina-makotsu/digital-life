@@ -21,6 +21,8 @@ REQUIREMENTS = {
     "use_phone": ({"phone"},),
     "use_computer": ({"computer"},),
     "bathroom": ({"toilet"},),
+    "wash_up": ({"sink"},),
+    "short_rest": ({"bed"}, {"chair"}, {"desk"}),
     "cook": ({"stove"},),
     "order_food": ({"table"}, {"phone"}),
     "eat_meal": ({"table"},),

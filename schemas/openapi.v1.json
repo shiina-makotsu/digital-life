@@ -7849,6 +7849,7 @@
             "stove",
             "kettle",
             "toilet",
+            "sink",
             "cat",
             "cat_bowl"
           ]
@@ -8193,6 +8194,7 @@
                 "stove",
                 "kettle",
                 "toilet",
+                "sink",
                 "cat",
                 "cat_bowl"
               ]

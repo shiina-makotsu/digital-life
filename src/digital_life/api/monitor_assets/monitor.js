@@ -10,6 +10,7 @@ const labels = {
     draft: "写草稿", boil_water: "烧水", prepare_noodles: "煮泡面", eat_noodles: "吃泡面",
     brew_tea: "泡茶", drink_tea: "喝茶", read: "阅读", clean: "整理房间", craft: "做手工",
     use_phone: "使用手机", use_computer: "使用电脑", bathroom: "如厕", cook: "做饭",
+    wash_up: "洗漱", stretch: "拉伸", short_rest: "午间小憩",
     order_food: "等外卖", eat_meal: "用餐", game: "打内置游戏", maintain_server: "维护虚拟服务器",
     assemble_model: "拼胶", feed_cat: "喂虚拟猫", play_with_cat: "逗虚拟猫"
   },

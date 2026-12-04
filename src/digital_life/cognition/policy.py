@@ -57,6 +57,10 @@ class Affect:
                 boredom=_clamp(self.boredom - 0.15),
                 mood=_clamp(self.mood + 0.08, -1, 1),
             )
+        if kind == "short_rest":
+            return replace(self, fatigue=_clamp(self.fatigue - 0.23))
+        if kind == "stretch":
+            return replace(self, pressure=_clamp(self.pressure - 0.12))
         return self
 
 

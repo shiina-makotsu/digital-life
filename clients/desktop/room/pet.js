@@ -8,6 +8,7 @@ const activityClips = new Map([
   ['use_phone', 'phone'], ['clean', 'cleaning'], ['order_food', 'delivery'], ['bathroom', 'walk'], ['walk', 'walk'],
   ['assemble_model', 'crafting'], ['maintain_server', 'computer'], ['game', 'computer'],
   ['feed_cat', 'squat_down'], ['play_with_cat', 'crouched_rest'],
+  ['wash_up', 'brush_hair'], ['stretch', 'stretch'], ['short_rest', 'side_lying'],
 ])
 
 const atlasRows = {

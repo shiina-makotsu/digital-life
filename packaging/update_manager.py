@@ -20,6 +20,10 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zipfile import BadZipFile, ZipFile
 
+if sys.flags.isolated:
+    # 便携解释器只加载自身标准库。更新器的同包记录模块随程序目录定位。
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 from update_records import read_record, update_policy, version_key, write_record
 
 REPOSITORY = "shiina-makotsu/digital-life"

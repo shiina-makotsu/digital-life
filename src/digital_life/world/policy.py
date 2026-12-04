@@ -37,6 +37,9 @@ ACTIVITIES = {
     "use_computer": ActivitySpec(10 * 60, ("desk", "computer")),
     "walk": ActivitySpec(4 * 60, ("feet",)),
     "bathroom": ActivitySpec(5 * 60, ("bathroom",)),
+    "wash_up": ActivitySpec(4 * 60, ("sink", "hands")),
+    "stretch": ActivitySpec(3 * 60, ("feet", "hands")),
+    "short_rest": ActivitySpec(18 * 60, ("body",)),
     "cook": ActivitySpec(20 * 60, ("stove", "hands"), (("meal_ingredients", 1),)),
     "order_food": ActivitySpec(
         25 * 60, ("delivery_slot",), (("meal_vouchers", 1),), lane="background"
@@ -71,6 +74,11 @@ LEISURE_BY_HOUR = {
     22: "read",
 }
 MODEL_KIT_STEPS = ("整理板件", "修整零件", "试装骨架", "完成组装")
+DAILY_ROUTINES = {
+    "wash_up": "虚拟盥洗台使用完毕",
+    "stretch": "已完成一组拉伸",
+    "short_rest": "已结束午间小憩",
+}
 
 INITIAL_INVENTORY = {
     "instant_noodles": 2,
@@ -110,6 +118,7 @@ INITIAL_OBJECTS = {
     "model_kit": None,
     "virtual_server": None,
     "cat": None,
+    "daily_routines": None,
 }
 
 
@@ -174,6 +183,26 @@ def choose_primary(
     finished_coffee = coffee and coffee.get("day") == day and coffee.get("stage") == "finished"
     if not finished_coffee and 9 <= local.hour < 17 and allows("grind_coffee"):
         return "grind_coffee"
+
+    # 作息只提供时段。先处理当前需求，洗漱和小憩也要有可用的物品。
+    routine_days = objects.get("daily_routines") or {}
+    hour = local.hour
+    if 7 <= hour < 9 and routine_days.get("wash_up") != day and allows("wash_up"):
+        return "wash_up"
+    if (
+        13 <= hour < 15
+        and routine_days.get("short_rest") != day
+        and (body["energy"] < 35 or (affect and affect.fatigue > 0.76))
+        and allows("short_rest")
+    ):
+        return "short_rest"
+    if (
+        17 <= hour < 18
+        and body["energy"] >= 30
+        and routine_days.get("stretch") != day
+        and allows("stretch")
+    ):
+        return "stretch"
 
     if draft_due(room.project, day) and allows("draft"):
         return "draft"

@@ -2,11 +2,13 @@
 
 import hashlib
 import json
-import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+
+from smoke_windows_portable import clean_environment, wait_for
 
 PACKAGING = Path(__file__).resolve().parent
 
@@ -51,7 +53,7 @@ def copy_python(target: Path, stage: Path, wheel: Path) -> None:
     # 客户端只需要模块，构建机生成的 CLI 脚本含有不可移植的解释器路径。
     shutil.rmtree(site / "bin", ignore_errors=True)
     (target / "python312._pth").write_text(
-        ".\nDLLs\nLib\nLib/site-packages\n../..\nimport site\n", encoding="ascii"
+        ".\nDLLs\nLib\nLib\\site-packages\nimport site\n", encoding="ascii"
     )
 
 
@@ -76,22 +78,55 @@ def copy_postgres(source: Path, target: Path, python: Path) -> None:
             shutil.copyfile(path, target / path.name)
 
 
+def verify_staged_startup(stage: Path, python: Path) -> None:
+    # 发行目录和本机数据目录都用干净路径先跑建库与启动，失败时立即输出运行记录。
+    with tempfile.TemporaryDirectory(prefix="数字生命 stage ") as work:
+        home = Path(work)
+        data = home / "data"
+        environment = clean_environment(home)
+        subprocess.run(
+            [str(python), "-c", "import ctypes, alembic, psycopg, digital_life.local_console"],
+            env=environment,
+            cwd=stage,
+            check=True,
+        )
+        with subprocess.Popen(
+            [str(python), str(stage / "portable_windows.py")],
+            cwd=stage,
+            env=environment,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        ) as process:
+            try:
+
+                def server_ready():
+                    if process.poll() is not None:
+                        raise RuntimeError(
+                            f"Staged Windows launch exited with {process.returncode}."
+                        )
+                    return (data / "console" / "ready.json").is_file()
+
+                wait_for(server_ready, "Staged Windows launch did not become ready", seconds=95)
+                (data / "console" / "exit").touch()
+                if process.wait(timeout=55):
+                    raise RuntimeError(
+                        f"Staged Windows launch could not exit cleanly ({process.returncode})."
+                    )
+            except Exception:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=5)
+                for name in ("startup.log", "postgres.log"):
+                    file = data / name
+                    if file.is_file():
+                        print(file.read_text(encoding="utf-8", errors="replace")[-6500:])
+                raise
+
+
 def build(stage: Path, wheel: Path, output: Path, postgres: Path, makensis: Path) -> Path:
     runtime = stage / "runtime"
     copy_python(runtime / "python", stage, wheel)
     copy_postgres(postgres, runtime / "postgresql", runtime / "python")
     shutil.copyfile(PACKAGING / "portable_windows.py", stage / "portable_windows.py")
-    # 先验证已搬入发行目录的解释器。删减标准库或 DLL 时，打包前即报告缺项。
-    subprocess.run(
-        [
-            str(runtime / "python" / "python.exe"),
-            "-c",
-            "import ctypes, launcher, alembic, psycopg, digital_life.local_console",
-        ],
-        env={**os.environ, "PATH": str(Path(os.environ["SystemRoot"]) / "System32")},
-        cwd=stage,
-        check=True,
-    )
     if not any(
         path.is_file() and path.name.lower().startswith(("copyright", "license"))
         for path in (runtime / "postgresql").iterdir()
@@ -105,6 +140,7 @@ def build(stage: Path, wheel: Path, output: Path, postgres: Path, makensis: Path
     shutil.rmtree(stage / "docs")
     for name in ("requirements.lock", "run.cmd"):
         (stage / name).unlink()
+    verify_staged_startup(stage, runtime / "python" / "python.exe")
     for cache in stage.rglob("__pycache__"):
         if cache.is_dir():
             shutil.rmtree(cache)
