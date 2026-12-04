@@ -46,6 +46,16 @@ def wait_for(check, description, seconds=120):
     raise AssertionError(description)
 
 
+def print_startup_logs(data: Path) -> None:
+    for name in ("startup.log", "postgres.log"):
+        file = data / name
+        if file.is_file():
+            tail = file.read_text(encoding="utf-8", errors="replace")[-7000:]
+            print(
+                f"{name}:\n" + tail.encode("ascii", "backslashreplace").decode("ascii"), flush=True
+            )
+
+
 def open_console(python: Path, home: Path, origin: str, step: str, acceptance: Path) -> None:
     edge = next(
         (
@@ -192,10 +202,7 @@ def main() -> None:
         except Exception:
             if (data / "console").is_dir():
                 (data / "console" / "exit").touch()
-            for diagnostic in ("startup.log", "postgres.log"):
-                path = data / diagnostic
-                if path.is_file():
-                    print(path.read_text(encoding="utf-8", errors="replace")[-7000:])
+            print_startup_logs(data)
             if ready.exists():
                 wait_for(lambda: not ready.exists(), "application could not stop", seconds=45)
             raise

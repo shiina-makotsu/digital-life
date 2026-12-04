@@ -26,6 +26,11 @@ class LocalLauncher:
         if existing is None or existing.poll() is not None:
             if existing is not None:
                 existing.stdin.close()
+            windows_flags = 0
+            if os.name == "nt":
+                windows_flags = subprocess.CREATE_NEW_PROCESS_GROUP
+                if os.getenv("DL_LOCAL_CONSOLE_DIR"):
+                    windows_flags |= subprocess.CREATE_NO_WINDOW
             self.children[character] = subprocess.Popen(
                 [
                     sys.executable,
@@ -36,11 +41,8 @@ class LocalLauncher:
                 ],
                 stdin=subprocess.PIPE,
                 env={**os.environ, "DL_MANAGED_WORKER": "1"},
-                **(
-                    {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
-                    if os.name == "nt"
-                    else {"start_new_session": True}
-                ),
+                creationflags=windows_flags,
+                start_new_session=os.name != "nt",
             )
 
     def close(self) -> None:

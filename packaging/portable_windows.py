@@ -14,6 +14,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 
 
+def postgres_path(path: Path) -> str:
+    if str(path).isascii():
+        return str(path)
+    # Windows 数据库工具的窄字符参数可能受系统代码页影响。保留界面显示的真实路径。
+    if not path.exists() and path.parent != path:
+        return str(Path(postgres_path(path.parent)) / path.name)
+    get_short_path = ctypes.windll.kernel32.GetShortPathNameW
+    needed = get_short_path(str(path), None, 0)
+    if needed:
+        buffer = ctypes.create_unicode_buffer(needed)
+        if 0 < get_short_path(str(path), buffer, needed) < needed:
+            return buffer.value
+    return str(path)
+
+
 def choose_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as port:
         port.bind(("127.0.0.1", 0))
@@ -31,7 +46,7 @@ class LocalDatabase:
     def _run(self, name: str, *args: str, check: bool = True):
         with self.log.open("ab") as output:
             return subprocess.run(
-                [str(self.bin / (name + ".exe")), *args],
+                [postgres_path(self.bin / (name + ".exe")), *args],
                 stdin=subprocess.DEVNULL,
                 stdout=output,
                 stderr=subprocess.STDOUT,
@@ -49,13 +64,13 @@ class LocalDatabase:
             self._run(
                 "initdb",
                 "-D",
-                str(staged),
+                postgres_path(staged),
                 "--username=digital_life",
                 "--auth=scram-sha-256",
                 "--encoding=UTF8",
                 "--locale=C",
                 "--pwfile",
-                str(secret_file),
+                postgres_path(secret_file),
             )
             staged.rename(self.data)
 
@@ -65,7 +80,8 @@ class LocalDatabase:
         password = self.password.read_text(encoding="ascii").strip()
         if not self.data.exists():
             self._initialize(password)
-        status = self._run("pg_ctl", "status", "-D", str(self.data), check=False)
+        data_path = postgres_path(self.data)
+        status = self._run("pg_ctl", "status", "-D", data_path, check=False)
         if status.returncode == 0:
             # 上次进程被强制结束时，可继续使用同一用户目录内的数据库。
             lines = (self.data / "postmaster.pid").read_text(encoding="utf-8").splitlines()
@@ -76,9 +92,9 @@ class LocalDatabase:
                 "pg_ctl",
                 "start",
                 "-D",
-                str(self.data),
+                data_path,
                 "-l",
-                str(self.log),
+                postgres_path(self.log),
                 "-o",
                 f"-h 127.0.0.1 -p {port}",
                 "-w",
@@ -91,7 +107,16 @@ class LocalDatabase:
     def __exit__(self, *_):
         if self.running:
             self._run(
-                "pg_ctl", "stop", "-D", str(self.data), "-m", "fast", "-w", "-t", "30", check=False
+                "pg_ctl",
+                "stop",
+                "-D",
+                postgres_path(self.data),
+                "-m",
+                "fast",
+                "-w",
+                "-t",
+                "30",
+                check=False,
             )
 
 

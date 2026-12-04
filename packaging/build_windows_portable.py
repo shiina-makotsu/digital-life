@@ -8,7 +8,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from smoke_windows_portable import clean_environment, wait_for
+from smoke_windows_portable import clean_environment, print_startup_logs, wait_for
 
 PACKAGING = Path(__file__).resolve().parent
 
@@ -115,10 +115,7 @@ def verify_staged_startup(stage: Path, python: Path) -> None:
                 if process.poll() is None:
                     process.kill()
                     process.wait(timeout=5)
-                for name in ("startup.log", "postgres.log"):
-                    file = data / name
-                    if file.is_file():
-                        print(file.read_text(encoding="utf-8", errors="replace")[-6500:])
+                print_startup_logs(data)
                 raise
 
 
