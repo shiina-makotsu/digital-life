@@ -36,7 +36,23 @@ def choose_port() -> int:
         return port.getsockname()[1]
 
 
-def prepare_database_access(data: Path) -> None:
+def grant_database_access(
+    path: Path, sid: str, permissions: str, *, recursive: bool = False
+) -> None:
+    utility = Path(os.environ["SystemRoot"]) / "System32" / "icacls.exe"
+    args = [str(utility), str(path), "/grant", f"*{sid}:{permissions}", "/L", "/Q"]
+    if recursive:
+        args.append("/T")
+    subprocess.run(
+        args,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+        check=True,
+        stdout=sys.stdout,
+        stderr=sys.stderr,
+    )
+
+
+def prepare_database_access(data: Path) -> str:
     # PostgreSQL 会禁用管理员组权限。显式给当前用户 SID 授权，使同一用户降权后仍可读写。
     system = Path(os.environ["SystemRoot"]) / "System32"
     current = subprocess.check_output(
@@ -47,41 +63,24 @@ def prepare_database_access(data: Path) -> None:
     if not sid.startswith("S-1-") or not all(part.isdecimal() for part in sid[4:].split("-")):
         raise RuntimeError("Windows did not report a valid account SID.")
 
-    def grant(path: Path, permissions: str, *, recursive: bool = False) -> None:
-        args = [
-            str(system / "icacls.exe"),
-            str(path),
-            "/grant",
-            f"*{sid}:{permissions}",
-            "/L",
-            "/Q",
-        ]
-        if recursive:
-            args.append("/T")
-        subprocess.run(
-            args,
-            creationflags=subprocess.CREATE_NO_WINDOW,
-            check=True,
-            stdout=sys.stdout,
-            stderr=sys.stderr,
-        )
-
     runtime = ROOT / "runtime" / "postgresql"
     stamp = runtime / "owner-access"
     if not stamp.exists() or stamp.read_text(encoding="ascii") != sid:
-        grant(ROOT, "RX")
-        grant(runtime.parent, "RX")
-        grant(runtime, "(OI)(CI)RX", recursive=True)
+        grant_database_access(ROOT, sid, "RX")
+        grant_database_access(runtime.parent, sid, "RX")
+        grant_database_access(runtime, sid, "(OI)(CI)RX", recursive=True)
         stamp.write_text(sid, encoding="ascii")
-    grant(data, "(OI)(CI)M")
+    grant_database_access(data, sid, "(OI)(CI)M")
+    return sid
 
 
 class LocalDatabase:
-    def __init__(self, directory: Path):
+    def __init__(self, directory: Path, sid: str):
         self.data = directory / "postgres16"
         self.password = directory / "postgres-password"
         self.log = directory / "postgres.log"
         self.bin = ROOT / "runtime" / "postgresql" / "bin"
+        self.sid = sid
         self.running = False
 
     def _run(self, name: str, *args: str, check: bool = True):
@@ -110,6 +109,9 @@ class LocalDatabase:
             secret_file = directory / "password"
             secret_file.write_text(password + "\n", encoding="ascii")
             staged = directory / "data"
+            staged.mkdir()
+            # 临时目录和密码文件在提升状态下创建时，可能没有继承普通用户的访问权限。
+            grant_database_access(directory, self.sid, "(OI)(CI)M", recursive=True)
             self._run(
                 "initdb",
                 "-D",
@@ -124,6 +126,8 @@ class LocalDatabase:
             staged.rename(self.data)
 
     def __enter__(self) -> str:
+        self.log.touch(exist_ok=True)
+        grant_database_access(self.log, self.sid, "M")
         if not self.password.exists() and not self.data.exists():
             self.password.write_text(secrets.token_urlsafe(32), encoding="ascii")
         password = self.password.read_text(encoding="ascii").strip()
@@ -200,8 +204,8 @@ def start_application(directory: Path) -> None:
             if candidate is None:
                 ready.unlink(missing_ok=True)
                 (console / "exit").unlink(missing_ok=True)
-                prepare_database_access(directory)
-                with LocalDatabase(directory) as database_url:
+                sid = prepare_database_access(directory)
+                with LocalDatabase(directory, sid) as database_url:
                     if not (directory / ".env").exists():
                         configure(database_url)
                     os.environ.update(
