@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { app } from 'electron'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { wallpaperImage } from './wallpaper-renderer.js'
 import { WallpaperHost } from './wallpaper-host.js'
@@ -19,7 +19,8 @@ const baseline = {
 }
 
 async function nativeRoundTrip(png) {
-  const port = windowsWallpaper()
+  const exe = (await readFile('dist/desktop-binary.txt', 'utf8')).trim()
+  const port = windowsWallpaper(join(dirname(exe), 'resources', 'app', 'WallpaperBridge.exe'))
   const before = await port.inspect()
   if (!before.static || !before.monitors.some((monitor) => monitor.restorable)) return 'no_restorable_desktop'
   const directory = await mkdtemp(join(tmpdir(), 'Makotsu Windows wallpaper smoke-'))

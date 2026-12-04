@@ -2,9 +2,9 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-export function windowsWallpaper() {
+export function windowsWallpaper(executable) {
   const packaged = fileURLToPath(new URL('./WallpaperBridge.exe', import.meta.url))
-  const binary = existsSync(packaged) ? packaged : fileURLToPath(new URL('./dist/native/WallpaperBridge.exe', import.meta.url))
+  const binary = executable || (existsSync(packaged) ? packaged : fileURLToPath(new URL('./dist/native/WallpaperBridge.exe', import.meta.url)))
 
   function request(action, data = {}) {
     return new Promise((resolve, reject) => {
