@@ -1,5 +1,5 @@
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, powerMonitor, screen, shell, Tray } from 'electron'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { connectionConfig, followRoom, projectionVersion } from './session.js'
@@ -20,6 +20,7 @@ let clickThrough = false
 let fixtureChat
 const managed = ['desktop', 'wallpaper'].includes(process.env.DL_DESKTOP_SURFACE)
 const managedSurface = managed ? process.env.DL_DESKTOP_SURFACE : null
+const lifecycleFile = managed ? process.env.DL_DESKTOP_LIFECYCLE_FILE : null
 const legacy = !managed && process.env.DL_DESKTOP_LEGACY_REHEARSAL === '1'
 const plugins = new Map()
 let locked = false
@@ -30,12 +31,23 @@ let wallpaperTransition
 let quitPending = false
 let quitAllowed = false
 let projectionReported = false
+let launchFailed = false
 
 function loadPlugin(name) {
   const url = managed
     ? pathToFileURL(join(process.env.DL_DESKTOP_PLUGIN_DIR, name + '.js'))
     : new URL('./' + name + '.js', import.meta.url)
   return import(url.href)
+}
+
+function reportLifecycle(state, error) {
+  if (!lifecycleFile) return
+  // Windows 图形进程不一定有终端输出。由桌面宿主记录它实际到达的状态。
+  try {
+    writeFileSync(lifecycleFile, JSON.stringify({ state, pid: process.pid, ...(error ? { error } : {}) }))
+  } catch {
+    console.warn('Cannot write the desktop plugin lifecycle state.')
+  }
 }
 
 function projectionFor(surface) {
@@ -50,9 +62,13 @@ function pushPlugin(surface, projection) {
     window.webContents.send('room:state', plugin.projection)
   }
   if (projection.connection === 'denied') window?.hide()
-  if (managed && !projectionReported && projection.connection === 'connected') {
-    projectionReported = true
-    console.log(`Managed desktop plugin ready: ${surface}`)
+  if (managed && !projectionReported) {
+    if (projection.connection === 'connected') {
+      projectionReported = true
+      reportLifecycle('connected')
+    } else {
+      reportLifecycle(projection.connection)
+    }
   }
   if (surface === 'wallpaper' && systemWallpaper) {
     systemWallpaper.update(plugin.projection)
@@ -260,6 +276,7 @@ function trayMenu() {
   ]))
 }
 
+reportLifecycle('booting')
 if (managedSurface === 'desktop') {
   // 两个插件共享二进制，使用各自的单实例目录。壁纸沿用以前的还原记录路径。
   const profile = join(app.getPath('userData'), 'desktop-pet')
@@ -269,6 +286,7 @@ if (managedSurface === 'desktop') {
 }
 
 if (!app.requestSingleInstanceLock()) {
+  reportLifecycle('already_running')
   app.quit()
 } else {
   if (managed) {
@@ -278,6 +296,7 @@ if (!app.requestSingleInstanceLock()) {
     process.stdin.resume()
   }
   app.on('window-all-closed', () => {})
+  app.on('quit', () => { if (!launchFailed) reportLifecycle('stopped') })
   app.on('before-quit', (event) => {
     if (systemWallpaper && !quitAllowed) {
       event.preventDefault()
@@ -395,7 +414,9 @@ if (!app.requestSingleInstanceLock()) {
     } catch {
       pushProjection(latest)
     }
-  }).catch(() => {
+  }).catch((error) => {
+    launchFailed = true
+    reportLifecycle('launch_failed', String(error?.message || 'desktop_unavailable').slice(0, 400))
     console.error('The desktop window or tray could not start.')
     app.quit()
   })

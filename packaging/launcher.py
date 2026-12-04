@@ -23,11 +23,12 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 from zipfile import ZipFile
 
 from update_manager import boot_version
-from update_records import write_record
+from update_records import read_record, write_record
 
 ROOT = Path(__file__).resolve().parent
 CONFIG_ROOT = Path(os.environ.get("DIGITAL_LIFE_CONFIG_DIR", ROOT)).resolve()
 UPDATE_DIR = CONFIG_ROOT / "updates"
+DESKTOP_RUNTIME = CONFIG_ROOT / "desktop" / "runtime"
 VENV = ROOT / ".venv"
 EXECUTABLES = VENV / ("Scripts" if os.name == "nt" else "bin")
 PYTHON = EXECUTABLES / ("python.exe" if os.name == "nt" else "python")
@@ -42,7 +43,9 @@ DESKTOP_SYSTEM_ENV = set(
     """
     PATH HOME USER LOGNAME SHELL TMPDIR TMP TEMP LANG LANGUAGE
     SYSTEMROOT SYSTEMDRIVE WINDIR COMSPEC PATHEXT USERNAME USERPROFILE
-    APPDATA LOCALAPPDATA PROGRAMDATA HOMEDRIVE HOMEPATH
+    APPDATA LOCALAPPDATA PROGRAMDATA ALLUSERSPROFILE HOMEDRIVE HOMEPATH
+    USERDOMAIN OS PROCESSOR_ARCHITECTURE NUMBER_OF_PROCESSORS
+    PROGRAMFILES PROGRAMFILES(X86) PROGRAMW6432 COMMONPROGRAMFILES COMMONPROGRAMFILES(X86)
     DISPLAY XAUTHORITY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
     XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_DATA_DIRS
     XDG_SESSION_TYPE XDG_CURRENT_DESKTOP __CF_USER_TEXT_ENCODING
@@ -251,6 +254,7 @@ def sync_desktop(
 ) -> None:
     for plugin in listing["plugins"]:
         surface, token = PLUGINS[plugin["manifest"]["plugin_id"]]
+        lifecycle_file = DESKTOP_RUNTIME / f"{surface}.json"
         allowed = (
             not headless
             and listing["desktop"]["enabled"]
@@ -263,7 +267,26 @@ def sync_desktop(
             finish(stopped)
             print(f"Desktop plugin stopped: {surface}", flush=True)
         location = sync_payload(surface, plugin["installed"], info["version"])
-        if not allowed or surface in running:
+        if not allowed:
+            continue
+        if surface in running:
+            code = running[surface].poll()
+            if code is not None:
+                try:
+                    lifecycle = read_record(lifecycle_file)
+                except ValueError:
+                    lifecycle = {}
+                if lifecycle.get("state") != "exited":
+                    write_record(
+                        lifecycle_file,
+                        {
+                            **lifecycle,
+                            "last_state": lifecycle.get("state"),
+                            "state": "exited",
+                            "exit_code": code,
+                        },
+                    )
+                    print(f"Desktop plugin exited: {surface} ({code})", flush=True)
             continue
         desktop_env = {
             key: value
@@ -276,11 +299,13 @@ def sync_desktop(
                 "DL_DESKTOP_URL": origin,
                 "DL_DESKTOP_SURFACE": surface,
                 "DL_DESKTOP_PLUGIN_DIR": str(location),
+                "DL_DESKTOP_LIFECYCLE_FILE": str(lifecycle_file),
             }
         )
         if surface == "desktop" and environment.get("DL_FIXTURE_DESKTOP_TOKEN"):
             desktop_env["DL_FIXTURE_DESKTOP_TOKEN"] = environment["DL_FIXTURE_DESKTOP_TOKEN"]
         # 桌面进程只收到自己需要的令牌。用户从托盘退出后，本次运行不自动重开。
+        write_record(lifecycle_file, {"state": "starting"})
         running[surface] = spawn(
             [str(ROOT / info["desktop"]["executable"])], desktop_env, stop_via_pipe=True
         )

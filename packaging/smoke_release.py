@@ -179,9 +179,16 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
         install_dir = stage / "desktop/installed"
         pet_files = install_dir / "desktop"
         wallpaper_files = install_dir / "wallpaper"
+        process_status = stage / "desktop/runtime"
 
         def logged(message):
             return message in log.read_text(encoding="utf-8", errors="replace")
+
+        def lifecycle(surface):
+            try:
+                return json.loads((process_status / f"{surface}.json").read_text(encoding="utf-8"))
+            except (FileNotFoundError, json.JSONDecodeError):
+                return {}
 
         def setting(plugin, enabled, installed=None):
             listing = api("/presentation-plugins")
@@ -226,9 +233,10 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
                     wait_for(
                         "desktop pet projection",
                         combined,
-                        lambda: logged("Managed desktop plugin ready: desktop"),
+                        lambda: lifecycle("desktop").get("state") == "connected",
                     )
-                assert not logged("Managed desktop plugin ready: wallpaper")
+                first_pet_pid = lifecycle("desktop").get("pid")
+                assert not (process_status / "wallpaper.json").exists()
                 pet_token = entries["DL_DESKTOP_PET_TOKEN"]
                 wall_token = entries["DL_LIFE_WALLPAPER_TOKEN"]
                 api("/life", token=pet_token)
@@ -240,7 +248,7 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
                     wait_for(
                         "explicitly enabled wallpaper projection",
                         combined,
-                        lambda: logged("Managed desktop plugin ready: wallpaper"),
+                        lambda: lifecycle("wallpaper").get("state") == "connected",
                     )
                 setting(PET, False, installed=False)
                 wait_for("pet payload removal", combined, lambda: not pet_files.exists())
@@ -276,10 +284,8 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
                         "pet projection after reinstallation",
                         combined,
                         lambda: (
-                            log.read_text(encoding="utf-8", errors="replace").count(
-                                "Managed desktop plugin ready: desktop"
-                            )
-                            >= 2
+                            lifecycle("desktop").get("state") == "connected"
+                            and lifecycle("desktop").get("pid") != first_pet_pid
                         ),
                     )
                 assert api("/life", token=pet_token)["sleep_phase"] == initial["sleep"]["phase"]
@@ -299,6 +305,8 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
         except Exception:
             if log.is_file():
                 print(log.read_text(encoding="utf-8", errors="replace")[-7000:], file=sys.stderr)
+            for surface in ("desktop", "wallpaper"):
+                print(f"{surface} lifecycle: {lifecycle(surface)}", file=sys.stderr)
             raise
     print(f"{archive.name}: core and desktop plugin lifecycle verified (GUI={gui})")
 
