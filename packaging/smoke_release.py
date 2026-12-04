@@ -375,7 +375,9 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
                         combined,
                         lambda: lifecycle("desktop").get("state") == "connected",
                     )
-                first_pet_pid = lifecycle("desktop").get("pid")
+                first_pet_launch = lifecycle("desktop").get("launch_id")
+                if gui:
+                    assert first_pet_launch
                 assert not (process_status / "wallpaper.json").exists()
                 pet_token = entries["DL_DESKTOP_PET_TOKEN"]
                 wall_token = entries["DL_LIFE_WALLPAPER_TOKEN"]
@@ -427,7 +429,8 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
                         combined,
                         lambda: (
                             lifecycle("desktop").get("state") == "connected"
-                            and lifecycle("desktop").get("pid") != first_pet_pid
+                            and lifecycle("desktop").get("launch_id")
+                            not in {None, first_pet_launch}
                         ),
                     )
                 assert api("/life", token=pet_token)["sleep_phase"] == initial["sleep"]["phase"]

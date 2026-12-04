@@ -138,10 +138,11 @@ jobs:
           $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
           if (-not (Test-Path $nsis)) { $nsis = (Get-Command makensis.exe).Source }
           python packaging/build_release.py --expected-target windows-x86_64 --portable-postgres "$env:DL_PORTABLE_POSTGRES" --makensis "$nsis"
-      - run: xvfb-run -a python packaging/smoke_release.py --gui
-        if: runner.os == 'Linux'
-      - run: python packaging/smoke_release.py --gui
-        if: runner.os != 'Linux'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digital-life-${{ matrix.target }}
+          path: dist/releases/
+          if-no-files-found: error
       - name: Smoke test the dependency-free Windows launch
         if: runner.os == 'Windows'
         run: python packaging/smoke_windows_portable.py
@@ -151,11 +152,10 @@ jobs:
           name: windows-portable-acceptance
           path: dist/windows-portable-acceptance/
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: digital-life-${{ matrix.target }}
-          path: dist/releases/
-          if-no-files-found: error
+      - run: xvfb-run -a python packaging/smoke_release.py --gui
+        if: runner.os == 'Linux'
+      - run: python packaging/smoke_release.py --gui
+        if: runner.os != 'Linux'
 
   publish:
     name: Publish verified release and notes

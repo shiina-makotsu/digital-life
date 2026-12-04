@@ -345,6 +345,7 @@ def sync_desktop(
             for key, value in environment.items()
             if key.upper() in DESKTOP_SYSTEM_ENV or key.startswith("LC_")
         }
+        launch_id = secrets.token_hex(16)
         desktop_env.update(
             {
                 token: environment[token],
@@ -352,6 +353,7 @@ def sync_desktop(
                 "DL_DESKTOP_SURFACE": surface,
                 "DL_DESKTOP_PLUGIN_DIR": str(location),
                 "DL_DESKTOP_LIFECYCLE_FILE": str(lifecycle_file),
+                "DL_DESKTOP_LAUNCH_ID": launch_id,
                 "DL_DESKTOP_STOP_FILE": str(stop_file),
                 "DL_DESKTOP_SUPERVISOR_PID": str(os.getpid()),
             }
@@ -362,7 +364,7 @@ def sync_desktop(
             desktop_env["DL_FIXTURE_DESKTOP_TOKEN"] = environment["DL_FIXTURE_DESKTOP_TOKEN"]
         # 桌面进程只收到自己需要的令牌。用户从托盘退出后，本次运行不自动重开。
         stop_file.unlink(missing_ok=True)
-        write_record(lifecycle_file, {"state": "starting"})
+        write_record(lifecycle_file, {"state": "starting", "launch_id": launch_id})
         running[surface] = spawn([str(ROOT / info["desktop"]["executable"])], desktop_env)
         started_revisions[surface] = revisions
 

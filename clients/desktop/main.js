@@ -21,6 +21,7 @@ let fixtureChat
 const managed = ['desktop', 'wallpaper'].includes(process.env.DL_DESKTOP_SURFACE)
 const managedSurface = managed ? process.env.DL_DESKTOP_SURFACE : null
 const lifecycleFile = managed ? process.env.DL_DESKTOP_LIFECYCLE_FILE : null
+const launchId = managed ? process.env.DL_DESKTOP_LAUNCH_ID : undefined
 const legacy = !managed && process.env.DL_DESKTOP_LEGACY_REHEARSAL === '1'
 const plugins = new Map()
 let locked = false
@@ -31,7 +32,7 @@ let wallpaperStatus = 'off'
 let wallpaperTransition
 let quitPending = false
 let quitAllowed = false
-let projectionReported = false
+let reportedConnection
 let launchFailed = false
 let supervisorTimer
 
@@ -46,7 +47,7 @@ function reportLifecycle(state, error) {
   if (!lifecycleFile) return
   // Windows 图形进程不一定有终端输出。由桌面宿主记录它实际到达的状态。
   try {
-    writeFileSync(lifecycleFile, JSON.stringify({ state, pid: process.pid, ...(error ? { error } : {}) }))
+    writeFileSync(lifecycleFile, JSON.stringify({ state, launch_id: launchId, pid: process.pid, ...(error ? { error } : {}) }))
   } catch {
     console.warn('Cannot write the desktop plugin lifecycle state.')
   }
@@ -68,13 +69,9 @@ function pushPlugin(surface, projection) {
     if (projection.connection === 'denied' || projection.snapshot?.environment === 'scenes') fileInteractions.cancel()
     fileInteractions.observe(plugin.projection)
   }
-  if (managed && !projectionReported) {
-    if (projection.connection === 'connected') {
-      projectionReported = true
-      reportLifecycle('connected')
-    } else {
-      reportLifecycle(projection.connection)
-    }
+  if (managed && projection.connection !== reportedConnection) {
+    reportedConnection = projection.connection
+    reportLifecycle(reportedConnection)
   }
   if (surface === 'wallpaper' && systemWallpaper) {
     systemWallpaper.update(plugin.projection)
