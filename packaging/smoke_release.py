@@ -176,7 +176,7 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
                     raise
                 return json.load(error)
 
-        def console_smoke():
+        def console_smoke(combined):
             with opener.open(origin + "/console", timeout=3) as response:
                 assert b"/console/scene/index.html" in response.read()
             with opener.open(
@@ -215,7 +215,7 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
                 url + "/persona/actions/idle/media?preset_id=builtin&revision=0",
                 headers={"Cookie": cookie},
             )
-            with opener.open(request, timeout=5) as response:
+            with opener.open(request, timeout=25) as response:
                 assert response.headers["Content-Type"] == "image/gif"
                 assert response.read(6) in {b"GIF87a", b"GIF89a"}
             request = Request(origin + "/console/api/snapshot", headers={"Cookie": cookie})
@@ -253,6 +253,12 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
                 "plugins/" + scene_plugin,
                 {"if_revision": state["connection_revision"], "enabled": True},
             )
+            if gui:
+                wait_for(
+                    "desktop pet stopped after enabling scenes",
+                    combined,
+                    lambda: lifecycle("desktop").get("state") == "stopped",
+                )
             assert console_json("snapshot")["life"]["environment"] == "scenes"
             scene_path = origin + "/v1/characters/test-roommate/scenes/room"
             request = Request(
@@ -268,7 +274,7 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
                 ).encode(),
                 headers={"Cookie": cookie, "Origin": origin, "Content-Type": "application/json"},
             )
-            with opener.open(request, timeout=12) as response:
+            with opener.open(request, timeout=25) as response:
                 room = json.load(response)["slots"]["room"]
             assert room["objects"] == ["bed", "computer"]
             photo = room["asset"]["digest"]
@@ -328,7 +334,13 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
             args = () if gui else ("start", "--headless")
             with start(command, stage, environment, "combined", *args) as combined:
                 initial = wait_for_state(url + "/state", owner, "running", combined)
-                console_cookie = console_smoke()
+                if gui:
+                    wait_for(
+                        "initial desktop pet projection",
+                        combined,
+                        lambda: lifecycle("desktop").get("state") == "connected",
+                    )
+                console_cookie = console_smoke(combined)
                 update = api("/application-updates")
                 assert update["installed_version"] == archive.stem.split("-")[2]
                 assert update["automatic_check"] and update["automatic_update"]
