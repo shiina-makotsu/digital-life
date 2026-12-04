@@ -1,4 +1,4 @@
-# 桌宠操作桌面文件
+# 桌宠的本机桌面操作
 
 右键点击 Makotsu，或从系统托盘打开「桌面文件」。面板列出本机个人桌面的文件与目录。选中对象后，角色会在可定位的桌面环境中跑到图标旁，再表演相应动作。
 
@@ -10,7 +10,7 @@
 | 拖到新位置 | 选择屏幕位置后，Windows Explorer 移动原桌面图标。由 Explorer 决定对齐网格。 |
 | 拖进目录 | 把文件或目录移进你选中的桌面目录。发现同名目标时保留原文件。 |
 
-桌宠在 Windows 用 Explorer 的图标位置走到文件旁。Windows 若开启自动排列，可拖进目录。macOS、Linux 和无法查询 Explorer 布局的环境可在操作前点出图标位置。部分 Wayland 环境限制应用移动窗口。文件打开、回收和同卷移动仍使用系统操作。 [macOS FileManager](https://developer.apple.com/documentation/foundation/filemanager/moveitem%28atpath%3Atopath%3A%29)自主操作在无位置数据时会在桌宠当前位置播放动作。 [Windows Explorer 图标位置](https://devblogs.microsoft.com/oldnewthing/20211122-00/?p=105948) · [Electron 本机文件操作](https://www.electronjs.org/docs/latest/api/shell)
+桌宠在 Windows 用 Explorer 的图标位置走到文件旁。Windows 若开启自动排列，可拖进目录。macOS、Linux 和无法查询 Explorer 布局的环境可在操作前点出图标位置。部分 Wayland 环境限制应用移动窗口。文件打开、回收和同卷移动使用系统操作。自主操作在无位置数据时会在桌宠当前位置播放动作。 [Windows Explorer 图标位置](https://devblogs.microsoft.com/oldnewthing/20211122-00/?p=105948) · [Electron 本机文件操作](https://www.electronjs.org/docs/latest/api/shell) · [macOS FileManager](https://developer.apple.com/documentation/foundation/filemanager/moveitem%28atpath%3Atopath%3A%29)
 
 ## 系统鼠标操作
 
@@ -32,9 +32,11 @@
 
 ## 本机接口与验收
 
-Electron 主进程只接受本机文件面板的 `desktop-actions:submit`。面板传入当次查询产生的文件 ID、操作类型及可选目标目录 ID。位置选择器单独提交坐标。主进程验证操作和对象身份后把动作阶段传给桌宠窗口。界面无需取得文件绝对路径。
+Electron 主进程在本机操作面板接收 `desktop-actions:submit`。文件操作传入当次查询产生的文件 ID、操作类型及可选目标目录 ID。鼠标操作传入动作、按键或滚动方向和取点方式。主进程另外接收取点，并把动作阶段传给桌宠窗口。文件绝对路径由主进程管理。
 
 实测使用临时桌面中的样例文件。验收先让桌宠按一次性授权整理文件，再确认回收另一份样例并核对回收结果。 [授权面板](images/desktop-file-authorization.png) · [吞下文件的动作帧](images/desktop-file-eating.png)
+
+鼠标验收通过真实系统输入取点，另开应用窗口接收并核对双击、右键、中键、上下和左右滚动及拖放。长按中断时读取系统按键状态，确认提前松键。结果和界面截图随桌面验收产物保存。
 
 ## 参考资料
 
@@ -42,3 +44,6 @@ Electron 主进程只接受本机文件面板的 `desktop-actions:submit`。面�
 2. Microsoft Learn. [IFolderView::GetItemPosition](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifolderview-getitemposition) · [IFolderView::SelectAndPositionItems](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifolderview-selectandpositionitems).
 3. Electron. [shell](https://www.electronjs.org/docs/latest/api/shell).
 4. Apple. [FileManager.moveItem(atPath:toPath:)](https://developer.apple.com/documentation/foundation/filemanager/moveitem%28atpath%3Atopath%3A%29).
+5. Microsoft Learn. [SendInput function](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput).
+6. Apple. [CGEventPost](https://developer.apple.com/documentation/coregraphics/cgeventpost) · [CGRequestPostEventAccess](https://developer.apple.com/documentation/coregraphics/cgrequestposteventaccess()).
+7. X.Org. [XTEST Extension Library](https://www.x.org/docs/Xext/xtestlib.pdf).
