@@ -19,7 +19,7 @@ if (ticket) {
     headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ticket}),
   }).then(response => {
     if (!response.ok) throw Error();
-    location.replace(handoff.get('page') === 'storage' ? '/console/storage' : '/console');
+    location.replace(handoff.get('page') === 'storage' ? '/console/settings?tab=storage' : '/console');
   }).catch(() => {
     notice.textContent = '这次本机登录已过期。请再次双击数字生命 EXE，打开新的控制台窗口。';
   });

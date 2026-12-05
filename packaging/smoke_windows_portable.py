@@ -215,6 +215,10 @@ def main() -> None:
             open_console(python, home, data, origin, "windows-portable-console", acceptance)
             before = request("/console/api/storage/status", {})
             assert Path(before["directory"]).resolve() == original.resolve(), before
+            settings = request("/console/settings", binary=True).decode("utf-8")
+            assert (
+                "<h1>设置</h1>" in settings and 'href="/console/settings?tab=storage"' in settings
+            )
             move = request("/console/api/storage/move", {"path": str(destination)})
             assert move["status"] == "pending"
             wait_for(stopped, "source database did not stop before migration")
@@ -233,6 +237,8 @@ def main() -> None:
             assert request(persona_path)["fields"] == persona["fields"]
             assert request(portrait_path, binary=True) == portrait
             assert request("/console/api/projects")["documents"] == [persisted]
+            settings = request("/console/settings?tab=storage", binary=True).decode("utf-8")
+            assert 'data-settings-tab="storage"' in settings and 'id="storage-move"' in settings
             assert (data / "updates" / "policy.json").read_bytes() == (
                 original / "updates" / "policy.json"
             ).read_bytes()

@@ -43,7 +43,6 @@ PAGES = {
     "server": "服务器管理",
     "scenes": "场景",
     "projects": "项目",
-    "storage": "资料位置",
 }
 SCENE_FILES = {
     "index.html": "text/html",
@@ -85,6 +84,17 @@ class SkillForm(Form):
 
 def scene_root():
     return SCENE if SCENE.is_dir() else SCENE_SOURCE
+
+
+def settings_tabs(*, models: bool, storage_active: bool) -> str:
+    pages = [("/console/settings?tab=storage", "资料位置", storage_active)]
+    if models:
+        pages.insert(0, ("/console/settings", "模型 API", not storage_active))
+    links = []
+    for url, label, active in pages:
+        current = ' aria-current="page"' if active else ""
+        links.append(f'<a href="{url}"{current}>{label}</a>')
+    return f'<nav class="settings-tabs" aria-label="设置分类">{"".join(links)}</nav>'
 
 
 def mount_console(
@@ -175,20 +185,28 @@ def mount_console(
         return view("overview")
 
     @app.get("/console/{page}", include_in_schema=False)
-    def pane(page: str) -> Response:
+    def pane(page: str, tab: str = "") -> Response:
+        if page == "storage" and portable_storage:
+            return RedirectResponse("/console/settings?tab=storage", status_code=302)
         if page in PAGES and page != "overview":
             if page in {"scenes", "projects"} and not settings.life_enabled:
                 raise ApplicationError(404, "not_found")
-            if page == "storage" and not portable_storage:
-                raise ApplicationError(404, "not_found")
             return view(page)
         if page in {"settings", "accounts", "updates"}:
-            if (page in {"settings", "accounts"} and not settings.integrations_enabled) or (
-                page == "updates" and not updates
-            ):
+            available = {
+                "settings": settings.integrations_enabled or portable_storage,
+                "accounts": settings.integrations_enabled,
+                "updates": updates,
+            }
+            if not available[page]:
                 raise ApplicationError(404, "not_found")
+            settings_with_storage = page == "settings" and portable_storage
+            storage_active = settings_with_storage and (
+                tab == "storage" or not settings.integrations_enabled
+            )
+            selected = ' data-settings-tab="storage"' if storage_active else ""
             legacy = ASSETS.joinpath("settings.html").read_text(encoding="utf-8")
-            title = {"settings": "模型设置", "accounts": "账号与会话", "updates": "应用更新"}[page]
+            title = {"settings": "设置", "accounts": "账号与会话", "updates": "应用更新"}[page]
             styles = '<link rel="stylesheet" href="/console/assets/console.css">'
             scripts = '<script defer src="/console/assets/console-shell.js"></script>'
             markup = (
@@ -200,13 +218,21 @@ def mount_console(
                 .replace(
                     "<main>",
                     '<dialog id="console-sidebar" aria-label="控制台侧栏"></dialog>'
-                    f'<main class="console-main" data-console-page="{page}" {flags_text}>',
+                    f'<main class="console-main" data-console-page="{page}" {flags_text}{selected}>',
                 )
                 .replace("<h1>接入与存档</h1>", f"<h1>{title}</h1>")
                 .replace(
                     "<title>数字生命 · 接入与存档</title>", f"<title>{title} · 数字生命</title>"
                 )
             )
+            if settings_with_storage:
+                tabs = settings_tabs(
+                    models=settings.integrations_enabled, storage_active=storage_active
+                )
+                markup = markup.replace("</header>", "</header>" + tabs, 1)
+            if storage_active:
+                panel = ASSETS.joinpath("console-storage.html").read_text(encoding="utf-8")
+                markup = markup.replace('<section id="models"', panel + '<section id="models"', 1)
             if page == "accounts":
                 markup = markup.replace(
                     '<section id="chats"',

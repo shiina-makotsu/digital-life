@@ -72,11 +72,25 @@ def test_storage_settings_require_local_owner_and_reject_existing_files(
     local_console = original / "console"
     local_console.mkdir(parents=True)
     settings = replace(
-        settings, life_enabled=True, local_console_dir=local_console, portable_home=home
+        settings,
+        life_enabled=True,
+        integrations_enabled=True,
+        local_console_dir=local_console,
+        portable_home=home,
     )
     target = tmp_path / "新的角色资料"
     monkeypatch.setattr("digital_life.api.portable_storage.choose_folder", lambda: str(target))
     with start_http(settings) as client:
+        models_page = client.get("/console/settings")
+        assert models_page.status_code == 200
+        assert 'href="/console/settings?tab=storage">资料位置</a>' in models_page.text
+        assert 'id="storage-move"' not in models_page.text
+        storage_page = client.get("/console/settings?tab=storage")
+        assert storage_page.status_code == 200
+        assert "<h1>设置</h1>" in storage_page.text
+        assert 'data-settings-tab="storage"' in storage_page.text
+        assert 'id="storage-move"' in storage_page.text
+        assert client.get("/console/storage").headers["Location"] == "/console/settings?tab=storage"
         endpoint = BASE + "/storage/"
         origin = {"Origin": str(client.base_url).rstrip("/")}
         assert client.post(endpoint + "status", headers=origin).status_code == 401

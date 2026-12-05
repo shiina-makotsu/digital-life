@@ -561,7 +561,7 @@ async function connect(character, token, section) {
       await loadChats();
     } else if (section === "plugins") {
       await loadPlugins();
-    } else {
+    } else if (section === "updates") {
       renderUpdate(await api("/application-updates"), true);
     }
   } catch (error) {
@@ -925,7 +925,7 @@ el("social-pane").addEventListener("toggle", () => {
 if (page.consolePage) document.addEventListener("DOMContentLoaded", async () => {
   const session = await window.consoleSession;
   if (!session) return;
-  const section = {settings: "models", accounts: "chats", updates: "updates"}[page.consolePage];
+  const section = {settings: page.settingsTab || "models", accounts: "chats", updates: "updates"}[page.consolePage];
   void perform(() => connect(session.character_id, null, section));
 }, {once: true});
 

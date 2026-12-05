@@ -7,7 +7,7 @@
   const entries = [
     ['overview', '/console', '◈', '生活总览'],
     ['persona', '/console/persona', '♙', '人设'],
-    ['settings', '/console/settings', '⚙', '模型设置', flags.integrations === '1'],
+    ['settings', '/console/settings', '⚙', '设置', flags.integrations === '1' || flags.portableStorage === '1'],
     ['accounts', '/console/accounts', '♧', '账号与会话', flags.integrations === '1'],
     ['scenes', '/console/scenes', '◇', '场景', flags.presentation === '1'],
     ['projects', '/console/projects', '▤', '项目', flags.presentation === '1'],
@@ -15,7 +15,6 @@
     ['skills', '/console/skills', '✧', 'Skill'],
     ['server', '/console/server', '≋', '服务器管理'],
     ['updates', '/console/updates', '↑', '应用更新', flags.updates === '1'],
-    ['storage', '/console/storage', '▣', '资料位置', flags.portableStorage === '1'],
   ];
   const node = (tag, value, className) => {
     const el = document.createElement(tag);

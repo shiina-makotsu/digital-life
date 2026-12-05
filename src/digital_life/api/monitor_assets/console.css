@@ -233,6 +233,14 @@ progress[data-meter="hunger"]::-webkit-progress-value { background: #d091a1; }
 .settings-shell .masthead h1 { color: var(--ink); font-size: clamp(24px, 3vw, 39px); }
 .settings-shell #notice:empty { display: none; }
 .settings-shell #workspace { margin-top: 17px; }
+.settings-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 0; }
+.settings-tabs a {
+  padding: 8px 13px; border-radius: 9px; border: 1px solid var(--line);
+  background: #fff; color: var(--ink); font-size: 14px; text-decoration: none;
+}
+.settings-tabs a:hover, .settings-tabs a[aria-current="page"] {
+  border-color: #c9b8df; background: var(--lavender); color: #573e75;
+}
 .settings-shell #account-enrollment { margin: 0 0 16px; }
 .account-config-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .console-login {
