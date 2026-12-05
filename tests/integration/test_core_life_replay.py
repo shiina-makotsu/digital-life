@@ -16,7 +16,10 @@ from digital_life.config import (
 from digital_life.contracts import BASELINE
 from digital_life.entrypoints.seed import seed_fixture
 from digital_life.runtime.life import advance_life
+from digital_life.runtime.store import RuntimeTransaction
 from digital_life.runtime.worker import RuntimeWorker
+from digital_life.world.policy import NOODLE_STOCK
+from digital_life.world.room import Room
 
 CHARACTER = f"/v1/characters/{FIXTURE_CHARACTER}"
 OWNER = fixture_header(0)
@@ -64,6 +67,11 @@ def test_core_completes_48h_without_presentation_and_reports_actual_ledger(datab
     )
     with engine.begin() as connection:
         seed_fixture(connection, integrations=True)
+        # 固定两天回放的食材输入，维持各模式的用量与活动对照。
+        pantry = Room.load(RuntimeTransaction(connection, FIXTURE_CHARACTER, START))
+        pantry.inventory.update(instant_noodles=2, water_units=4)
+        pantry.objects["noodles"]["unopened"] = list(NOODLE_STOCK[:2])
+        pantry.save()
         connection.execute(
             text("""
             UPDATE actor_grants SET capabilities = ARRAY['channel.inbound', 'channel.outbound']
