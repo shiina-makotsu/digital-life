@@ -311,9 +311,10 @@ def main() -> None:
                 reveal_console(storage.current())
                 return
             directory = storage.current()
-            if directory == default:
+            legacy_lock = directory == default or (default / ".env").is_file()
+            if legacy_lock:
                 default.mkdir(exist_ok=True)
-                # 旧版 EXE 使用默认目录内的锁。兼容它仍在运行的情况。
+                # 旧版 EXE 只检查默认目录内的锁，迁走资料后仍保护这份备份。
                 if not acquire_lock(default / "application.lock", locks):
                     reveal_console(default)
                     return
@@ -326,7 +327,7 @@ def main() -> None:
                     redirect_stderr(log),
                 ):
                     moved = migrate(storage)
-                if moved == default and directory != default:
+                if moved == default and not legacy_lock:
                     if not acquire_lock(default / "application.lock", locks):
                         reveal_console(default)
                         return

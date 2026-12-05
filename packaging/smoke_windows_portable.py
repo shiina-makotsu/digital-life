@@ -116,10 +116,12 @@ def main() -> None:
     acceptance = ROOT / "dist" / "windows-portable-acceptance"
     acceptance.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="数字生命 portable ") as work:
-        home = Path(work) / "Digital Life"
+        # Runner 的临时目录可能使用 8.3 短名，启动器会显示同一目录的长名。
+        profile = Path(work).resolve()
+        home = profile / "Digital Life"
         data = home / "data"
         original = data
-        destination = Path(work) / "新角色资料 Makotsu"
+        destination = profile / "新角色资料 Makotsu"
         environment = clean_environment(home)
 
         def ready_or_failed():
@@ -212,7 +214,7 @@ def main() -> None:
             )
             open_console(python, home, data, origin, "windows-portable-console", acceptance)
             before = request("/console/api/storage/status", {})
-            assert Path(before["directory"]) == original
+            assert Path(before["directory"]).resolve() == original.resolve(), before
             move = request("/console/api/storage/move", {"path": str(destination)})
             assert move["status"] == "pending"
             wait_for(stopped, "source database did not stop before migration")
@@ -224,9 +226,9 @@ def main() -> None:
             origin = live["origin"]
             request = unlock(origin)
             after = request("/console/api/storage/status", {})
-            assert Path(after["directory"]) == destination
+            assert Path(after["directory"]).resolve() == destination.resolve(), after
             assert after["move"]["status"] == "done"
-            assert Path(after["move"]["source"]) == original
+            assert Path(after["move"]["source"]).resolve() == original.resolve(), after
             assert (data / "postgres16" / "postmaster.pid").read_bytes() != port_info
             assert request(persona_path)["fields"] == persona["fields"]
             assert request(portrait_path, binary=True) == portrait
@@ -248,7 +250,10 @@ def main() -> None:
             request = unlock(start()["origin"])
             assert request("/console/api/projects")["documents"] == [persisted]
             assert request(persona_path)["fields"] == persona["fields"]
-            assert Path(request("/console/api/storage/status", {})["directory"]) == destination
+            assert (
+                Path(request("/console/api/storage/status", {})["directory"]).resolve()
+                == destination.resolve()
+            )
             request("/console/api/application/exit", {})
             wait_for(stopped, "second application did not stop")
             (acceptance / "result.json").write_text(
@@ -271,7 +276,8 @@ def main() -> None:
                 print_startup_logs(directory)
             migration_log = home / "storage-move.log"
             if migration_log.is_file():
-                print(migration_log.read_text(encoding="utf-8", errors="replace"), flush=True)
+                tail = migration_log.read_text(encoding="utf-8", errors="replace")[-7000:]
+                print(tail.encode("ascii", "backslashreplace").decode("ascii"), flush=True)
             wait_for(stopped, "application could not stop", seconds=45)
             raise
 

@@ -88,8 +88,8 @@ def wait_for_state(url: str, token: str, expected: str, process: subprocess.Pope
     raise RuntimeError(f"Expected runtime_status={expected}. Last observation: {last_error}")
 
 
-def wait_for(description, process, condition) -> None:
-    deadline = time.monotonic() + 40
+def wait_for(description, process, condition, *, seconds=40) -> None:
+    deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         if process.poll() is not None:
             break
@@ -446,7 +446,9 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
                         raise RuntimeError(f"The wake command failed: {operation}")
                     return operation["status"] == "succeeded"
 
-                wait_for("wake command completed", combined, wake_succeeded)
+                # 上个运行器释放角色后可能仍在退出。控制面会等启动租约到期再试一次。
+                wake_timeout = int(environment["DL_RUNTIME_LEASE_SECONDS"]) + 15
+                wait_for("wake command completed", combined, wake_succeeded, seconds=wake_timeout)
                 wait_for(
                     "role awake after console wake",
                     combined,
