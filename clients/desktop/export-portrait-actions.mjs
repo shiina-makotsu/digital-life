@@ -9,7 +9,7 @@ const labels = {
   sleeping: '睡觉', phone: '玩手机', cleaning: '打扫', delivery: '拿外卖',
   bed_sleep: '侧躺睡觉', bed_phone: '躺床玩手机',
   bed_desk_computer: '卧室里用电脑', bed_desk_eating: '卧室里用餐',
-  bed_desk_drinking: '卧室里喝水', bed_desk_reading: '卧室里看书',
+  bed_desk_drinking: '卧室里喝水', bed_desk_reading: '卧室里看书', bed_desk_writing: '卧室里写字',
 }
 const data = runInNewContext(player + `
   JSON.stringify([...petClips].map(([id, clip]) => ({

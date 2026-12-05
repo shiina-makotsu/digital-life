@@ -3,7 +3,7 @@
   "version": "0.2.2",
   "private": true,
   "type": "module",
-  "main": "main.js",
+  "main": "entry.js",
   "scripts": {
     "start": "electron .",
     "test": "node --test"

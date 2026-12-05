@@ -151,13 +151,6 @@ jobs:
           path: dist/releases/
           if-no-files-found: error
           overwrite: true
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Windows'
-        with:
-          name: windows-portable-acceptance
-          path: dist/windows-portable-acceptance/
-          if-no-files-found: error
-          overwrite: true
 
   publish:
     name: Publish verified release and notes
@@ -179,10 +172,6 @@ jobs:
           pattern: digital-life-*
           path: dist/releases
           merge-multiple: true
-      - uses: actions/download-artifact@v4
-        with:
-          name: windows-portable-acceptance
-          path: dist/windows-portable-acceptance
       - name: Attach all verified archives
         env:
           GH_TOKEN: ${{ github.token }}
@@ -208,7 +197,5 @@ jobs:
           test -s "dist/releases/$portable"
           test -s "dist/releases/$portable.sha256"
           assets+=("dist/releases/$portable" "dist/releases/$portable.sha256")
-          assets+=("dist/windows-portable-acceptance/windows-portable-console.png")
-          assets+=("dist/windows-portable-acceptance/windows-portable-storage.png")
           gh release create "$tag" "${assets[@]}" --target "$GITHUB_SHA" \
             --title "Digital Life $tag" --latest --notes-file "$notes"

@@ -32,6 +32,7 @@ let sampledAt = performance.now()
 let quietSince = sampledAt
 let motionTimer
 let desktopFileClip
+let displayedActivity = '等待角色状态'
 
 function worldTime(snapshot) {
   const time = new Date(snapshot.world_time)
@@ -69,6 +70,44 @@ function updateMotion(restart = false) {
       motionTimer = setTimeout(updateMotion, Math.ceil(motion.until))
     }
   }
+  const sampledWorldTime = Date.parse(snapshot?.world_time)
+  const currentWorldTime = () => sampledWorldTime + (paused ? 0 : Math.max(0, performance.now() - sampledAt))
+  const noodles = !travelling && !desktopFileClip && !preferredClip
+    ? noodlePhase(snapshot, currentWorldTime()) : null
+  const bedroom = Boolean(snapshot?.scene?.bedroom)
+  const sleepPose = clip === 'bed_sleep' && snapshot?.sleep_phase !== 'awake'
+    ? sleepMotionAt(currentWorldTime() - snapshot.sleep_since, paused || snapshot.sleep_phase !== 'sleeping') : null
+  if (sleepPose?.until) motionTimer = setTimeout(updateMotion, Math.ceil(sleepPose.until))
+  root.dataset.sleepMotion = sleepPose?.name || ''
+  root.dataset.nightAway = String(bedroom && snapshot.activity?.night_trip === true && !travelling)
+  if (noodles) {
+    clip = noodles.key === 'eat' ? petClipFor(snapshot)
+      : bedroom && noodles.key !== 'discard' ? 'bed_desk_writing' : noodles.clip
+    if (!paused && noodles.until > currentWorldTime()) {
+      motionTimer = setTimeout(updateMotion, Math.ceil(noodles.until - currentWorldTime()))
+    }
+  }
+  root.dataset.noodlePhase = noodles?.key || ''
+  root.dataset.noodleProduct = noodles?.product.id || ''
+  root.dataset.noodlePackage = noodles?.product.package || ''
+  if (noodles) {
+    const [base, accent] = noodlePackageStyle(noodles.product)
+    root.style.setProperty('--noodle-pack-base', base)
+    root.style.setProperty('--noodle-pack-accent', accent)
+  }
+  const productLabel = element('noodle-product')
+  productLabel.hidden = !noodles
+  if (noodles && productLabel.textContent !== noodles.product.name) productLabel.textContent = noodles.product.name
+  const activityLabel = element('activity')
+  const label = noodles ? noodles.label : displayedActivity
+  if (activityLabel.textContent !== label) activityLabel.textContent = label
+  pet.setProps(noodles ? (ctx, cursor) => drawNoodleProps(ctx, noodles, {
+    cursor,
+    bedroom,
+    progress: paused ? 0.7 : Math.max(0.08, Math.min(1, (currentWorldTime() - noodles.since) / 1600)),
+  }) : sleepPose ? (ctx, cursor) => drawQuilt(ctx, cursor, sleepPose)
+    : clip === 'bed_desk_writing' ? drawDeskWriting : null,
+  sleepPose?.roll ? (ctx) => rotateSleepingSprite(ctx, sleepPose.roll) : null)
   const frame = pet.select(clip, { restart, still: staticFrame || Boolean(preferredClip && reducedMotion.matches) })
   root.dataset.paused = String(paused)
   pet.setPaused(Boolean(paused))
@@ -102,12 +141,13 @@ function show(value) {
   if (snapshot) {
     if (snapshot.sleep_phase === 'sleeping') activity = '在睡觉'
     else if (snapshot.sleep_phase === 'forced_sleep') activity = '强制休眠'
+    else if (snapshot.activity?.night_trip) activity = '夜起去洗手间'
     else if (snapshot.activity) {
       const label = activities.get(snapshot.activity.kind) || `活动 · ${snapshot.activity.kind}`
       activity = past[snapshot.activity.status] ? `${label} · ${past[snapshot.activity.status]}` : label
     } else activity = root.dataset.surface === 'desktop-preview' ? '在桌面休息' : '正在休息'
   }
-  element('activity').textContent = activity
+  displayedActivity = activity
   const game = snapshot?.activity?.game
   const board = element('wall-game')
   board.hidden = !['wallpaper', 'desktop-preview'].includes(root.dataset.surface) || !game || snapshot.sleep_phase !== 'awake'

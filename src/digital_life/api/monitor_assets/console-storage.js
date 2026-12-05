@@ -5,6 +5,7 @@
   const choose = document.querySelector('#storage-choose');
   const start = form.querySelector('button[type="submit"]');
   const current = document.querySelector('#storage-current');
+  const program = document.querySelector('#storage-program');
   const result = document.querySelector('#storage-result');
   const errors = {
     storage_current_unavailable: '当前资料目录不可用。请确认保存资料的磁盘已连接。',
@@ -73,8 +74,9 @@
     lock(true);
     panel.hidden = false;
     try {
-      const {directory, move} = await call('status');
+      const {directory, program_directory, move} = await call('status');
       current.value = directory;
+      program.value = program_directory;
       if (move?.status === 'pending') {
         migrating();
         return;

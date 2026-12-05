@@ -6,6 +6,8 @@ const sceneRoot = document.documentElement
 const sceneViewport = document.getElementById('scene-viewport')
 const scenePlane = document.getElementById('scene-plane')
 const sceneMonitors = document.getElementById('scene-monitors')
+const sceneScreen = document.getElementById('scene-screen')
+const bedroomFixtures = document.getElementById('bedroom-fixtures')
 const overview = document.getElementById('scene-overview')
 const overviewImage = document.getElementById('scene-overview-image')
 const overviewMonitors = document.getElementById('scene-overview-monitors')
@@ -18,6 +20,7 @@ const cameras = {
   desk: { x: 0.04, y: 0.24, size: 0.57 },
 }
 const bedroomPeriods = new Set(['dawn', 'day', 'dusk', 'night'])
+const bedroomDoor = { x: 6, y: 92 }
 let sceneLayout = null
 let sceneImageReady
 let requestedImage
@@ -53,6 +56,37 @@ function point(anchor, bounds) {
   }
 }
 
+function avatarPoint(layout, bounds) {
+  if (layout.nightTrip) return point(bedroomDoor, bounds)
+  const anchor = layout.anchors[layout.anchor] || layout.anchors.center
+  // 打字时坐近桌面，让已有的键盘和双手对齐。
+  return point(layout.bedroom?.computer_on ? { x: anchor.x - 0.2, y: anchor.y - 9.2 } : anchor, bounds)
+}
+
+function updateDeskScreen(bedroom, activity) {
+  const powered = Boolean(bedroom?.computer_on)
+  sceneMonitors.hidden = overviewMonitors.hidden = sceneScreen.hidden = !powered
+  if (!powered) return
+  const game = activity?.game
+  const title = document.createElement('strong')
+  title.textContent = game ? '内置游戏' : activity?.kind === 'maintain_server' ? '服务器管理' : '项目笔记'
+  if (!game) {
+    const lines = document.createElement('small')
+    lines.textContent = activity?.kind === 'maintain_server' ? '运行状态' : '项目资料'
+    sceneScreen.replaceChildren(title, lines)
+    return
+  }
+  const lanes = document.createElement('ol')
+  for (let index = 0; index < 3; index++) {
+    const lane = document.createElement('li')
+    lane.dataset.mark = index === game.lane ? 'player' : index === game.blocked_lane ? 'blocked' : ''
+    lanes.append(lane)
+  }
+  const frame = document.createElement('small')
+  frame.textContent = String(game.frame)
+  sceneScreen.replaceChildren(title, lanes, frame)
+}
+
 function placeSceneAvatar() {
   if (!sceneLayout) return
   const camera = activeCamera()
@@ -67,7 +101,7 @@ function placeSceneAvatar() {
     width: bounds.planeWidth + 'px', height: bounds.planeHeight + 'px',
     left: bounds.planeLeft + 'px', top: bounds.planeTop + 'px',
   })
-  Object.assign(sceneAvatar.style, point(anchor, bounds), {
+  Object.assign(sceneAvatar.style, avatarPoint(sceneLayout, bounds), {
     width: Math.min(bounds.planeWidth * scale / 100, bounds.height * 0.82) + 'px',
   })
   overview.hidden = !bedroom || (camera === 'full' && !preferOverview)
@@ -91,13 +125,15 @@ function sceneIsWalking() {
 function walkTo(previous, onArrival) {
   const old = sceneMovement
     ? { left: getComputedStyle(sceneAvatar).left, top: getComputedStyle(sceneAvatar).top }
-    : point(previous.anchors[previous.anchor], imageBounds('full'))
+    : avatarPoint(previous, imageBounds('full'))
   sceneMovement?.cancel()
   const bounds = imageBounds('full')
-  const destination = point(sceneLayout.anchors[sceneLayout.anchor], bounds)
+  const destination = avatarPoint(sceneLayout, bounds)
   // 电脑桌和床之间先经过走道，靠近之后才切到动作视图。
   const path = [old]
-  if ([previous.anchor, sceneLayout.anchor].every(anchor => anchor === 'desk' || anchor === 'rest')) {
+  if (previous.nightTrip || sceneLayout.nightTrip) {
+    path.push(point({ x: 54, y: 86 }, bounds))
+  } else if ([previous.anchor, sceneLayout.anchor].every(anchor => anchor === 'desk' || anchor === 'rest')) {
     path.push(point({ x: 54, y: 77 }, bounds))
   }
   path.push(destination)
@@ -157,19 +193,22 @@ function drawScene(value, { animate = false, onArrival = () => {} } = {}) {
   sceneLayout = {
     ...scene, bedroom, dimensions: bedroom ? bedroomDimensions : scene.asset,
     anchor: bedroom?.anchor || sceneRoot.dataset.place || 'center',
+    nightTrip: Boolean(bedroom && snapshot.activity?.night_trip),
   }
   const sameBedroom = bedroom && previous?.bedroom && previous.revision === scene.revision
   if (!sameBedroom || !animate) {
     sceneMovement?.cancel()
     sceneMovement = undefined
   }
-  if (animate && sameBedroom && previous.anchor !== sceneLayout.anchor) walkTo(previous, onArrival)
+  if (animate && sameBedroom && (previous.anchor !== sceneLayout.anchor || previous.nightTrip !== sceneLayout.nightTrip)) {
+    walkTo(previous, onArrival)
+  }
   sceneViewport.hidden = false
   const brightness = bedroom ? bedroom.brightness / 100 : 1
   sceneView.style.setProperty('--scene-brightness', String(brightness))
   sceneRoot.dataset.bedroomLight = bedroom?.lamp_on ? 'night-lamp' : period
-  sceneMonitors.hidden = !bedroom?.computer_on
-  overviewMonitors.hidden = sceneMonitors.hidden
+  bedroomFixtures.hidden = !bedroom
+  updateDeskScreen(bedroom, snapshot.activity)
   placeSceneAvatar()
   if (!imageUrl) return Promise.resolve(false)
 

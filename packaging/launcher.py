@@ -360,6 +360,8 @@ def sync_desktop(
         )
         if PORTABLE and environment.get("DL_LOCAL_CONSOLE_DIR"):
             desktop_env["DL_LOCAL_CONSOLE_DIR"] = environment["DL_LOCAL_CONSOLE_DIR"]
+            desktop_env["DL_DESKTOP_PROFILE"] = str(DESKTOP_RUNTIME / f"{surface}-profile")
+            desktop_env["DOTNET_BUNDLE_EXTRACT_BASE_DIR"] = str(DESKTOP_RUNTIME / "native")
         if surface == "desktop" and environment.get("DL_FIXTURE_DESKTOP_TOKEN"):
             desktop_env["DL_FIXTURE_DESKTOP_TOKEN"] = environment["DL_FIXTURE_DESKTOP_TOKEN"]
         # 桌面进程只收到自己需要的令牌。用户从托盘退出后，本次运行不自动重开。
@@ -395,6 +397,7 @@ def start(
     headless: bool,
     channel_config: str | None,
     console_ready=None,
+    open_browser=None,
     stop_requested=None,
 ) -> None:
     environment = desktop_environment()
@@ -444,6 +447,8 @@ def start(
     desktop_processes = {}
     desktop_revisions = {}
     updater = None
+    console_host = None
+    local_console = environment.get("DL_LOCAL_CONSOLE_DIR") if PORTABLE else None
     try:
         services["api"] = spawn(entrypoint("api"), environment)
         until = time.monotonic() + 30
@@ -475,7 +480,20 @@ def start(
             stop_via_pipe=True,
         )
         print(f"Digital Life console: {origin}/console", flush=True)
-        if console_ready is not None:
+        if console_ready is not None and local_console:
+            console_env = {
+                key: value
+                for key, value in environment.items()
+                if key.upper() in DESKTOP_SYSTEM_ENV or key.startswith("LC_")
+            }
+            console_env.update(
+                DL_DESKTOP_SURFACE="console",
+                DL_DESKTOP_URL=origin,
+                DL_DESKTOP_SUPERVISOR_PID=str(os.getpid()),
+                DL_LOCAL_CONSOLE_DIR=local_console,
+                DL_PORTABLE_ENTRY_EXE=environment.get("DL_PORTABLE_ENTRY_EXE", ""),
+            )
+            console_host = spawn([str(ROOT / info["desktop"]["executable"])], console_env)
             console_ready(origin)
         elif not headless:
             try:
@@ -483,7 +501,6 @@ def start(
             except (OSError, webbrowser.Error):
                 pass  # 无本机默认浏览器时，仍可通过已输出的地址打开控制台。
         previous_error = None
-        local_console = environment.get("DL_LOCAL_CONSOLE_DIR") if PORTABLE else None
         while True:
             if local_console:
                 directory = Path(local_console)
@@ -495,7 +512,19 @@ def start(
                     pass
                 else:
                     if console_ready is not None:
+                        if console_host is None or console_host.poll() is not None:
+                            (directory / "window.stop").unlink(missing_ok=True)
+                            console_host = spawn(
+                                [str(ROOT / info["desktop"]["executable"])], console_env
+                            )
                         console_ready(origin)
+                try:
+                    (directory / "open-browser").unlink()
+                except FileNotFoundError:
+                    pass
+                else:
+                    if open_browser is not None:
+                        open_browser(origin)
             channel = services.get("channel")
             if channel and channel.poll() is not None:
                 print(
@@ -530,6 +559,8 @@ def start(
                         previous_error = str(error)
             time.sleep(1)
     finally:
+        if console_host is not None:
+            finish(console_host, stop_file=Path(local_console) / "window.stop")
         for surface, process in desktop_processes.items():
             finish(process, stop_file=DESKTOP_RUNTIME / f"{surface}.stop")
         children = [*services.values(), *([updater] if updater is not None else [])]

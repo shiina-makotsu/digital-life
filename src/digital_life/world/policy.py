@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 
 @dataclass(frozen=True)
@@ -80,10 +80,34 @@ DAILY_ROUTINES = {
     "stretch": "已完成一组拉伸",
     "short_rest": "已结束午间小憩",
 }
+NIGHT_BATHROOM_PREFIX = "bathroom:night:"
+WAKE_HOUR = 7
+
+NOODLE_PRODUCTS = {
+    product_id: {
+        "id": product_id,
+        "name": name,
+        "package": package,
+        "drain": drain,
+        "sachet": sachet,
+    }
+    for product_id, name, package, drain, sachet in (
+        ("master-kong-pickled-mustard", "康师傅老坛酸菜牛肉面", "bag", False, True),
+        ("indomie-mi-goreng", "Indomie 原味捞面", "bag", True, True),
+        ("nissin-demae-sesame", "日清出前一丁麻油风味", "bag", False, True),
+        ("nissin-cup-seafood", "日清合味道海鲜风味", "cup", False, False),
+        ("unif-tang-tonkotsu", "统一汤达人日式豚骨拉面", "bowl", False, True),
+        ("unif-tomato-beef", "统一茄皇阳光番茄牛肉面", "bowl", False, True),
+        ("jinmailang-braised-beef", "今麦郎一桶半红烧牛肉面", "bowl", False, True),
+        ("nissin-ufo-beef", "日清 U.F.O. 飞碟炒面铁板牛肉风味", "tray", True, True),
+    )
+}
+NOODLE_STOCK = tuple(NOODLE_PRODUCTS)
+
 
 INITIAL_INVENTORY = {
-    "instant_noodles": 2,
-    "water_units": 4,
+    "instant_noodles": len(NOODLE_STOCK),
+    "water_units": len(NOODLE_STOCK) + 2,
     "hot_water": 0,
     "ready_noodles": 0,
     "tea_leaves": 1,
@@ -104,6 +128,7 @@ INITIAL_PROJECT = {
     "checkpoints": [],
 }
 INITIAL_OBJECTS = {
+    "noodles": {"unopened": list(NOODLE_STOCK), "prepared": [], "activities": {}},
     "walk_day": None,
     "coffee": None,
     "read_page": 1,
@@ -121,6 +146,9 @@ INITIAL_OBJECTS = {
     "cat": None,
     "daily_routines": None,
     "last_water_day": None,
+    "last_bedtime_water_day": None,
+    "drinks": (),
+    "last_bathroom_at": None,
 }
 
 
@@ -129,7 +157,12 @@ def has_materials(inventory: dict, activity: str) -> bool:
 
 
 def sleep_period(local: datetime) -> bool:
-    return local.hour >= 23 or local.hour < 7
+    return local.hour >= 23 or local.hour < WAKE_HOUR
+
+
+def next_morning(local: datetime) -> datetime:
+    morning = local.replace(hour=WAKE_HOUR, minute=0, second=0, microsecond=0)
+    return morning if local < morning else morning + timedelta(days=1)
 
 
 def draft_due(project: dict, day: str) -> bool:
@@ -206,6 +239,13 @@ def choose_primary(
     ):
         return "stretch"
 
+    if (
+        hour == 22
+        and 20 <= local.minute < 56
+        and objects["last_bedtime_water_day"] != day
+        and allows("drink_water")
+    ):
+        return "drink_water"
     if draft_due(room.project, day) and allows("draft"):
         return "draft"
     if 15 <= local.hour < 17 and objects.get("last_water_day") != day and allows("drink_water"):

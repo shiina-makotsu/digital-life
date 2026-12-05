@@ -1,12 +1,45 @@
 """单房间中可执行、可重复回放的本地物件操作。"""
 
-from digital_life.world.policy import MODEL_KIT_STEPS
+from digital_life.world.policy import MODEL_KIT_STEPS, NOODLE_PRODUCTS, NOODLE_STOCK
 
 PHONE_APPS = (
     ("notebook", "查看本地便签", "便签"),
     ("reading_list", "查看虚拟阅读清单", "阅读清单"),
     ("calendar", "查看本地作息日历", "作息日历"),
 )
+
+
+def noodle_product(product_id: str | None) -> dict:
+    return NOODLE_PRODUCTS.get(product_id) or NOODLE_PRODUCTS[NOODLE_STOCK[0]]
+
+
+def expand_noodle_stock(inventory: dict, objects: dict) -> None:
+    # 存档没有逐款库存时，保留已有数量，再把新增口味和相应水量补入一次。
+    stock = objects.get("noodles") or {"prepared": [], "activities": {}}
+    legacy = NOODLE_STOCK[:2]
+    remaining = min(inventory["instant_noodles"], len(legacy))
+    first = stock.pop("opened", 0) % len(legacy)
+    unopened = [legacy[(first + index) % len(legacy)] for index in range(remaining)]
+    new_products = NOODLE_STOCK[len(legacy) :]
+    stock["unopened"] = [*unopened, *new_products]
+    objects["noodles"] = stock
+    inventory["instant_noodles"] += len(new_products)
+    inventory["water_units"] += len(new_products)
+
+
+def start_noodles(objects: dict, activity: dict) -> None:
+    stock = objects["noodles"]
+    shelf = stock["unopened"] if activity["kind"] == "prepare_noodles" else stock["prepared"]
+    product_id = shelf.pop(0) if shelf else NOODLE_STOCK[0]
+    stock["activities"][activity["activity_id"]] = product_id
+
+
+def finish_noodles(objects: dict, activity: dict) -> dict:
+    stock = objects["noodles"]
+    product = noodle_product(stock["activities"].pop(activity["activity_id"], None))
+    if activity["kind"] == "prepare_noodles":
+        stock["prepared"].append(product["id"])
+    return product
 
 
 def start_device(objects: dict, activity: dict) -> dict:

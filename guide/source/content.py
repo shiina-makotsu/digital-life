@@ -1,5 +1,5 @@
 GROUPS = [
-    ("start", "快速上手", "选对安装包，找到控制台，保存你的角色资料。"),
+    ("start", "快速上手", "选择发布包，打开控制台，查看角色资料位置。"),
     ("character", "角色与桌面", "从人设和动作，到桌宠、场景和系统壁纸。"),
     ("conversation", "模型与聊天", "按需配置模型、开放会话，查看回执与记忆来源。"),
     ("engineering", "运行与维护", "理解角色为什么这样行动，查看回放、接口和恢复步骤。"),
@@ -233,7 +233,7 @@ topic(
         ("选择系统", "按操作系统与处理器选择发行包。Mac 要区分 Apple 芯片与 Intel。"),
         (
             "启动应用",
-            "Windows EXE 自带运行环境和 PostgreSQL。ZIP 按命令准备 Python 3.12 与 PostgreSQL 16。",
+            "双击 Windows EXE 后，应用在同一目录创建运行文件和资料，并打开独立窗口。ZIP 部署使用 Python 3.12 与 PostgreSQL 16。",
         ),
         (
             "打开控制台",
@@ -269,7 +269,7 @@ topic(
     ["storage", "persona", "projects", "channels"],
     picture="console",
     notes=[
-        "便携 EXE 使用一次性本机凭据进入控制台。ZIP 或服务器部署通过 /login 输入所有者令牌与角色 ID。",
+        "便携 EXE 的独立窗口与浏览器使用同一套控制台。ZIP 或服务器部署通过 /login 输入所有者令牌与角色 ID。",
         "服务器可用 start --headless。需要 HTTPS 访问时，配置 DL_CONSOLE_ORIGIN，并将控制台与 /bridge 转发给同一服务。{ref:caddy}",
     ],
 )
@@ -279,7 +279,7 @@ topic(
     "start",
     "docs/web-console.md",
     "迁移角色资料",
-    "Windows 便携版 v0.12.2 在「设置 → 资料位置」里更换角色资料目录。",
+    "Windows 便携版在「设置 → 资料位置」显示程序和资料目录，并支持迁移角色资料。",
     [
         ("进入资料位置", "打开控制台侧栏 → 设置 → 资料位置。确认当前保存位置。"),
         ("选择空文件夹", "选择本机空目录，或输入新文件夹的完整路径。"),
@@ -291,9 +291,7 @@ topic(
     ],
     ["install", "console", "operations"],
     picture="storage",
-    notes=[
-        "默认资料目录为 %LOCALAPPDATA%\\DigitalLife\\data。移动 EXE 文件本身与迁移角色资料是两项不同操作。"
-    ],
+    notes=["新便携目录默认使用 EXE 旁的 data/。移动整个应用目录可以同时移动默认保存的资料。"],
 )
 
 topic(
@@ -664,31 +662,19 @@ topic(
 topic(
     "channel-test",
     "conversation",
-    "docs/telegram-onebot-acceptance.md",
-    "双渠道验收与排查",
-    "准备一只专用测试 Bot 和已登录测试 QQ 的 OneBot 网关，各选一个授权测试群和私聊。",
+    "docs/channel-connectors.md",
+    "Telegram 与 OneBot 连接状态",
+    "用连接器状态判断账号、回调地址和 WebSocket 连接是否就绪。",
     [
         (
             "核对连接",
-            "用 --check 看本机诊断。OneBot 检查账号和 socket 角色，Telegram 检查轮询与 webhook 是否冲突。{ref:onebot-ws}{ref:telegram}",
+            "用 --check 查看本机诊断。OneBot 检查账号和 socket 角色，Telegram 检查轮询与 webhook。{ref:onebot-ws}{ref:telegram}",
         ),
-        (
-            "先试普通回复",
-            "保持主动发言关闭。各发一条带时间的文字，核对原会话、存档和平台回执。{ref:telegram-groups}",
-        ),
-        (
-            "验收撤权与重连",
-            "关闭其中一个测试会话检查隔离，再重连网关。故障段开始时间只在证据支持时更新。",
-        ),
-        (
-            "单验主动发言",
-            "授权参与测试的会话，以明确约定发起计划，核对延期、冷却和递送结果。",
-            "social",
-        ),
+        ("查看会话", "在账号与会话页开放指定会话，查看直接回复和递送回执。{ref:telegram-groups}"),
+        ("主动发言", "直接回复正常后，可为指定会话单独开启主动发言。", "social"),
     ],
     ["channels", "archive", "operations"],
     command=("连接器状态检查", "./run.sh channel --config channel.local.toml --check"),
-    notes=["仓库截图和自动测试使用模拟平台回包。部署后要用自己的授权测试账号核对平台端效果。"],
 )
 
 topic(
@@ -773,8 +759,8 @@ topic(
 topic(
     "core",
     "engineering",
-    "docs/core-readiness.md",
-    "核心架构与验收状态",
+    "README.md",
+    "核心架构",
     "接入服务负责收件和递送，角色运行器负责生活。两者通过持久化状态与事件协调。",
     [
         ("接入服务", "提供消息、控制、SSE 和递送接口。角色停止时仍可收件。", "channels"),
@@ -784,18 +770,12 @@ topic(
             "room-life",
         ),
         ("数据库与回执", "保存活动修订、真实操作结果、消息授权和账本。", "memory"),
-        (
-            "跨平台验收",
-            "先做合成回放和隔离恢复，再从授权真实账号与计费模型验证各自效果。",
-            "core-replay",
-        ),
     ],
     ["core-replay", "plugins", "operations", "requirements"],
     outputs=[
         ("项目基线 JSON", "schemas/project-baseline.v1.json"),
         ("OpenAPI 接口", "schemas/openapi.v1.json"),
     ],
-    notes=["跑完两天模拟生活、查看真实平台收件、测量正式模型费用，是三个各自可验证的结果。"],
 )
 
 topic(
@@ -827,29 +807,16 @@ topic(
 topic(
     "core-replay",
     "engineering",
-    "docs/core-replay.md",
-    "48 小时回放与模型消耗",
-    "同一批合成来信和生活输入在四个运行模式中重放，比较睡眠、检查点与本地模拟用量。",
+    "docs/room-behavior.md",
+    "运行模式与模型消耗",
+    "角色利用本地规则和场景回执做决定，按所选模式和预算调用模型。",
     [
-        ("固定输入", "从角色时区的 09:00 开始，按十分钟步长回放两天，桌宠和壁纸保持关闭。"),
-        ("对照生活结果", "每种模式都有两次完整夜间睡眠、五个项目检查点和十二条合成来信。"),
-        (
-            "对照消耗",
-            "只在候选会产生不同的社交结果时才请求模型。下方用量与 Markdown 使用同一份经过回放核对的基线。",
-        ),
-        (
-            "复测正式用量",
-            "测试账单来自本地替身，实际计费、缓存命中和平台延迟依部署测量。",
-            "model-settings",
-        ),
+        ("使用本地规则", "作息、身体、虚拟设备和内置游戏都能在本地推进。", "room-life"),
+        ("选择运行模式", "按需、常规和节能模式可使用本地快路径。仅大脑模式暂停内置游戏。"),
+        ("配置模型预算", "正式调用按部署的模型、缓存命中与预算计算。", "model-settings"),
     ],
     ["room-life", "core", "requirements"],
-    picture="replay",
     widget="replay",
-    command=(
-        "运行固定回放",
-        "uv run --locked pytest -q -s tests/integration/test_core_life_replay.py tests/integration/test_world_w3.py",
-    ),
 )
 
 topic(
@@ -996,6 +963,21 @@ topic(
 
 
 RELEASES = [
+    (
+        "0.12.4",
+        "便携目录、独立窗口与泡面动作",
+        "Windows 便携包使用 EXE 同目录的运行文件和资料，直接打开软件窗口。",
+        [
+            ("双击启动", "放到可写文件夹，首次运行会创建程序和资料目录。", "install"),
+            ("查看目录", "在设置里查看资料位置，也可以为当前 EXE 创建快捷方式。", "storage"),
+            (
+                "查看房间活动",
+                "角色按库存开封袋、杯、碗和飞碟盒。汤面保留汤底，干捞面和 U.F.O. 沥水后拌料。",
+                "room-life",
+            ),
+        ],
+        "install",
+    ),
     (
         "0.12.3",
         "聊天收尾、证据和角色工作区",

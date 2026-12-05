@@ -7,6 +7,7 @@
   <title>数字生命 · 房间</title>
   <link rel="stylesheet" href="room.css">
   <script src="pet.js" defer></script>
+  <script src="noodles.js" defer></script>
   <script src="activity-labels.js" defer></script>
   <script src="scenes.js" defer></script>
   <script src="room.js" defer></script>
@@ -26,7 +27,13 @@
       <div id="scene-viewport" aria-hidden="true" hidden>
         <div id="scene-plane">
           <img id="scene-image" alt="" hidden>
-          <div id="scene-monitors" class="scene-monitors" hidden><span></span><span></span></div>
+          <div id="scene-monitors" class="scene-monitors" hidden>
+            <span></span><span></span>
+            <div id="scene-screen" class="scene-screen" hidden></div>
+          </div>
+          <div id="bedroom-fixtures" class="bedroom-fixtures" hidden>
+            <i class="bedroom-kettle"></i><i class="bedroom-bin"></i><i class="bedroom-noodle-wrapper"></i>
+          </div>
         </div>
       </div>
       <div class="desktop-preview-dock" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
@@ -41,6 +48,7 @@
       <span id="preview-label" role="status" hidden></span>
       <div class="activity">
         <p id="activity">等角色状态</p>
+        <small id="noodle-product" hidden></small>
         <small id="world-time"></small>
       </div>
       <span id="desktop-file-tap" class="desktop-file-tap" aria-hidden="true" hidden></span>

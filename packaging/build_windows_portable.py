@@ -155,7 +155,12 @@ def verify_staged_startup(stage: Path, python: Path, postgres: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="数字生命 stage ") as work:
         home = Path(work)
         data = home / "data"
-        environment = clean_environment(home)
+        environment = {**clean_environment(home / "local-app-data"), "DL_PORTABLE_HOME": str(home)}
+        updates = data / "updates"
+        updates.mkdir(parents=True)
+        (updates / "policy.json").write_text(
+            '{"automatic_check":false,"automatic_update":false}', encoding="utf-8"
+        )
         binaries = stage / "runtime" / "postgresql" / "bin"
         for name in ("initdb.exe", "postgres.exe", "pg_ctl.exe"):
             program = binaries / name

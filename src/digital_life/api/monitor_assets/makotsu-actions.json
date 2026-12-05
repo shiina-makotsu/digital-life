@@ -140,6 +140,22 @@
     ]
   },
   {
+    "id": "bed_desk_writing",
+    "name": "卧室里写字",
+    "asset": "bedroom-desk.webp",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 0,
+    "durations": [
+      520,
+      380,
+      420,
+      620
+    ]
+  },
+  {
     "id": "eating",
     "name": "吃东西",
     "asset": "bedroom-desk.webp",

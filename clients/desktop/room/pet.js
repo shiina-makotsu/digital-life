@@ -19,7 +19,7 @@ const atlasRows = {
 
 const bedroomDeskClips = {
   use_computer: 'bed_desk_computer', game: 'bed_desk_computer',
-  draft: 'bed_desk_computer', maintain_server: 'bed_desk_computer',
+  draft: 'bed_desk_writing', maintain_server: 'bed_desk_computer',
   eat_meal: 'bed_desk_eating', eat_noodles: 'bed_desk_eating',
   drink_water: 'bed_desk_drinking', drink_tea: 'bed_desk_drinking', drink_coffee: 'bed_desk_drinking',
   read: 'bed_desk_reading',
@@ -50,6 +50,9 @@ for (const [row, name] of ['computer', 'eating', 'drinking', 'reading'].entries(
     frameDurations: [980, 670, 420, 710], fill: 0.8, anchor: 0.67,
   })
 }
+petClips.set('bed_desk_writing', {
+  ...petClips.get('bed_desk_computer'), frameDurations: [520, 380, 420, 620],
+})
 // 通用用餐和卧室用餐共用空手帧。各显示环境保留自己的落点和大小。
 petClips.set('eating', { ...petClips.get('bed_desk_eating'), fill: 0.69, anchor: 0.965 })
 for (const [sheet, names] of Object.entries(atlasRows)) {
@@ -143,6 +146,109 @@ function petClipFor(snapshot) {
   return 'idle'
 }
 
+function drawDeskWriting(ctx, cursor) {
+  const tip = [53 + 3 * (cursor % 3), 151 - (cursor % 2)]
+  ctx.save()
+  ctx.lineCap = 'round'
+  ctx.strokeStyle = '#514055'
+  ctx.lineWidth = 1
+  for (const y of [148, 151, 154]) {
+    ctx.beginPath()
+    ctx.moveTo(49, y)
+    ctx.lineTo(62, y - 1)
+    ctx.stroke()
+  }
+  ctx.beginPath()
+  ctx.moveTo(...tip)
+  ctx.lineTo(77 + cursor % 2, 169)
+  ctx.strokeStyle = '#4e335a'
+  ctx.lineWidth = 3
+  ctx.stroke()
+  ctx.restore()
+}
+
+const sleepBreathing = [
+  { name: 'rest', duration: 16000 },
+  { name: 'turn', duration: 2600 },
+  { name: 'wrapped', duration: 52000 },
+  { name: 'toss', duration: 4300 },
+  { name: 'rest', duration: 150000 },
+]
+const sleepMotionDuration = sleepBreathing.reduce((total, phase) => total + phase.duration, 0)
+
+function sleepMotionAt(elapsed, still = false) {
+  if (still || !Number.isFinite(elapsed)) return { name: 'rest', roll: 0, pull: 0 }
+  const time = Math.max(0, elapsed)
+  const direction = Math.floor(time / sleepMotionDuration) % 2 === 0 ? 1 : -1
+  let offset = time % sleepMotionDuration
+  for (const { name, duration } of sleepBreathing) {
+    if (offset >= duration) {
+      offset -= duration
+      continue
+    }
+    const progress = offset / duration
+    const moving = name === 'turn' || name === 'toss'
+    const settled = (1 - Math.cos(progress * Math.PI)) / 2
+    const roll = name === 'rest' ? 0 : name === 'wrapped' ? 1
+      : name === 'turn' ? settled : 1 - settled + Math.sin(progress * Math.PI * 4) * Math.sin(progress * Math.PI)
+    return {
+      name,
+      roll: direction * roll,
+      pull: name === 'rest' ? 0 : name === 'wrapped' ? 1 : name === 'turn' ? settled : 1 - settled,
+      until: moving ? Math.min(65, duration - offset) : duration - offset,
+    }
+  }
+}
+
+function rotateSleepingSprite(ctx, roll) {
+  ctx.translate(67 + roll * 5, 166 - Math.abs(roll) * 3)
+  ctx.rotate(roll * 0.16)
+  ctx.translate(-67, -166)
+}
+
+function drawQuilt(ctx, cursor, { roll, pull }) {
+  const edge = 105 - pull * 22 + roll * 4
+  const crest = 172 - pull * 15 + (cursor % 3) * 0.7
+  const hem = 219 + roll * 3
+  ctx.save()
+  ctx.lineJoin = 'round'
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  ctx.moveTo(edge, crest)
+  ctx.bezierCurveTo(127, crest - 16, 152, 171 - roll * 7, 169, 183 - roll * 5)
+  ctx.bezierCurveTo(188, 182, 223, 193, 237, 207 + roll * 2)
+  ctx.quadraticCurveTo(246, hem + 7, 214, hem + 10)
+  ctx.bezierCurveTo(172, hem + 13, 128, 225, edge + 8, crest + 42)
+  ctx.quadraticCurveTo(edge - 6, crest + 21, edge, crest)
+  const cloth = ctx.createLinearGradient(130, crest, 192, hem + 14)
+  cloth.addColorStop(0, '#a798bd')
+  cloth.addColorStop(0.36, '#8476a1')
+  cloth.addColorStop(1, '#4b415f')
+  ctx.fillStyle = cloth
+  ctx.fill()
+  ctx.strokeStyle = '#5e5272'
+  ctx.lineWidth = 2
+  ctx.stroke()
+  ctx.clip()
+  ctx.strokeStyle = '#d4c3de65'
+  ctx.lineWidth = 2.6
+  ctx.beginPath()
+  ctx.moveTo(edge + 4, crest - 2)
+  ctx.quadraticCurveTo(edge, crest + 18, edge + 13, crest + 44)
+  ctx.moveTo(edge + 14, crest + 9)
+  ctx.bezierCurveTo(139, crest + 3, 171, 194 - roll * 4, 188, hem + 12)
+  ctx.stroke()
+  ctx.strokeStyle = '#3e344e55'
+  ctx.lineWidth = 2
+  ctx.beginPath()
+  ctx.moveTo(148, crest + 5)
+  ctx.quadraticCurveTo(186, 186 - roll * 7, 210, hem + 10)
+  ctx.moveTo(173, crest + 10)
+  ctx.quadraticCurveTo(211, 192, 231, hem + 10)
+  ctx.stroke()
+  ctx.restore()
+}
+
 function canUseEverydayMotion(snapshot) {
   return snapshot?.sleep_phase === 'awake' && snapshot.activity?.status !== 'running'
 }
@@ -155,6 +261,8 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
   let cursor = 0
   let timer
   let paused = true
+  let props
+  let transform
 
   function load(name) {
     if (!images.has(name)) {
@@ -182,8 +290,12 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
     const drawnW = width * scale
     const drawnH = height * scale
     ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.save()
+    if (transform) transform(ctx)
     ctx.drawImage(sprite, x, y, width, height,
       (canvas.width - drawnW) / 2, 210.5 - clip.anchor * drawnH, drawnW, drawnH)
+    ctx.restore()
+    if (props) props(ctx, cursor)
     canvas.dataset.frame = String(cursor)
   }
 
@@ -235,5 +347,11 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
     else schedule()
   }
 
-  return { select, setPaused }
+  function setProps(drawProps, spriteTransform) {
+    props = drawProps
+    transform = spriteTransform
+    if (current) draw()
+  }
+
+  return { select, setPaused, setProps }
 }

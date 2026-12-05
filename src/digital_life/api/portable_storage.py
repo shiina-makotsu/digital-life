@@ -76,7 +76,13 @@ def mount_portable_storage(app: FastAPI, sessions: ConsoleSessions, require_sess
     @app.post("/console/api/storage/status", **route)
     def status() -> JSONResponse:
         try:
-            return JSONResponse(storage.status(), headers={"Cache-Control": "no-store"})
+            return JSONResponse(
+                {
+                    **storage.status(),
+                    "program_directory": str(sessions.settings.portable_app_dir or home),
+                },
+                headers={"Cache-Control": "no-store"},
+            )
         except (OSError, ValueError, StorageError) as error:
             raise ApplicationError(409, "storage_current_unavailable") from error
 

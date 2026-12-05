@@ -1,17 +1,21 @@
 """Browser shell and owner-only views over the committed character state."""
 
 import re
+from datetime import datetime
 from importlib.metadata import version
 from importlib.resources import files
 from pathlib import Path
 from typing import Annotated
+from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import Field, StringConstraints
 from sqlalchemy import text
 
+from digital_life.adapters.storage.personas import read_persona
 from digital_life.adapters.storage.presentation import read_setting, set_setting
+from digital_life.adapters.storage.repository import utc_text
 from digital_life.api.channel_accounts import mount_channel_accounts
 from digital_life.api.chatgpt_plan import mount_chatgpt_plan
 from digital_life.api.console_auth import ConsoleSessions, LocalTicket, LoginForm
@@ -19,10 +23,20 @@ from digital_life.api.model_settings import Form
 from digital_life.api.portable_storage import mount_portable_storage
 from digital_life.api.project_documents import mount_project_documents
 from digital_life.api.server_management import mount_server_management
+from digital_life.cognition.persona_fields import DEFAULT_FIELDS
 from digital_life.cursors import CursorScope
 from digital_life.errors import ApplicationError
-from digital_life.plugins.console import CONSOLE_PLUGINS, SKILLS, WORKSPACE, require_enabled
+from digital_life.plugins.console import (
+    CONSOLE_PLUGINS,
+    SERVER,
+    SKILLS,
+    WORKSPACE,
+    enabled,
+    require_enabled,
+)
 from digital_life.plugins.scenes import scene_view
+from digital_life.runtime.store import read_alarm
+from digital_life.world.policy import next_morning, sleep_period
 from digital_life.world.projection import read_life_page
 
 ASSETS = files(__package__).joinpath("monitor_assets")
@@ -51,6 +65,7 @@ SCENE_FILES = {
     "room.js": "application/javascript",
     "scenes.js": "application/javascript",
     "pet.js": "application/javascript",
+    "noodles.js": "application/javascript",
     "projection.js": "application/javascript",
 }
 SPRITES = {
@@ -324,10 +339,55 @@ def mount_console(
                 key,
             ).scalar_one_or_none()
             life.update(scene_view(connection, character, life, enabled=settings.life_enabled))
+            world_now = datetime.fromisoformat(life["world_time"])
+            local = world_now.astimezone(ZoneInfo(life["world_timezone"]))
+            counts = (
+                connection.execute(
+                    text("""
+                SELECT
+                  (SELECT count(*) FROM room_activities
+                   WHERE character_id=:character AND lane='primary' AND status='completed'
+                     AND completed_at BETWEEN :midnight AND :now) AS activities,
+                  (SELECT count(*) FROM memory_records
+                   WHERE character_id=:character AND NOT discarded AND deleted_at IS NULL
+                     AND valid_from<=:now AND (valid_until IS NULL OR :now<valid_until)
+                     AND (effective_until IS NULL OR :now<effective_until)) AS memories
+                """),
+                    {
+                        **key,
+                        "now": world_now,
+                        "midnight": local.replace(hour=0, minute=0, second=0, microsecond=0),
+                    },
+                )
+                .mappings()
+                .one()
+            )
+            persona = read_persona(connection, character)
+            alarm = read_alarm(connection, character)
+            morning = (
+                next_morning(local)
+                if state["sleep_phase"] == "sleeping"
+                and state["runtime_status"] == "running"
+                and sleep_period(local)
+                else None
+            )
             return {
                 "life": life,
                 "mode": state["mode"],
                 "display": "desktop" if life["environment"] == "desktop" else "room",
+                "profile": {
+                    "name": persona["fields"]["name"] if persona else DEFAULT_FIELDS["name"],
+                    "revision": persona["revision"] if persona else 0,
+                },
+                "counts": dict(counts),
+                "wake": {
+                    "available": "wake" in repository.enabled_commands
+                    and enabled(connection, character, SERVER),
+                    "alarm_at": utc_text(alarm["wake_at"])
+                    if alarm and alarm["status"] == "armed"
+                    else None,
+                    "morning_at": utc_text(morning) if morning else None,
+                },
                 "wellbeing": {
                     "affect": {
                         key: affect.get(key)

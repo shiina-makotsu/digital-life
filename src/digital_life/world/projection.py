@@ -1,7 +1,7 @@
 """Read-only presentation state and committed life events from one database snapshot."""
 
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import text
 from sqlalchemy.engine import Connection, RowMapping
@@ -11,6 +11,8 @@ from digital_life.cursors import CursorCodec, CursorScope
 from digital_life.errors import ApplicationError
 from digital_life.runtime.store import world_time_at
 from digital_life.world.body import read_body
+from digital_life.world.domestic import noodle_product
+from digital_life.world.policy import ACTIVITIES, NIGHT_BATHROOM_PREFIX
 
 
 def activity_view(activity: Mapping) -> dict:
@@ -25,6 +27,37 @@ def activity_view(activity: Mapping) -> dict:
         view["location_id"] = activity["location_id"]
     if activity.get("kind") == "game" and activity.get("game"):
         view["game"] = activity["game"]
+    return view
+
+
+def project_current_activity(connection: Connection, character: str, activity: dict) -> dict:
+    view = activity_view(activity)
+    if view["kind"] == "bathroom" and view["status"] == "running":
+        key = connection.execute(
+            text(
+                "SELECT action_key FROM room_activities WHERE character_id=:id AND activity_id=:activity"
+            ),
+            {"id": character, "activity": view["activity_id"]},
+        ).scalar_one_or_none()
+        if key and key.startswith(NIGHT_BATHROOM_PREFIX):
+            view["night_trip"] = True
+    elif view["kind"] in ("prepare_noodles", "eat_noodles") and view["status"] == "running":
+        current = connection.execute(
+            text("""
+                SELECT activity.due_at,
+                       state.objects->'noodles'->'activities'->>activity.activity_id AS product_id
+                FROM room_activities AS activity JOIN room_states AS state USING (character_id)
+                WHERE character_id = :character AND activity_id = :activity AND status = 'running'
+                """),
+            {"character": character, "activity": view["activity_id"]},
+        ).one_or_none()
+        if current is not None:
+            duration = timedelta(seconds=ACTIVITIES[view["kind"]].duration)
+            view["noodle_timeline"] = {
+                "starts_at": utc_text(current.due_at - duration),
+                "ends_at": utc_text(current.due_at),
+                "product": noodle_product(current.product_id),
+            }
     return view
 
 
@@ -104,8 +137,15 @@ def read_life_page(
         "world_timezone": state["world_timezone"],
         "runtime_status": state["runtime_status"],
         "sleep_phase": state["sleep_phase"],
+        **(
+            {"sleep_since": utc_text(state["sleep_since"])}
+            if state["sleep_since"] is not None
+            else {}
+        ),
         "body": read_body(connection, character, state),
-        "primary_activity": activity_view(state["activity"]) if state["activity"] else None,
+        "primary_activity": project_current_activity(connection, character, state["activity"])
+        if state["activity"]
+        else None,
         "background_activities": [activity_view(row) for row in background],
         "events": [life_event_view(row) for row in page],
         "has_more": has_more,

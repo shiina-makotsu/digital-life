@@ -10,13 +10,16 @@ from sqlalchemy import text
 from digital_life.adapters.storage.personas import preferred_game_side
 from digital_life.adapters.storage.repository import utc_text
 from digital_life.cognition.policy import Affect
-from digital_life.runtime.store import RuntimeTransaction, json_value
+from digital_life.runtime.store import RuntimeTransaction, json_value, read_alarm
 from digital_life.world.domestic import (
     assemble,
     care_for_cat,
+    expand_noodle_stock,
     finish_device,
+    finish_noodles,
     maintain_server,
     start_device,
+    start_noodles,
 )
 from digital_life.world.game import FRAME_PERIOD, TOTAL_FRAMES, game_view, new_game, progress_game
 from digital_life.world.locations import COFFEE_ACTIVITIES, DESKTOP_LOCATION, Locations
@@ -29,6 +32,7 @@ from digital_life.world.policy import (
     INITIAL_OBJECTS,
     INITIAL_PROJECT,
     LEISURE,
+    NIGHT_BATHROOM_PREFIX,
     choose_background,
     choose_primary,
     has_materials,
@@ -89,7 +93,7 @@ class Room:
                 .mappings()
                 .one()
             )
-        return cls(
+        room = cls(
             tx,
             {**INITIAL_INVENTORY, **row["inventory"]},
             row["body"],
@@ -97,6 +101,11 @@ class Room:
             {**INITIAL_OBJECTS, **row["objects"]},
             row["last_meter_at"],
         )
+        if "unopened" not in (row["objects"].get("noodles") or {}):
+            room.objects["noodles"] = row["objects"].get("noodles")
+            expand_noodle_stock(room.inventory, room.objects)
+            room.save()
+        return room
 
     def save(self) -> None:
         self.tx.connection.execute(
@@ -165,6 +174,49 @@ class Room:
             {"character": self.tx.character, "threshold": self.tx.now - timedelta(minutes=30)},
         ).scalar_one_or_none()
         return recent is not None
+
+    def drink(self, volume_ml: int) -> None:
+        self.objects["drinks"] = [
+            *self.objects["drinks"][-7:],
+            {"at": utc_text(self.tx.now), "ml": volume_ml},
+        ]
+
+    def bedtime_water_volume(self) -> int:
+        drinks = self.objects["drinks"]
+        # 晚上隔了较久没喝东西时，角色会倒一大杯。
+        last_drink = datetime.fromisoformat(drinks[-1]["at"]) if drinks else None
+        return 420 if last_drink is None or self.tx.now - last_drink >= timedelta(hours=7) else 240
+
+    def wake_for_bathroom(self) -> None:
+        since = self.tx.state["sleep_since"]
+        minutes_asleep = (self.tx.now - since) // timedelta(minutes=1)
+        if minutes_asleep < 40:
+            return
+        earliest = since - timedelta(minutes=90)
+        last_bathroom = self.objects["last_bathroom_at"]
+        if last_bathroom:
+            earliest = max(earliest, datetime.fromisoformat(last_bathroom))
+        volume = sum(
+            drink["ml"]
+            for drink in self.objects["drinks"]
+            if earliest < datetime.fromisoformat(drink["at"]) <= since
+        )
+        # 只有入睡前积累的饮水参与夜间判断，醒来后不会反复结算同一杯水。
+        pressure = (
+            self.body["bathroom_need"] + volume // 10 + min(24, (minutes_asleep - 40) // 5 * 2)
+        )
+        if (
+            volume < 400
+            or pressure < 85
+            or not self.allows("bathroom")
+            or not self.available("bathroom")
+        ):
+            return
+        key = NIGHT_BATHROOM_PREFIX + self.tx.state["sleep_cycle"]
+        self.tx.sleep("awake")
+        self.body["bathroom_need"] = min(100, pressure)
+        if not self.start("bathroom", key):
+            raise RuntimeError("Natural sleep cycle already has a bathroom visit")
 
     def meal_in_progress(self) -> bool:
         # 开工和开吃都会先扣库存。一餐还在制作、配送或食用时，库存为零也不能触发下一餐。
@@ -397,6 +449,8 @@ class Room:
         self.claim(activity)
         if spec.materials:
             self.change_inventory({item: -count for item, count in spec.materials}, activity)
+        if kind in ("prepare_noodles", "eat_noodles"):
+            start_noodles(self.objects, activity)
         if first_assembly:
             self.change_inventory({"model_kits": -1}, activity)
             self.objects["model_kit"] = []
@@ -555,6 +609,18 @@ class Room:
         if kind in products:
             item, summary = products[kind]
             self.change_inventory({item: 1}, activity)
+            if kind == "prepare_noodles":
+                product = finish_noodles(self.objects, activity)
+                self.record_operation(
+                    activity,
+                    "completed",
+                    {
+                        "object": "noodle_bowl",
+                        "result": "drained" if product["drain"] else "broth_kept",
+                        "product_id": product["id"],
+                    },
+                )
+                return "干捞面已沥水拌好" if product["drain"] else "汤面已泡好，保留汤底"
             return summary
         if kind == "draft":
             checks = self.project["checkpoints"]
@@ -570,10 +636,33 @@ class Room:
         if kind in ("eat_noodles", "eat_meal"):
             self.body["hunger"] = max(0, self.body["hunger"] - 55)
             self.objects["meal_day"] = day
+            if kind == "eat_noodles":
+                product = finish_noodles(self.objects, activity)
+                self.record_operation(
+                    activity,
+                    "completed",
+                    {
+                        "object": "noodle_wrapper",
+                        "result": "discarded",
+                        "destination": "trash_bin",
+                        "product_id": product["id"],
+                    },
+                )
+                return "已吃完泡面，包装已丢入垃圾桶"
             return "已用餐，饥饿下降"
         if kind == "drink_water":
             self.objects["last_water_day"] = day
-            self.record_operation(activity, "completed", {"object": "water_cup", "result": "drank"})
+            local = self.tx.now.astimezone(ZoneInfo(self.tx.state["world_timezone"]))
+            volume = 240
+            if local.hour == 22:
+                volume = self.bedtime_water_volume()
+                self.objects["last_bedtime_water_day"] = day
+            self.drink(volume)
+            self.record_operation(
+                activity,
+                "completed",
+                {"object": "water_cup", "result": "drank", "volume_ml": volume},
+            )
             return "在桌边喝了水"
         if kind in COFFEE_ACTIVITIES:
             stage, summary = {
@@ -589,17 +678,24 @@ class Room:
             if kind == "drink_coffee":
                 self.body["energy"] = min(100, self.body["energy"] + 8)
                 self.body["bathroom_need"] = min(100, self.body["bathroom_need"] + 5)
+                self.drink(180)
             self.record_operation(activity, "completed", {"coffee_stage": stage})
             return summary
         if kind == "drink_tea":
             self.objects["tea_day"] = day
             self.body["bathroom_need"] = min(100, self.body["bathroom_need"] + 8)
+            self.drink(210)
             return "已喝茶并收拾茶杯"
         if kind == "walk":
             self.objects["walk_day"] = day
             return "完成了一次短途散步"
         if kind == "bathroom":
             self.body["bathroom_need"] = 0
+            self.objects["last_bathroom_at"] = utc_text(self.tx.now)
+            if activity["action_key"].startswith(NIGHT_BATHROOM_PREFIX):
+                self.record_operation(
+                    activity, "completed", {"object": "toilet", "result": "night_trip"}
+                )
             return "已清空当前生理需求"
         if kind in DAILY_ROUTINES:
             days = self.objects["daily_routines"] or {}
@@ -689,10 +785,24 @@ def advance_room(
         room.bind_legacy_location(background)
         if background["due_at"] <= tx.now:
             room.finish(background, day)
-    if tx.state["sleep_phase"] == "sleeping" and not sleep_period(local):
-        tx.sleep("awake")
+    if tx.state["sleep_phase"] == "sleeping":
+        if sleep_period(local):
+            room.wake_for_bathroom()
+        else:
+            tx.sleep("awake")
     elif tx.state["sleep_phase"] == "awake":
-        if sleep_period(local) and not room.recently_woke():
+        if active and active["action_key"].startswith(NIGHT_BATHROOM_PREFIX):
+            if active["due_at"] <= tx.now:
+                room.finish(active, day)
+                alarm = read_alarm(tx.connection, tx.character) if sleep_period(local) else None
+                woke_by_alarm = (
+                    alarm
+                    and alarm["status"] == "fired"
+                    and alarm["resolved_at"] >= active["started_at"]
+                )
+                if sleep_period(local) and not woke_by_alarm:
+                    tx.sleep("sleeping")
+        elif sleep_period(local) and not room.recently_woke():
             if active:
                 room.pause(active)
             tx.sleep("sleeping")
@@ -759,6 +869,7 @@ def advance_awake(
         item
         for item in room.activities("primary", "paused")
         if (cat_enabled or item["kind"] not in ("feed_cat", "play_with_cat"))
+        and not item["action_key"].startswith(NIGHT_BATHROOM_PREFIX)
         and (game_enabled or item["kind"] != "game")
         and room.allows(item["kind"])
         and (item["kind"] not in COFFEE_ACTIVITIES or item["kind"] == desired)
@@ -775,6 +886,8 @@ def advance_awake(
         key = f"{desired}:{day}:{local.hour // 2}"
     elif desired in ("bathroom", "feed_cat"):
         key = f"{desired}:{day}:{local.hour}"
+    elif desired == "drink_water" and local.hour == 22:
+        key = f"{desired}:{day}:bedtime"
     else:
         key = f"{desired}:{day}"
     if desired is not None:

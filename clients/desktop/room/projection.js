@@ -79,6 +79,10 @@ export function lifeSnapshot(raw, character) {
   }
   const id = raw.primary_activity?.activity_id
   if (state.activity && typeof id === 'string' && id.length <= 128) state.activity.id = id
+  const sleepSince = Date.parse(raw.sleep_since)
+  if (Number.isFinite(sleepSince)) state.sleep_since = sleepSince
+  if (state.activity?.kind === 'bathroom' && state.activity.status === 'running'
+    && raw.primary_activity.night_trip === true) state.activity.night_trip = true
   const location = raw.primary_activity?.location_id
   if (state.activity && typeof location === 'string' && (sceneId.test(location) || location === '@desktop')) {
     state.activity.location_id = location
@@ -90,6 +94,21 @@ export function lifeSnapshot(raw, character) {
       .filter(item => item?.status === 'running' && typeof item.kind === 'string'
         && (!item.location_id || item.location_id === visibleLocation))
       .map(item => item.kind.slice(0, 64))
+  }
+  const timeline = raw.primary_activity?.noodle_timeline
+  if (['prepare_noodles', 'eat_noodles'].includes(state.activity?.kind) && state.activity.status === 'running') {
+    const start = Date.parse(timeline?.starts_at)
+    const end = Date.parse(timeline?.ends_at)
+    if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+      const product = timeline.product
+      const named = typeof product?.id === 'string' && /^[a-z0-9-]{1,60}$/.test(product.id)
+        && typeof product.name === 'string' && product.name.length > 0 && typeof product.drain === 'boolean'
+      state.activity.noodle_timeline = { start, end }
+      if (named) state.activity.noodle_timeline.product = {
+        id: product.id, name: product.name.slice(0, 80), drain: product.drain, sachet: product.sachet !== false,
+        package: ['bag', 'cup', 'bowl', 'tray'].includes(product.package) ? product.package : 'bag',
+      }
+    }
   }
   const game = raw.primary_activity?.game
   if (state.activity?.kind === 'game' && game?.app === 'lane_dodge'
