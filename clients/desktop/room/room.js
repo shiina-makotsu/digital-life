@@ -72,7 +72,8 @@ function updateMotion(restart = false) {
   }
   const sampledWorldTime = Date.parse(snapshot?.world_time)
   const currentWorldTime = () => sampledWorldTime + (paused ? 0 : Math.max(0, performance.now() - sampledAt))
-  const noodles = !travelling && !desktopFileClip && !preferredClip && noodlePhase(snapshot, currentWorldTime())
+  const noodles = !travelling && !desktopFileClip && !preferredClip
+    ? noodlePhase(snapshot, currentWorldTime()) : null
   const bedroom = Boolean(snapshot?.scene?.bedroom)
   if (noodles) {
     clip = noodles.key === 'eat' ? petClipFor(snapshot)
