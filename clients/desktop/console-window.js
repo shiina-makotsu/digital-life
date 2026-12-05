@@ -9,6 +9,7 @@ const supervisor = Number(process.env.DL_DESKTOP_SUPERVISOR_PID)
 if (!directory || !isAbsolute(directory) || !/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(origin)
   || !Number.isSafeInteger(supervisor) || supervisor < 1) throw Error('invalid_console_configuration')
 const profile = join(directory, 'electron')
+const brandIcon = nativeImage.createFromPath(join(process.resourcesPath, 'app', 'digital-life.ico'))
 const statePath = join(directory, 'window-state.json')
 const pending = join(directory, 'open-window.json')
 const claimed = join(directory, 'open-window.in-use')
@@ -46,6 +47,7 @@ function show(url) {
   if (!window) {
     window = new BrowserWindow({
       title: '数字生命', width: 1200, height: 850, minWidth: 620, minHeight: 440, show: false,
+      icon: brandIcon.isEmpty() ? undefined : brandIcon,
       backgroundColor: '#f2eefb',
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
     })
@@ -131,7 +133,7 @@ void app.whenReady().then(() => {
     const y = Math.floor(i / 16) - 7.5
     return x * x + y * y > 55 ? [0, 0, 0, 0] : [218, 107, 116, 255]
   }).flat()), { width: 16, height: 16 })
-  tray = new Tray(icon)
+  tray = new Tray(brandIcon.isEmpty() ? icon : brandIcon)
   tray.setToolTip('数字生命 · 控制台')
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: '打开控制台', click: () => signalFile('open') }, ...actions,

@@ -10,25 +10,95 @@ import sys
 import tempfile
 import traceback
 import webbrowser
-from contextlib import ExitStack, redirect_stderr, redirect_stdout
+from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdout
+from ctypes import wintypes
 from pathlib import Path
+from string import ascii_uppercase
 
 ROOT = Path(__file__).resolve().parent
+DDD_REMOVE_DEFINITION = 0x02
+DDD_EXACT_MATCH_ON_REMOVE = 0x04
+DDD_NO_BROADCAST_SYSTEM = 0x08
+ERROR_FILE_NOT_FOUND = 2
 
 
-def postgres_path(path: Path) -> str:
+def postgres_directory(path: Path, resources: ExitStack) -> Path:
     if str(path).isascii():
-        return str(path)
-    # Windows 数据库工具的窄字符参数可能受系统代码页影响。保留界面显示的真实路径。
-    if not path.exists() and path.parent != path:
-        return str(Path(postgres_path(path.parent)) / path.name)
-    get_short_path = ctypes.windll.kernel32.GetShortPathNameW
+        return path
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    get_short_path = kernel.GetShortPathNameW
+    get_short_path.argtypes = (wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD)
+    get_short_path.restype = wintypes.DWORD
     needed = get_short_path(str(path), None, 0)
     if needed:
         buffer = ctypes.create_unicode_buffer(needed)
-        if 0 < get_short_path(str(path), buffer, needed) < needed:
-            return buffer.value
-    return str(path)
+        if 0 < get_short_path(str(path), buffer, needed) < needed and buffer.value.isascii():
+            return Path(buffer.value)
+    # 禁用 8.3 时，GetShortPathNameW 也可能成功并直接返回原中文路径。
+    # 只让数据库进程使用登录会话内的盘符，界面、ACL 和资料操作仍使用真实目录。
+    return reserve_postgres_drive(kernel, path, resources)
+
+
+@contextmanager
+def drive_allocation(kernel):
+    create = kernel.CreateMutexW
+    create.argtypes = (ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR)
+    create.restype = wintypes.HANDLE
+    wait = kernel.WaitForSingleObject
+    wait.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    wait.restype = wintypes.DWORD
+    kernel.ReleaseMutex.argtypes = (wintypes.HANDLE,)
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    mutex = create(None, False, r"Local\DigitalLife.PostgreSQL.Paths")
+    if not mutex:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        result = wait(mutex, 10_000)
+        if result == 0xFFFFFFFF:
+            raise ctypes.WinError(ctypes.get_last_error())
+        if result not in (0, 0x80):
+            raise OSError("等待分配 PostgreSQL 临时盘符超时。")
+        try:
+            yield
+        finally:
+            kernel.ReleaseMutex(mutex)
+    finally:
+        kernel.CloseHandle(mutex)
+
+
+def reserve_postgres_drive(kernel, path: Path, resources: ExitStack) -> Path:
+    query = kernel.QueryDosDeviceW
+    query.argtypes = (wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD)
+    query.restype = wintypes.DWORD
+    define = kernel.DefineDosDeviceW
+    define.argtypes = (wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR)
+    define.restype = wintypes.BOOL
+    target = str(path)
+    current = ctypes.create_unicode_buffer(1024)
+    with drive_allocation(kernel):
+        for letter in reversed(ascii_uppercase[3:]):
+            drive = letter + ":"
+            if (
+                query(drive, current, len(current))
+                or ctypes.get_last_error() != ERROR_FILE_NOT_FOUND
+            ):
+                continue
+            if not define(DDD_NO_BROADCAST_SYSTEM, drive, target):
+                raise ctypes.WinError(ctypes.get_last_error())
+            resources.callback(release_postgres_drive, define, drive, target)
+            alias = Path(drive + "\\")
+            if not alias.samefile(path):
+                raise OSError("PostgreSQL 临时盘符指向的目录发生变化。")
+            return alias
+    raise OSError("当前登录会话没有可供 PostgreSQL 使用的临时盘符。")
+
+
+def release_postgres_drive(define, drive: str, target: str) -> None:
+    # 精确匹配本次创建的映射，保留该盘符的其他定义。
+    flags = DDD_NO_BROADCAST_SYSTEM | DDD_EXACT_MATCH_ON_REMOVE | DDD_REMOVE_DEFINITION
+    if not define(flags, drive, target):
+        error = ctypes.WinError(ctypes.get_last_error())
+        print(f"释放 PostgreSQL 临时盘符 {drive} 失败。{error}", file=sys.stderr, flush=True)
 
 
 def choose_port() -> int:
@@ -40,17 +110,25 @@ def choose_port() -> int:
 def grant_database_access(
     path: Path, sid: str, permissions: str, *, recursive: bool = False
 ) -> None:
-    utility = Path(os.environ["SystemRoot"]) / "System32" / "icacls.exe"
-    args = [str(utility), str(path), "/grant", f"*{sid}:{permissions}", "/L", "/Q"]
+    args = ["/grant", f"*{sid}:{permissions}", "/L", "/Q"]
     if recursive:
         args.append("/T")
-    subprocess.run(
-        args,
+    run_icacls(path, *args)
+
+
+def run_icacls(path: Path, *args: str) -> None:
+    utility = Path(os.environ["SystemRoot"]) / "System32" / "icacls.exe"
+    result = subprocess.run(
+        [str(utility), str(path), *args],
         creationflags=subprocess.CREATE_NO_WINDOW,
-        check=True,
-        stdout=sys.stdout,
-        stderr=sys.stderr,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
     )
+    try:
+        result.check_returncode()
+    except subprocess.CalledProcessError as error:
+        error.add_note(result.stdout.decode("oem", errors="replace").strip())
+        raise
 
 
 def current_user_sid() -> str:
@@ -81,38 +159,52 @@ def prepare_database_access(data: Path) -> str:
 
 class LocalDatabase:
     def __init__(self, directory: Path, sid: str):
+        self.directory = directory
         self.data = directory / "postgres16"
         self.password = directory / "postgres-password"
         self.log = directory / "postgres.log"
         self.commands_log = directory / "postgres-commands.log"
-        self.bin = ROOT / "runtime" / "postgresql" / "bin"
         self.sid = sid
-        self.running = False
 
     def _run(self, name: str, *args: str, check: bool = True):
         # initdb 会降权并重启自己。它和继承的子进程都在同一套应用内 DLL 目录查找。
-        directory = postgres_path(self.bin)
+        directory = str(self.bin)
         environment = {**os.environ, "PATH": directory + os.pathsep + os.environ.get("PATH", "")}
         window = subprocess.STARTUPINFO()
         window.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         window.wShowWindow = subprocess.SW_HIDE
         # pg_ctl 使用 -l 让服务自行打开 postgres.log。命令输出用独立文件，避免 Windows 文件共享冲突。
-        with self.commands_log.open("ab") as output:
-            return subprocess.run(
-                [postgres_path(self.bin / (name + ".exe")), *args],
+        with self.commands_log.open("a+b") as output:
+            start = output.seek(0, os.SEEK_END)
+            result = subprocess.run(
+                [str(self.bin / (name + ".exe")), *args],
                 cwd=directory,
                 env=environment,
                 stdin=subprocess.DEVNULL,
                 stdout=output,
                 stderr=subprocess.STDOUT,
                 startupinfo=window,
-                check=check,
             )
+            if check:
+                try:
+                    result.check_returncode()
+                except subprocess.CalledProcessError as error:
+                    end = output.seek(0, os.SEEK_END)
+                    output.seek(max(start, end - 4096))
+                    details = output.read()
+                    try:
+                        rendered = details.decode("utf-8")
+                    except UnicodeDecodeError:
+                        rendered = details.decode("mbcs", errors="replace")
+                    error.add_note(f"数据库命令记录保存在 {self.commands_log}\n{rendered.strip()}")
+                    raise
+            return result
 
     def _initialize(self, password: str) -> None:
         # 初始化完成后一次改名，断电重启不会把未完成的目录当作可用数据库。
         with tempfile.TemporaryDirectory(prefix="pg-init-", dir=self.data.parent) as work:
             directory = Path(work)
+            database_work = self.pg_directory / directory.name
             secret_file = directory / "password"
             secret_file.write_text(password + "\n", encoding="ascii")
             staged = directory / "data"
@@ -122,17 +214,31 @@ class LocalDatabase:
             self._run(
                 "initdb",
                 "-D",
-                postgres_path(staged),
+                str(database_work / staged.name),
                 "--username=digital_life",
                 "--auth=scram-sha-256",
                 "--encoding=UTF8",
                 "--locale=C",
                 "--pwfile",
-                postgres_path(secret_file),
+                str(database_work / secret_file.name),
             )
             staged.rename(self.data)
 
     def __enter__(self) -> str:
+        with ExitStack() as resources:
+            self.bin = postgres_directory(ROOT / "runtime" / "postgresql", resources) / "bin"
+            self.pg_directory = postgres_directory(self.directory, resources)
+            try:
+                url = self._start()
+            except (OSError, subprocess.CalledProcessError):
+                if (self.data / "postmaster.pid").is_file():
+                    # pg_ctl 等待超时时数据库仍可能启动，保留它使用的映射。
+                    resources.pop_all()
+                raise
+            self.resources = resources.pop_all()
+            return url
+
+    def _start(self) -> str:
         self.log.touch(exist_ok=True)
         grant_database_access(self.log, self.sid, "M")
         if not self.password.exists() and not self.data.exists():
@@ -140,7 +246,7 @@ class LocalDatabase:
         password = self.password.read_text(encoding="ascii").strip()
         if not self.data.exists():
             self._initialize(password)
-        data_path = postgres_path(self.data)
+        data_path = str(self.pg_directory / self.data.name)
         status = self._run("pg_ctl", "status", "-D", data_path, check=False)
         if status.returncode == 0:
             # 上次进程被强制结束时，可继续使用同一用户目录内的数据库。
@@ -154,30 +260,34 @@ class LocalDatabase:
                 "-D",
                 data_path,
                 "-l",
-                postgres_path(self.log),
+                str(self.pg_directory / self.log.name),
                 "-o",
                 f"-h 127.0.0.1 -p {port}",
                 "-w",
                 "-t",
                 "60",
             )
-        self.running = True
         return f"postgresql+psycopg://digital_life:{password}@127.0.0.1:{port}/postgres"
 
     def __exit__(self, *_):
-        if self.running:
-            self._run(
-                "pg_ctl",
-                "stop",
-                "-D",
-                postgres_path(self.data),
-                "-m",
-                "fast",
-                "-w",
-                "-t",
-                "30",
-                check=False,
-            )
+        with self.resources:
+            try:
+                self._run(
+                    "pg_ctl",
+                    "stop",
+                    "-D",
+                    str(self.pg_directory / self.data.name),
+                    "-m",
+                    "fast",
+                    "-w",
+                    "-t",
+                    "30",
+                    check=False,
+                )
+            finally:
+                if (self.data / "postmaster.pid").exists():
+                    # 服务仍可能在使用映射，保留到本次 Windows 登录会话结束。
+                    self.resources.pop_all()
 
 
 def migrate(storage) -> Path:
@@ -191,14 +301,7 @@ def migrate(storage) -> Path:
             raise StorageError("storage_path_invalid")
         try:
             grant_database_access(directory, current_user_sid(), "(OI)(CI)F")
-            utility = Path(os.environ["SystemRoot"]) / "System32" / "icacls.exe"
-            subprocess.run(
-                [str(utility), str(directory), "/inheritance:r", "/L", "/Q"],
-                creationflags=subprocess.CREATE_NO_WINDOW,
-                check=True,
-                stdout=sys.stdout,
-                stderr=sys.stderr,
-            )
+            run_icacls(directory, "/inheritance:r", "/L", "/Q")
         except subprocess.CalledProcessError as error:
             raise StorageError("storage_path_unavailable") from error
 
@@ -215,7 +318,7 @@ def migrate(storage) -> Path:
                         "SELECT EXISTS (SELECT 1 FROM characters)"
                     ).fetchone()[0]:
                         raise StorageError("storage_copy_invalid")
-        except (psycopg.Error, subprocess.CalledProcessError) as error:
+        except (OSError, psycopg.Error, subprocess.CalledProcessError) as error:
             raise StorageError("storage_database_unreadable") from error
         if (directory / "postgres16" / "postmaster.pid").exists():
             raise StorageError("storage_database_running")

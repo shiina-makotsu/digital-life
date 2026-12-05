@@ -1,19 +1,114 @@
 """从空白应用目录运行 Windows EXE，并验证原生窗口与角色资料。"""
 
+import ctypes
 import hashlib
 import http.cookiejar
 import json
 import os
 import shutil
+import struct
 import subprocess
 import tempfile
 import time
 from base64 import b64encode
+from ctypes import wintypes
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def verify_exe_resources(path: Path) -> None:
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.LoadLibraryExW.argtypes = (wintypes.LPCWSTR, wintypes.HANDLE, wintypes.DWORD)
+    kernel.LoadLibraryExW.restype = wintypes.HANDLE
+    kernel.FindResourceW.argtypes = (wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p)
+    kernel.FindResourceW.restype = wintypes.HANDLE
+    kernel.SizeofResource.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+    kernel.SizeofResource.restype = wintypes.DWORD
+    kernel.LoadResource.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+    kernel.LoadResource.restype = wintypes.HANDLE
+    kernel.LockResource.argtypes = (wintypes.HANDLE,)
+    kernel.LockResource.restype = ctypes.c_void_p
+    kernel.FreeLibrary.argtypes = (wintypes.HANDLE,)
+    # LOAD_LIBRARY_AS_IMAGE_RESOURCE | LOAD_LIBRARY_AS_DATAFILE，不执行 EXE。
+    module = kernel.LoadLibraryExW(str(path), None, 0x22)
+    if not module:
+        raise ctypes.WinError(ctypes.get_last_error())
+
+    def resource(kind: int, identifier: int) -> bytes:
+        item = kernel.FindResourceW(module, identifier, kind)
+        assert item, (kind, identifier)
+        size = kernel.SizeofResource(module, item)
+        pointer = kernel.LockResource(kernel.LoadResource(module, item))
+        assert size and pointer, (kind, identifier)
+        return ctypes.string_at(pointer, size)
+
+    try:
+        manifest = ElementTree.fromstring(resource(24, 1))
+        level = next(
+            node for node in manifest.iter() if node.tag.endswith("}requestedExecutionLevel")
+        )
+        assert level.get("level") == "asInvoker" and level.get("uiAccess") == "false"
+        assert "数字生命便携版".encode("utf-16le") in resource(16, 1)
+        packaged = resource(14, 103)  # NSIS 的主图标组。
+        original = (ROOT / "packaging" / "digital-life.ico").read_bytes()
+        _, _, count = struct.unpack_from("<HHH", original)
+        assert struct.unpack_from("<HHH", packaged) == (0, 1, count)
+        expected = {}
+        for index in range(count):
+            width, height, _, _, _, _, size, offset = struct.unpack_from(
+                "<BBBBHHII", original, 6 + 16 * index
+            )
+            expected[width, height] = original[offset : offset + size]
+        for index in range(count):
+            width, height, _, _, _, _, _, identifier = struct.unpack_from(
+                "<BBBBHHIH", packaged, 6 + 14 * index
+            )
+            assert resource(3, identifier) == expected.pop((width, height))
+        assert not expected
+    finally:
+        kernel.FreeLibrary(module)
+
+
+def remove_fixture_short_name(path: Path) -> None:
+    """仅修改本次烟雾测试新建的目录。"""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    short_path = kernel.GetShortPathNameW
+    short_path.argtypes = (wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD)
+    short_path.restype = wintypes.DWORD
+    buffer = ctypes.create_unicode_buffer(1024)
+    size = short_path(str(path), buffer, len(buffer))
+    if size == 0 or (size < len(buffer) and not buffer.value.isascii()):
+        return
+    open_directory = kernel.CreateFileW
+    open_directory.argtypes = (
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    )
+    open_directory.restype = wintypes.HANDLE
+    remove_short_name = kernel.SetFileShortNameW
+    remove_short_name.argtypes = (wintypes.HANDLE, wintypes.LPCWSTR)
+    remove_short_name.restype = wintypes.BOOL
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    # DELETE | share read/write/delete | OPEN_EXISTING | FILE_FLAG_BACKUP_SEMANTICS
+    handle = open_directory(str(path), 0x10000, 7, None, 3, 0x02000000, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if not remove_short_name(handle, ""):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel.CloseHandle(handle)
+    size = short_path(str(path), buffer, len(buffer))
+    assert size == 0 or (size < len(buffer) and not buffer.value.isascii()), buffer.value
 
 
 def clean_environment(local_app_data: Path) -> dict[str, str]:
@@ -113,18 +208,21 @@ def main() -> None:
     acceptance = ROOT / "dist" / "windows-portable-acceptance"
     acceptance.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="数字生命 portable ") as work:
-        # Runner 的临时目录可能使用 8.3 短名，启动器会显示同一目录的长名。
         profile = Path(work).resolve()
-        home = profile / "Digital Life"
+        remove_fixture_short_name(profile)
+        print("Testing the portable EXE under a Unicode directory without an ASCII short name.")
+        home = profile / "数字生命"
         home.mkdir()
         program = home / artifact.name
         shutil.copyfile(artifact, program)
         assert list(home.iterdir()) == [program]
+        verify_exe_resources(program)
         data = home / "data"
         original = data
         destination = profile / "新角色资料 Makotsu"
         local_app_data = profile / "isolated-local-app-data"
         environment = clean_environment(local_app_data)
+        existing_drives = {drive.upper() for drive in os.listdrives()}
 
         def ready_or_failed():
             if (data / "startup.failed").exists():
@@ -136,6 +234,15 @@ def main() -> None:
                 not (data / "console" / "ready.json").exists()
                 and not (data / "postgres16" / "postmaster.pid").exists()
             )
+
+        def postgres_drive() -> str:
+            lines = (data / "postgres16" / "postmaster.pid").read_bytes().splitlines()
+            assert lines[1].isascii(), lines[1]
+            active = Path(lines[1].decode("ascii"))
+            assert active.samefile(data / "postgres16"), active
+            drive = active.anchor.upper()
+            assert drive not in existing_drives, drive
+            return drive
 
         def double_click_entry():
             # 不给启动参数，工作目录故意与 EXE 所在目录不同。
@@ -196,6 +303,9 @@ def main() -> None:
 
         try:
             live = start()
+            first_drive = postgres_drive()
+            marker = next(home.glob("app/*/payload.ready"))
+            extraction_time = marker.stat().st_mtime_ns
             app_pages = {"/console", "/console/overview"}
             window = native_window(app_pages)
             assert (data / ".env").is_file()
@@ -203,6 +313,7 @@ def main() -> None:
             double_click_entry()
             assert ready_or_failed() == live
             assert native_window(app_pages)["pid"] == window["pid"]
+            assert marker.stat().st_mtime_ns == extraction_time
             updates = data / "updates"
             (updates / "policy.json").write_text(
                 '{"automatic_check":false,"automatic_update":false}', encoding="utf-8"
@@ -258,6 +369,7 @@ def main() -> None:
             live = wait_for(
                 ready_or_failed, "application did not restart in the new storage folder"
             )
+            moved_drive = postgres_drive()
             origin = live["origin"]
             native_window({"/console/settings"})
             request = unlock(origin)
@@ -285,8 +397,22 @@ def main() -> None:
             )
             request("/console/api/application/exit", {})
             wait_for(stopped, "application did not stop after migration")
+            wait_for(
+                lambda: (
+                    not {first_drive, moved_drive}.intersection(
+                        drive.upper() for drive in os.listdrives()
+                    )
+                ),
+                "temporary PostgreSQL drive was not released",
+            )
+            repair_file = marker.parent / "desktop" / "resources" / "app" / "digital-life.ico"
+            expected_icon = repair_file.read_bytes()
+            repair_file.unlink()
             request = unlock(start()["origin"])
+            restart_drive = postgres_drive()
             native_window(app_pages)
+            assert repair_file.read_bytes() == expected_icon
+            assert marker.stat().st_mtime_ns != extraction_time
             assert request("/console/api/projects")["documents"] == [persisted]
             assert request(persona_path)["fields"] == persona["fields"]
             assert (
@@ -295,11 +421,26 @@ def main() -> None:
             )
             request("/console/api/application/exit", {})
             wait_for(stopped, "second application did not stop")
+            wait_for(
+                lambda: restart_drive not in {drive.upper() for drive in os.listdrives()},
+                "temporary PostgreSQL drive was not released after restart",
+            )
+            extraction_time = marker.stat().st_mtime_ns
+            request = unlock(start()["origin"])
+            assert marker.stat().st_mtime_ns == extraction_time
+            assert request(persona_path)["fields"] == persona["fields"]
+            request("/console/api/application/exit", {})
+            wait_for(stopped, "the final application did not stop")
             (acceptance / "result.json").write_text(
                 json.dumps(
                     {
                         "portable_size_bytes": program.stat().st_size,
                         "clean_launch": True,
+                        "unicode_path_without_short_name": True,
+                        "as_invoker": True,
+                        "branded_icon": True,
+                        "repaired_missing_payload": True,
+                        "skipped_extraction_when_complete": True,
                         "exe_relative_directories": True,
                         "native_window": True,
                         "single_instance": True,
@@ -311,6 +452,7 @@ def main() -> None:
                 + "\n",
                 encoding="utf-8",
             )
+            print("Verified branded icon, asInvoker and missing-file recovery.", flush=True)
         except Exception:
             for directory in {original, destination}:
                 if (directory / "console").is_dir():
