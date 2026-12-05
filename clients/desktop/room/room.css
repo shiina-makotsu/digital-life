@@ -365,8 +365,13 @@ button:focus-visible { outline: 2px solid #554299; outline-offset: 2px; }
 .bedroom-noodle-wrapper {
   opacity: 0; left: 22%; top: 73.2%; width: 1.5%; height: 1.8%;
   border: 1px solid #594758; border-radius: 2px;
-  background: linear-gradient(#e2a8b9 33%, #fff2db 33% 58%, #d786a4 58%);
+  background: linear-gradient(var(--noodle-pack-base, #61367d) 35%, var(--noodle-pack-accent, #f4e9dd) 35% 57%, var(--noodle-pack-base, #824992) 57%);
 }
+[data-noodle-package='cup'] .bedroom-noodle-wrapper {
+  height: 3%; clip-path: polygon(0 0, 100% 0, 83% 100%, 17% 100%);
+}
+[data-noodle-package='bowl'] .bedroom-noodle-wrapper { border-radius: 15% 15% 48% 48%; }
+[data-noodle-package='tray'] .bedroom-noodle-wrapper { width: 2.1%; border-radius: 50%; }
 [data-noodle-phase='discard'] .bedroom-noodle-wrapper {
   opacity: 1; transform: translate(92%, -240%) rotate(21deg);
 }

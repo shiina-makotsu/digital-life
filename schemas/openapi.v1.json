@@ -10842,9 +10842,21 @@
             "additionalProperties": false,
             "properties": {
               "starts_at": {"type": "string", "format": "date-time"},
-              "ends_at": {"type": "string", "format": "date-time"}
+              "ends_at": {"type": "string", "format": "date-time"},
+              "product": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "id": {"type": "string", "pattern": "^[a-z0-9-]{1,60}$"},
+                  "name": {"type": "string", "minLength": 1, "maxLength": 80},
+                  "package": {"enum": ["bag", "cup", "bowl", "tray"]},
+                  "drain": {"type": "boolean"},
+                  "sachet": {"type": "boolean"}
+                },
+                "required": ["id", "name", "package", "drain", "sachet"]
+              }
             },
-            "required": ["starts_at", "ends_at"]
+            "required": ["starts_at", "ends_at", "product"]
           },
           "game": {
             "$ref": "#/components/schemas/RoomGameState"

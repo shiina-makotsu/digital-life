@@ -82,6 +82,16 @@ function updateMotion(restart = false) {
     }
   }
   root.dataset.noodlePhase = noodles?.key || ''
+  root.dataset.noodleProduct = noodles?.product.id || ''
+  root.dataset.noodlePackage = noodles?.product.package || ''
+  if (noodles) {
+    const [base, accent] = noodlePackageStyle(noodles.product)
+    root.style.setProperty('--noodle-pack-base', base)
+    root.style.setProperty('--noodle-pack-accent', accent)
+  }
+  const productLabel = element('noodle-product')
+  productLabel.hidden = !noodles
+  if (noodles && productLabel.textContent !== noodles.product.name) productLabel.textContent = noodles.product.name
   const activityLabel = element('activity')
   const label = noodles ? noodles.label : displayedActivity
   if (activityLabel.textContent !== label) activityLabel.textContent = label

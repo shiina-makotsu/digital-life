@@ -81,9 +81,31 @@ DAILY_ROUTINES = {
     "short_rest": "已结束午间小憩",
 }
 
+NOODLE_PRODUCTS = {
+    product_id: {
+        "id": product_id,
+        "name": name,
+        "package": package,
+        "drain": drain,
+        "sachet": sachet,
+    }
+    for product_id, name, package, drain, sachet in (
+        ("master-kong-pickled-mustard", "康师傅老坛酸菜牛肉面", "bag", False, True),
+        ("indomie-mi-goreng", "Indomie 原味捞面", "bag", True, True),
+        ("nissin-demae-sesame", "日清出前一丁麻油风味", "bag", False, True),
+        ("nissin-cup-seafood", "日清合味道海鲜风味", "cup", False, False),
+        ("unif-tang-tonkotsu", "统一汤达人日式豚骨拉面", "bowl", False, True),
+        ("unif-tomato-beef", "统一茄皇阳光番茄牛肉面", "bowl", False, True),
+        ("jinmailang-braised-beef", "今麦郎一桶半红烧牛肉面", "bowl", False, True),
+        ("nissin-ufo-beef", "日清 U.F.O. 飞碟炒面铁板牛肉风味", "tray", True, True),
+    )
+}
+NOODLE_STOCK = tuple(NOODLE_PRODUCTS)
+
+
 INITIAL_INVENTORY = {
-    "instant_noodles": 2,
-    "water_units": 4,
+    "instant_noodles": len(NOODLE_STOCK),
+    "water_units": len(NOODLE_STOCK) + 2,
     "hot_water": 0,
     "ready_noodles": 0,
     "tea_leaves": 1,
@@ -104,6 +126,7 @@ INITIAL_PROJECT = {
     "checkpoints": [],
 }
 INITIAL_OBJECTS = {
+    "noodles": {"unopened": list(NOODLE_STOCK), "prepared": [], "activities": {}},
     "walk_day": None,
     "coffee": None,
     "read_page": 1,

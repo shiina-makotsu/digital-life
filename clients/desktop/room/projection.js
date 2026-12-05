@@ -96,7 +96,14 @@ export function lifeSnapshot(raw, character) {
     const start = Date.parse(timeline?.starts_at)
     const end = Date.parse(timeline?.ends_at)
     if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+      const product = timeline.product
+      const named = typeof product?.id === 'string' && /^[a-z0-9-]{1,60}$/.test(product.id)
+        && typeof product.name === 'string' && product.name.length > 0 && typeof product.drain === 'boolean'
       state.activity.noodle_timeline = { start, end }
+      if (named) state.activity.noodle_timeline.product = {
+        id: product.id, name: product.name.slice(0, 80), drain: product.drain, sachet: product.sachet !== false,
+        package: ['bag', 'cup', 'bowl', 'tray'].includes(product.package) ? product.package : 'bag',
+      }
     }
   }
   const game = raw.primary_activity?.game

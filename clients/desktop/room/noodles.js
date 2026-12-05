@@ -1,43 +1,86 @@
-const noodleSteps = {
-  prepare_noodles: [
-    ['bowl', '取出泡面碗', 'adjust_coat', 0],
-    ['tear', '撕开泡面包装', 'adjust_coat', 0.07],
-    ['cake', '放入面饼', 'pick_up', 0.14],
-    ['season', '加入调料', 'brush_hair', 0.21],
-    ['water', '倒入热水', 'adjust_coat', 0.28],
-    ['cover', '盖上碗盖泡面', 'idle', 0.35],
-    ['uncover', '揭开碗盖', 'adjust_coat', 0.86],
-    ['drain', '捞面并倒掉余水', 'pick_up', 0.93],
-  ],
-  eat_noodles: [
-    ['eat', '吃泡面', 'eating', 0],
-    ['discard', '把包装丢进垃圾桶', 'wave', 0.95],
-  ],
+const bowlAndNoodles = [
+  ['bowl', '取出泡面碗', 'adjust_coat', 0],
+  ['tear', '撕开泡面包装', 'adjust_coat', 0.07],
+  ['cake', '放入面饼', 'pick_up', 0.14],
+]
+const soupNoodleSteps = [
+  ...bowlAndNoodles,
+  ['season', '加入调料', 'brush_hair', 0.21],
+  ['water', '倒入热水', 'adjust_coat', 0.28],
+  ['cover', '盖上碗盖泡面', 'idle', 0.35],
+  ['uncover', '揭盖，保留汤底', 'adjust_coat', 0.86],
+]
+const dryNoodleSteps = [
+  ...bowlAndNoodles,
+  ['water', '倒入热水', 'adjust_coat', 0.21],
+  ['cover', '盖上碗盖泡面', 'idle', 0.28],
+  ['uncover', '揭开碗盖', 'adjust_coat', 0.79],
+  ['drain', '捞面并沥水', 'pick_up', 0.85],
+  ['season', '加入拌酱和调料', 'brush_hair', 0.94],
+]
+const eatNoodleSteps = [
+  ['eat', '吃泡面', 'eating', 0],
+  ['discard', '把包装丢进垃圾桶', 'wave', 0.95],
+]
+const defaultNoodleProduct = {
+  id: 'master-kong-pickled-mustard', name: '康师傅老坛酸菜牛肉面', package: 'bag', drain: false, sachet: true,
+}
+const noodlePackages = {
+  'master-kong-pickled-mustard': ['#734a8a', '#ece0f0', '老坛酸菜'],
+  'indomie-mi-goreng': ['#fff2db', '#3f7d50', 'Mi Goreng'],
+  'nissin-demae-sesame': ['#be4650', '#f6e5ca', '出前一丁'],
+  'nissin-cup-seafood': ['#f5eee1', '#4681b0', '合味道'],
+  'unif-tang-tonkotsu': ['#427451', '#e8dfaa', '汤达人'],
+  'unif-tomato-beef': ['#c64734', '#f3b769', '茄皇'],
+  'jinmailang-braised-beef': ['#a63438', '#f1c061', '一桶半'],
+  'nissin-ufo-beef': ['#322d32', '#e0ac5e', 'U.F.O.'],
+}
+
+function noodlePackageStyle(product) {
+  return noodlePackages[product.id] || noodlePackages[defaultNoodleProduct.id]
+}
+
+function noodleActionLabel(key, label, product) {
+  if (product.package === 'bag') return label
+  if (key === 'cake') return product.sachet ? '露出面饼和调料包' : '露出面饼和预置配料'
+  if (key === 'bowl') return { cup: '拿出杯面', bowl: '拿出碗面', tray: '拿出飞碟盒' }[product.package]
+  if (key === 'tear') return product.package === 'tray' ? '掀开冲泡口' : '揭开封盖'
+  if (product.package === 'tray' && product.drain) {
+    if (key === 'uncover') return '撕开沥水孔封膜'
+    if (key === 'drain') return '从沥水孔倒水'
+    if (key === 'season') return '揭盖，倒入酱料拌匀'
+  }
+  return label
 }
 
 function noodlePhase(snapshot, worldTime) {
   const activity = snapshot?.activity
-  if (snapshot?.sleep_phase !== 'awake' || activity?.status !== 'running') return null
+  if (snapshot?.sleep_phase !== 'awake' || activity?.status !== 'running'
+    || !['prepare_noodles', 'eat_noodles'].includes(activity.kind)) return null
   const timeline = activity.noodle_timeline
-  const steps = noodleSteps[activity.kind]
-  if (!timeline || !steps || !Number.isFinite(worldTime)) return null
+  if (!timeline || !Number.isFinite(worldTime)) return null
+  const product = timeline.product || defaultNoodleProduct
+  const recipe = activity.kind === 'eat_noodles' ? eatNoodleSteps : product.drain ? dryNoodleSteps : soupNoodleSteps
+  const steps = product.sachet === false ? recipe.filter(([key]) => key !== 'season') : recipe
   const span = timeline.end - timeline.start
   const fraction = Math.max(0, (worldTime - timeline.start) / span)
   const index = steps.findLastIndex(step => fraction >= step[3])
   const [key, label, clip, begins] = steps[index]
   return {
-    key, label, clip, index,
+    key, label: noodleActionLabel(key, label, product), clip, product,
     since: timeline.start + span * begins,
     until: timeline.start + span * (steps[index + 1]?.[3] ?? 1),
   }
 }
 
 const noodleInk = '#594758'
-const noodlePink = '#e2a8b9'
 
 function drawNoodleProps(ctx, stage, { cursor, bedroom, progress }) {
-  const { key, index } = stage
+  const { key, product } = stage
   const eating = key === 'eat'
+  const bag = product.package === 'bag'
+  const tray = product.package === 'tray'
+  const [packColor, accent, cartonName] = noodlePackageStyle(product)
   const atDesk = eating && bedroom
   const x = bedroom ? (atDesk ? 86 : 85) : eating ? 101 : 175
   const y = atDesk ? 152 : eating ? 156 : 163
@@ -69,9 +112,13 @@ function drawNoodleProps(ctx, stage, { cursor, bedroom, progress }) {
     ctx.stroke()
   }
   const packet = (px, py, torn = false) => {
-    box(px, py, 27, 16, 2, torn ? '#d786a4' : noodlePink)
-    line([[px + 3, py + 6], [px + 23, py + 6]], '#fff2db', 3)
-    if (torn) line([[px + 4, py + 1], [px + 8, py - 2], [px + 12, py + 1], [px + 17, py - 2], [px + 22, py + 1]], noodleInk)
+    box(px, py, 34, 19, bag ? 2 : 8, packColor)
+    line([[px + 3, py + 3], [px + 31, py + 3]], accent, 2)
+    line([[px + 3, py + 16], [px + 31, py + 16]], accent, 2)
+    ctx.font = 'bold 7px sans-serif'
+    ctx.fillStyle = product.id === 'indomie-mi-goreng' ? '#812c32' : '#fff7e8'
+    ctx.fillText(cartonName, px + 3, py + 12, 28)
+    if (torn) line([[px + 4, py + 1], [px + 8, py - 2], [px + 12, py + 1], [px + 17, py - 2], [px + 23, py + 1]], noodleInk)
   }
   const strands = (cx, cy, count = 3) => {
     for (let row = 0; row < count; row++) {
@@ -112,17 +159,32 @@ function drawNoodleProps(ctx, stage, { cursor, bedroom, progress }) {
   ctx.save()
   ctx.translate(key === 'bowl' ? move(x - 15, x) : x, y)
   if (key === 'drain') ctx.rotate(-0.34 - 0.08 * (cursor % 2))
-  box(-22, -3, 44, 19, [3, 3, 10, 10], '#7281a1')
-  line([[-17, 9], [-12, 12], [13, 12]], '#aab9cf', 2)
-  oval(0, -3, 22, 7, ['water', 'cover', 'uncover', 'drain'].includes(key) ? '#e9b977' : '#efe4d9')
-  if (eating || (index >= 2 && key !== 'cover' && key !== 'cake')) strands(0, -7)
-  if (key === 'cover') oval(move(17, 0), move(-29, -6), 23, 6, '#b7c1d6')
+  const width = product.package === 'cup' ? 34 : tray ? 52 : 44
+  const depth = product.package === 'cup' ? 26 : tray ? 13 : 19
+  box(-width / 2, -3, width, depth, [3, 3, 10, 10], bag ? '#7281a1' : packColor)
+  line([[-width / 2 + 5, depth - 8], [width / 2 - 5, depth - 8]], bag ? '#aab9cf' : accent, 2)
+  if (!bag) {
+    ctx.font = 'bold 8px sans-serif'
+    ctx.fillStyle = product.package === 'cup' ? '#254a70' : '#fff7e8'
+    ctx.textAlign = 'center'
+    ctx.fillText(cartonName, 0, depth - 5, width - 5)
+    ctx.textAlign = 'left'
+  }
+  const hasBroth = ['water', 'cover', 'uncover', 'drain'].includes(key) || (eating && !product.drain)
+  const mixedDryNoodles = product.drain && ['season', 'eat'].includes(key)
+  oval(0, -3, width / 2, 7, hasBroth ? '#e9b977' : mixedDryNoodles ? '#a97342' : '#efe4d9')
+  if (!['bowl', 'tear', 'cover', 'cake'].includes(key)) strands(0, -7)
+  if ((!bag && key === 'bowl') || (tray && ['uncover', 'drain'].includes(key))) {
+    oval(0, -6, width / 2, 7, accent)
+    if (tray && key !== 'bowl') line([[-22, -7], [-14, -7]], '#312837', 2.8)
+  }
+  if (key === 'cover') oval(move(17, 0), move(-29, -6), width / 2, 6, bag ? '#b7c1d6' : accent)
   ctx.restore()
 
-  if (!eating) packet(x + 24, y + 1, index >= 1)
-  if (key === 'tear') box(x + 25, move(y - 8, y - 19), 23, 3, 1, '#f6ced8')
+  if (bag) packet(x + 24, y + 1, key !== 'bowl')
+  if (key === 'tear') box(x + 25, move(y - 8, y - 19), 28, bag ? 3 : 7, 2, accent)
   if (key === 'cake') {
-    const top = move(y - 31, y - 7)
+    const top = bag ? move(y - 31, y - 7) : y - 10
     box(x - 15, top, 30, 11, 3, '#fbe2a1')
     strands(x, top + 3, 2)
   }
@@ -136,13 +198,13 @@ function drawNoodleProps(ctx, stage, { cursor, bedroom, progress }) {
     line([[x - 12, y - 36], [x - 4, y - 26], [x - 13, y - 22]], '#b2bfce', 6)
     line([[x - 13, y - 21], [x - 10, y - 13], [x - 7, y - 6]], '#b0ddf0', 3)
   }
-  if (key === 'uncover') oval(x + move(1, 17), y - move(7, 29), 21, 5, '#b7c1d6')
+  if (key === 'uncover' && !tray) oval(x + move(1, 17), y - move(7, 29), 21, 5, bag ? '#b7c1d6' : accent)
   if (['uncover', 'water', 'eat'].includes(key)) steam(x, y - 23)
   if (key === 'drain') {
     box(x - 48, y + 18, 26, 12, [3, 3, 6, 6], '#5b7387')
     oval(x - 35, y + 20, 13, 4, '#a5cfe5')
     line([[x - 19, y + 1], [x - 24, y + 13], [x - 35, y + 20]], '#a2d9ef', 4)
-    strands(x + 4, y - 12)
+    if (!tray) strands(x + 4, y - 12)
   }
   if (key === 'drain' || eating) {
     const lift = eating && cursor % 4 >= 1 && cursor % 4 <= 2 ? 23 : 8

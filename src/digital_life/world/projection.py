@@ -11,6 +11,7 @@ from digital_life.cursors import CursorCodec, CursorScope
 from digital_life.errors import ApplicationError
 from digital_life.runtime.store import world_time_at
 from digital_life.world.body import read_body
+from digital_life.world.domestic import noodle_product
 from digital_life.world.policy import ACTIVITIES
 
 
@@ -32,18 +33,21 @@ def activity_view(activity: Mapping) -> dict:
 def project_current_activity(connection: Connection, character: str, activity: dict) -> dict:
     view = activity_view(activity)
     if view["kind"] in ("prepare_noodles", "eat_noodles") and view["status"] == "running":
-        deadline = connection.execute(
+        current = connection.execute(
             text("""
-                SELECT due_at FROM room_activities
+                SELECT activity.due_at,
+                       state.objects->'noodles'->'activities'->>activity.activity_id AS product_id
+                FROM room_activities AS activity JOIN room_states AS state USING (character_id)
                 WHERE character_id = :character AND activity_id = :activity AND status = 'running'
                 """),
             {"character": character, "activity": view["activity_id"]},
-        ).scalar_one_or_none()
-        if deadline is not None:
+        ).one_or_none()
+        if current is not None:
             duration = timedelta(seconds=ACTIVITIES[view["kind"]].duration)
             view["noodle_timeline"] = {
-                "starts_at": utc_text(deadline - duration),
-                "ends_at": utc_text(deadline),
+                "starts_at": utc_text(current.due_at - duration),
+                "ends_at": utc_text(current.due_at),
+                "product": noodle_product(current.product_id),
             }
     return view
 

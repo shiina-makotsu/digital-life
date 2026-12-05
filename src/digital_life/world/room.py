@@ -14,9 +14,12 @@ from digital_life.runtime.store import RuntimeTransaction, json_value
 from digital_life.world.domestic import (
     assemble,
     care_for_cat,
+    expand_noodle_stock,
     finish_device,
+    finish_noodles,
     maintain_server,
     start_device,
+    start_noodles,
 )
 from digital_life.world.game import FRAME_PERIOD, TOTAL_FRAMES, game_view, new_game, progress_game
 from digital_life.world.locations import COFFEE_ACTIVITIES, DESKTOP_LOCATION, Locations
@@ -89,7 +92,7 @@ class Room:
                 .mappings()
                 .one()
             )
-        return cls(
+        room = cls(
             tx,
             {**INITIAL_INVENTORY, **row["inventory"]},
             row["body"],
@@ -97,6 +100,11 @@ class Room:
             {**INITIAL_OBJECTS, **row["objects"]},
             row["last_meter_at"],
         )
+        if "unopened" not in (row["objects"].get("noodles") or {}):
+            room.objects["noodles"] = row["objects"].get("noodles")
+            expand_noodle_stock(room.inventory, room.objects)
+            room.save()
+        return room
 
     def save(self) -> None:
         self.tx.connection.execute(
@@ -397,6 +405,8 @@ class Room:
         self.claim(activity)
         if spec.materials:
             self.change_inventory({item: -count for item, count in spec.materials}, activity)
+        if kind in ("prepare_noodles", "eat_noodles"):
+            start_noodles(self.objects, activity)
         if first_assembly:
             self.change_inventory({"model_kits": -1}, activity)
             self.objects["model_kit"] = []
@@ -556,9 +566,17 @@ class Room:
             item, summary = products[kind]
             self.change_inventory({item: 1}, activity)
             if kind == "prepare_noodles":
+                product = finish_noodles(self.objects, activity)
                 self.record_operation(
-                    activity, "completed", {"object": "noodle_bowl", "result": "drained"}
+                    activity,
+                    "completed",
+                    {
+                        "object": "noodle_bowl",
+                        "result": "drained" if product["drain"] else "broth_kept",
+                        "product_id": product["id"],
+                    },
                 )
+                return "干捞面已沥水拌好" if product["drain"] else "汤面已泡好，保留汤底"
             return summary
         if kind == "draft":
             checks = self.project["checkpoints"]
@@ -575,10 +593,16 @@ class Room:
             self.body["hunger"] = max(0, self.body["hunger"] - 55)
             self.objects["meal_day"] = day
             if kind == "eat_noodles":
+                product = finish_noodles(self.objects, activity)
                 self.record_operation(
                     activity,
                     "completed",
-                    {"object": "noodle_wrapper", "result": "discarded", "destination": "trash_bin"},
+                    {
+                        "object": "noodle_wrapper",
+                        "result": "discarded",
+                        "destination": "trash_bin",
+                        "product_id": product["id"],
+                    },
                 )
                 return "已吃完泡面，包装已丢入垃圾桶"
             return "已用餐，饥饿下降"
