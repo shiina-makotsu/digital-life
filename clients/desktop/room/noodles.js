@@ -40,7 +40,7 @@ function drawNoodleProps(ctx, stage, { cursor, bedroom, progress }) {
   const eating = key === 'eat'
   const atDesk = eating && bedroom
   const x = bedroom ? (atDesk ? 86 : 85) : eating ? 101 : 175
-  const y = atDesk ? 152 : bedroom ? 163 : eating ? 156 : 163
+  const y = atDesk ? 152 : eating ? 156 : 163
   const move = (from, to) => from + (to - from) * progress
   const line = (points, color, width = 2) => {
     ctx.beginPath()
@@ -90,14 +90,14 @@ function drawNoodleProps(ctx, stage, { cursor, bedroom, progress }) {
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
   if (key === 'discard') {
-    const drop = Math.min(1, Math.max(0, (progress - 0.42) / 0.58))
     if (!bedroom) {
+      const drop = Math.min(1, Math.max(0, (progress - 0.42) / 0.58))
       box(182, 176, 34, 35, 4, '#596c7e')
       for (const slot of [191, 199, 207]) line([[slot, 186], [slot, 204]], '#9bb0bd')
       oval(199, 177, 19, 5, '#344658')
+      if (drop < 0.92) packet(move(139, 186), 129 + drop * 40, true)
+      else oval(199, 176, 20, 4, '#718898')
     }
-    if (drop < 0.92) packet(move(139, bedroom ? 57 : 186), 129 + drop * (bedroom ? 94 : 40), true)
-    else if (!bedroom) oval(199, 176, 20, 4, '#718898')
     ctx.restore()
     return
   }

@@ -331,9 +331,9 @@ button:focus-visible { outline: 2px solid #554299; outline-offset: 2px; }
 .scene-screen li[data-mark='blocked'] { background: #db859a; }
 .scene-screen li[data-mark='player'] { background: #a1d7ec; }
 .bedroom-fixtures { position: absolute; inset: 0; pointer-events: none; }
-.bedroom-kettle, .bedroom-bin { position: absolute; display: block; }
+.bedroom-kettle, .bedroom-bin, .bedroom-noodle-wrapper { position: absolute; display: block; }
 .bedroom-kettle {
-  left: 20.2%; top: 53.6%; width: 2%; height: 3.15%; border: 1px solid #4c4660;
+  left: 15%; top: 53.1%; width: 2%; height: 3.15%; border: 1px solid #4c4660;
   border-radius: 30% 32% 40% 40%; background: linear-gradient(93deg, #7e8ca2, #c7d4de 55%, #8091a3);
   box-shadow: 0 3px 4px #1e162269;
 }
@@ -348,7 +348,7 @@ button:focus-visible { outline: 2px solid #554299; outline-offset: 2px; }
 [data-noodle-phase='water'] .bedroom-kettle { visibility: hidden; }
 [data-kettle='on'] .bedroom-kettle { outline: 1px solid #e2d8f2; }
 .bedroom-bin {
-  left: 21.8%; top: 65.9%; width: 1.9%; height: 5.5%; border: 1px solid #3f4557;
+  left: 21.8%; top: 73.8%; width: 1.9%; height: 5.5%; border: 1px solid #3f4557;
   border-radius: 14% 14% 31% 31%; background: linear-gradient(99deg, #4d5b69, #8290a0 55%, #4f5969);
   box-shadow: 2px 3px 4px #1e152565;
 }
@@ -361,6 +361,23 @@ button:focus-visible { outline: 2px solid #554299; outline-offset: 2px; }
   filter: drop-shadow(0 4px 8px #21173360);
 }
 [data-bedroom='true'][data-skin='image'] .pet-avatar { transform: translate(-50%, -82.23%); }
+[data-bedroom='true'][data-noodle-phase='discard'] .pet-avatar { transform: translate(-58%, -57%); }
+.bedroom-noodle-wrapper {
+  opacity: 0; left: 22%; top: 73.2%; width: 1.5%; height: 1.8%;
+  border: 1px solid #594758; border-radius: 2px;
+  background: linear-gradient(#e2a8b9 33%, #fff2db 33% 58%, #d786a4 58%);
+}
+[data-noodle-phase='discard'] .bedroom-noodle-wrapper {
+  opacity: 1; transform: translate(92%, -240%) rotate(21deg);
+}
+[data-noodle-phase='discard'][data-paused='false'] .bedroom-noodle-wrapper {
+  animation: noodle-wrapper-drop 1.5s ease-in forwards;
+}
+@keyframes noodle-wrapper-drop {
+  0% { opacity: 1; transform: translate(152%, -530%) rotate(-15deg); }
+  70% { opacity: 1; transform: translate(2%, -22%) rotate(25deg); }
+  100% { opacity: 0; transform: translate(2%, 36%) rotate(25deg); }
+}
 [data-bedroom='true'][data-bedroom-light='night'] .pet-avatar {
   filter: brightness(.72) saturate(.83) drop-shadow(0 4px 7px #15152370);
 }

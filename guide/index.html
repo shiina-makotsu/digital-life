@@ -2462,7 +2462,7 @@
   const currentRelease = `release-v${data.version.replaceAll(".", "-")}`;
   const symbols = {"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"};
   const escape = value => String(value ?? "").replace(/[&<>"']/g, item => symbols[item]);
-  const original = path => `${data.repo}/blob/${data.revision}/${path.split("/").map(encodeURIComponent).join("/")}`;
+  const original = path => `${data.repo}/blob/main/${path.split("/").map(encodeURIComponent).join("/")}`;
   const label = id => byId.get(id)?.title || titles.find(item => item[0] === id)?.[1] || id;
   const tab = (key, title = label(key), style = "") => `<a class="pill ${style}" href="#${escape(key)}">${escape(title)}</a>`;
   const external = (url, title, css = "") => `<a class="${css}" href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(title)}</a>`;
@@ -2526,7 +2526,7 @@
         <section class="surface panel"><h2>我要做什么</h2>
           <div class="quick"><a href="#install">下载后怎么启动</a><a href="#storage">更换资料保存位置</a><a href="#channels">接入 Telegram 或 QQ</a><a href="#scenes">导入自己的场景</a><a href="#operations">排查与恢复</a></div>
         </section>
-        <section class="surface panel"><h2>v${escape(data.version)} · 版本说明</h2><p>查看聊天收尾、连接证据与角色工作区的操作和回放。</p><div class="quick"><a href="#${currentRelease}">查看版本说明</a></div></section>
+        <section class="surface panel"><h2>v${escape(data.version)} · 版本说明</h2><p>${escape(byId.get(currentRelease)?.summary)}</p><div class="quick"><a href="#${currentRelease}">查看版本说明</a></div></section>
       </aside>
     </div>
     <div class="divider"><h2>对应的实际画面</h2></div>
@@ -2622,6 +2622,10 @@
       const [title, file, detail] = platforms.values[index];
       const base = `${data.repo}/releases/download/v${data.publishedVersion}/digital-life-${data.publishedVersion}-${file}`;
       const script = index === 4 ? ".\\run.cmd" : "sh ./run.sh";
+      if (data.version !== data.publishedVersion) {
+        return `<strong>${escape(title)}</strong><p>${escape(detail)}</p><div class="spec">${external(`${data.repo}/releases/latest`, "获取最新发布", "action primary")}</div>
+          ${index === 0 ? "" : command("展开 ZIP 启动命令", `${script} install\n${script} init\n# 编辑 .env 中的 DL_DATABASE_URL\n${script}`)}`;
+      }
       return `<strong>${escape(title)} · v${escape(data.publishedVersion)}</strong><p>${escape(detail)}</p><div class="spec">${external(base, "下载对应版本", "action primary")}${external(`${base}.sha256`, "SHA-256", "pill")}</div>
         ${index === 0 ? "" : command("展开 ZIP 启动命令", `${script} install\n${script} init\n# 编辑 .env 中的 DL_DATABASE_URL\n${script}`)}`;
     }
@@ -2815,7 +2819,7 @@
   });
   document.getElementById("build-version").textContent = `v${data.version}`;
   document.getElementById("build-version").href = `#${currentRelease}`;
-  document.getElementById("footer").innerHTML = `<span>数字生命 · 对应 v${escape(data.version)} · ${data.documentCount} 份说明</span>${external(`${data.repo}/tree/${data.revision}`, `GitHub 文档快照 ${data.revision.slice(0, 7)} ↗`)}`;
+  document.getElementById("footer").innerHTML = `<span>数字生命 · 对应 v${escape(data.version)} · ${data.documentCount} 份说明</span>${external(`${data.repo}/tree/main`, "GitHub 项目资料 ↗")}`;
   window.addEventListener("hashchange", () => { closeSearch(); render(); window.scrollTo(0, 0); });
   render();
 })();

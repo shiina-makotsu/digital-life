@@ -147,15 +147,15 @@ function petClipFor(snapshot) {
 }
 
 function drawDeskWriting(ctx, cursor) {
-  const tip = [56 + 3 * (cursor % 3), 163 - (cursor % 2)]
+  const tip = [53 + 3 * (cursor % 3), 151 - (cursor % 2)]
   ctx.save()
   ctx.lineCap = 'round'
   ctx.strokeStyle = '#514055'
   ctx.lineWidth = 1
-  for (const y of [155, 158, 161]) {
+  for (const y of [148, 151, 154]) {
     ctx.beginPath()
-    ctx.moveTo(48, y)
-    ctx.lineTo(61, y - 1)
+    ctx.moveTo(49, y)
+    ctx.lineTo(62, y - 1)
     ctx.stroke()
   }
   ctx.beginPath()
