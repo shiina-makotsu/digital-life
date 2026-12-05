@@ -76,6 +76,110 @@
     ]
   },
   {
+    "id": "bed_raise",
+    "name": "撑起上身",
+    "asset": "bed-rise.webp",
+    "grid": [
+      2,
+      2
+    ],
+    "first": 0,
+    "durations": [
+      420
+    ]
+  },
+  {
+    "id": "bed_sitting",
+    "name": "坐到床沿",
+    "asset": "bed-rise.webp",
+    "grid": [
+      2,
+      2
+    ],
+    "first": 1,
+    "durations": [
+      420
+    ]
+  },
+  {
+    "id": "bed_pushing",
+    "name": "双脚落地",
+    "asset": "bed-rise.webp",
+    "grid": [
+      2,
+      2
+    ],
+    "first": 2,
+    "durations": [
+      420
+    ]
+  },
+  {
+    "id": "bed_upright",
+    "name": "站起身",
+    "asset": "bed-rise.webp",
+    "grid": [
+      2,
+      2
+    ],
+    "first": 3,
+    "durations": [
+      420
+    ]
+  },
+  {
+    "id": "wash_brush",
+    "name": "刷牙",
+    "asset": "washroom.webp",
+    "grid": [
+      2,
+      2
+    ],
+    "first": 0,
+    "durations": [
+      420
+    ]
+  },
+  {
+    "id": "wash_rinse",
+    "name": "漱口",
+    "asset": "washroom.webp",
+    "grid": [
+      2,
+      2
+    ],
+    "first": 1,
+    "durations": [
+      420
+    ]
+  },
+  {
+    "id": "wash_face",
+    "name": "洗脸",
+    "asset": "washroom.webp",
+    "grid": [
+      2,
+      2
+    ],
+    "first": 2,
+    "durations": [
+      420
+    ]
+  },
+  {
+    "id": "wash_dry",
+    "name": "用毛巾擦脸",
+    "asset": "washroom.webp",
+    "grid": [
+      2,
+      2
+    ],
+    "first": 3,
+    "durations": [
+      420
+    ]
+  },
+  {
     "id": "bed_desk_computer",
     "name": "卧室里用电脑",
     "asset": "bedroom-desk.webp",

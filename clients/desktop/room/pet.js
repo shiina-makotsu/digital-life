@@ -47,7 +47,7 @@ for (const [asset, poses] of [
   ['washroom.webp', [['wash_brush', 0.963], ['wash_rinse', 0.963], ['wash_face', 0.965], ['wash_dry', 0.965]]],
 ]) {
   poses.forEach(([name, anchor], index) => {
-    petClips.set(name, { asset, grid: [2, 2], first: index, frames: 1, fill: 0.84, anchor, once: true })
+    petClips.set(name, { asset, grid: [2, 2], first: index, frames: 1, fill: 0.84, anchor, once: true, frameDurations: [420] })
   })
 }
 

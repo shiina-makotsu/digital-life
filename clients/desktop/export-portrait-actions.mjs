@@ -8,6 +8,8 @@ const labels = {
   computer: '用电脑', pouring: '倒茶', cooking: '做饭', drinking: '喝茶', eating: '吃东西',
   sleeping: '睡觉', phone: '玩手机', cleaning: '打扫', delivery: '拿外卖',
   bed_sleep: '侧躺睡觉', bed_phone: '躺床玩手机',
+  bed_raise: '撑起上身', bed_sitting: '坐到床沿', bed_pushing: '双脚落地', bed_upright: '站起身',
+  wash_brush: '刷牙', wash_rinse: '漱口', wash_face: '洗脸', wash_dry: '用毛巾擦脸',
   bed_desk_computer: '卧室里用电脑', bed_desk_eating: '卧室里用餐',
   bed_desk_drinking: '卧室里喝水', bed_desk_reading: '卧室里看书', bed_desk_writing: '卧室里写字',
 }
