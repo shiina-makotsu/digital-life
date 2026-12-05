@@ -9,6 +9,12 @@ from sqlalchemy import text
 
 from digital_life.adapters.models.mock import BudgetedMockModel
 from digital_life.adapters.models.policy import LOCAL_ACK
+from digital_life.adapters.storage.channel_evidence import (
+    CHANNEL_EVIDENCE_PREFIX,
+    ChannelEvidenceRef,
+    answer_connection_question,
+    bind_channel_evidence,
+)
 from digital_life.adapters.storage.outbox import DRAFT_PURPOSE, Outbox
 from digital_life.cognition.policy import SocialTarget
 from digital_life.cognition.runtime import advance_cognition, choose_room_activity
@@ -77,6 +83,12 @@ def conversation_targets(
             ORDER BY e.channel_id, e.conversation_id, e.sequence DESC
         )
         SELECT e.channel_id, e.conversation_id, e.recorded_at AS heard_at, e.sequence, e.event_id, e.allow_proactive,
+               NOT EXISTS (
+                 SELECT 1 FROM deliveries d WHERE d.character_id=e.character_id AND d.idempotency_key IN (
+                   'fixture-reply:' || e.event_id, 'channel-evidence:reply:' || e.event_id,
+                   'project-review:' || e.event_id
+                 )
+               ) AS unanswered,
                (SELECT MAX(d.created_at) FROM deliveries d WHERE d.character_id = e.character_id
                 AND d.channel_id = e.channel_id AND d.conversation_id = e.conversation_id) AS last_sent,
                (SELECT COUNT(*) FROM deliveries d WHERE d.character_id = e.character_id
@@ -100,9 +112,12 @@ def conversation_targets(
     ).mappings()
     targets = []
     for row in rows:
-        incoming = tx.now - row["heard_at"] < INCOMING_WINDOW
+        managed_reply = row["allow_proactive"] is not None
+        incoming = tx.now - row["heard_at"] < INCOMING_WINDOW and (
+            not managed_reply or row["unanswered"]
+        )
         # 已登记账号的主动发言由有出处的计划处理。旧合成回放保留原先的候选语义。
-        if not incoming and row["allow_proactive"] is not None:
+        if not incoming and managed_reply:
             continue
         targets.append(
             SocialTarget(
@@ -117,6 +132,7 @@ def conversation_targets(
                 has_conversation_evidence=True,
                 incoming_event_id=row["event_id"] if incoming else None,
                 incoming_sequence=row["sequence"] if incoming else 0,
+                managed_reply=managed_reply,
             )
         )
     return tuple(targets)
@@ -124,7 +140,7 @@ def conversation_targets(
 
 def _incoming_reply(
     tx: RuntimeTransaction, target: SocialTarget, event_id: str
-) -> tuple[str | None, BoundMemory, str]:
+) -> tuple[str | None, BoundMemory, str, ChannelEvidenceRef | None]:
     # 先由社交策略选定会话，再读这一条来信。项目事实只在同一角色、渠道和会话内查找。
     source = (
         tx.connection.execute(
@@ -165,6 +181,7 @@ def _incoming_reply(
     )
     records = ()
     reply = LOCAL_ACK
+    diagnostic = None
     if choice is not None and choice.action == "inspect_project":
         item = choice.records[0]
         records = (item.reference,)
@@ -205,12 +222,19 @@ def _incoming_reply(
                 reply = f"你说过{'不再偏好' if item['plan_state'] == 'cancelled' else '更偏好'}「{value}」。"
         else:
             reply = "这点我还没记准，你指的是哪一类习惯？"
+    elif target.channel_id != FIXTURE_DESKTOP or person_id == OWNER_VISITOR:
+        summary, diagnostic = answer_connection_question(
+            tx, target.channel_id, target.conversation_id, phrase
+        )
+        if summary is not None:
+            reply = summary
     return (
         reply,
         MemoryStore().bind(
             tx.connection, scope, records, DRAFT_PURPOSE, tx.now, cue_event_id=event_id
         ),
         source["message_id"],
+        diagnostic,
     )
 
 
@@ -249,18 +273,25 @@ def advance_life(
 
 def _send_chat_candidate(tx: RuntimeTransaction, target: SocialTarget) -> None:
     try:
+        diagnostic = None
         if target.incoming_event_id is not None:
-            text_value, binding, reply_to = _incoming_reply(tx, target, target.incoming_event_id)
+            text_value, binding, reply_to, diagnostic = _incoming_reply(
+                tx, target, target.incoming_event_id
+            )
             if text_value is None:
                 return
             # 入站事件在写入时已有稳定标识。运行器重启或重复投递时沿用同一发件键。
-            key = f"fixture-reply:{target.incoming_event_id}"
+            key = (
+                f"{CHANNEL_EVIDENCE_PREFIX}reply:{target.incoming_event_id}"
+                if diagnostic is not None
+                else f"fixture-reply:{target.incoming_event_id}"
+            )
         else:
             window = int(tx.now.timestamp()) // 1200
             digest = sha256(f"{target.channel_id}/{target.conversation_id}/{window}".encode())
             key = f"fixture-social:{digest.hexdigest()}"
             text_value, binding, reply_to = "我刚停下来休息一会儿。你最近在忙什么？", None, None
-        Outbox(tx.connection.engine).enqueue(
+        delivery = Outbox(tx.connection.engine).enqueue(
             tx,
             channel_id=target.channel_id,
             conversation_id=target.conversation_id,
@@ -271,6 +302,8 @@ def _send_chat_candidate(tx: RuntimeTransaction, target: SocialTarget) -> None:
             # 将平台消息号交给适配器区分直接应答和主动开口，不给直接应答套用主动发件许可。
             reply_to_platform_message_id=reply_to,
         )
+        if diagnostic is not None:
+            bind_channel_evidence(tx, delivery["delivery_id"], diagnostic)
     except ApplicationError as error:
         if error.status not in {403, 404, 409}:
             raise

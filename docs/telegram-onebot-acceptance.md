@@ -30,7 +30,7 @@ Linux 与 macOS 使用 `./run.sh channel --config channel.local.toml` 和 `./run
 | `core_scope_denied` / `core_account_conflict` | 连接器的核心令牌或账号绑定不匹配。确认执行了 `seed`，并对照核心授权与 `channel_id`。已有绑定属于其他平台账号时，保持原历史，改用独立部署。 |
 | `connector_not_reachable` | 这次 `--check` 未能访问本机连接器。核对进程与 `--host`、`--port`。 |
 
-`GET /channels/status/{channel_id}` 使用该账号的连接器核心令牌。返回本进程观察的当前原因、首次进入该状态的时间、最近检查和最近一次就绪时间。该诊断接口与平台 webhook 路径分开。反向代理只转发需公开的入站路径。Webhook 模式的预检确认平台登记信息，实际入站仍以收到的测试消息为准。 [诊断 JSON Schema](../schemas/channel-diagnostics.v1.schema.json) · [Telegram getWebhookInfo](https://core.telegram.org/bots/api#getwebhookinfo)
+`GET /channels/status/{channel_id}` 使用该账号的连接器核心令牌。返回工作循环的当前原因、连续状态起点、最近检查和最近一次就绪时间。启用会话目录后，平台检查证据先在连接器落盘，再同步到核心的所有者诊断接口。该诊断接口与平台 webhook 路径分开。反向代理只转发需公开的入站路径。Webhook 模式的预检确认平台登记信息，实际入站仍以收到的测试消息为准。 [诊断 JSON Schema](../schemas/channel-diagnostics.v1.schema.json) · [状态与操作证据](channel-connectors.md#回复输入态与连接证据) · [Telegram getWebhookInfo](https://core.telegram.org/bots/api#getwebhookinfo)
 
 ## 逐项验收
 
@@ -40,6 +40,7 @@ Linux 与 macOS 使用 `./run.sh channel --config channel.local.toml` 和 `./run
 | 验证双向文字 | 从两个测试会话各发一条带当前时间的文字。存档保留各自来源，回复显示在原会话，递送状态为「平台已受理」。用群话题时，Telegram 回复仍在原话题。 |
 | 验证隔离与撤权 | 在其中一个渠道关闭测试群，使用新文字确认该群不再进入对话，另一渠道仍可回复。重开后使用新来信复查。 |
 | 验证重连 | 断开专用 OneBot 网关后重新连接。诊断保持同一段故障的起点，收到新的 `get_login_info` 成功后才恢复就绪。Telegram 重启按已处理更新的游标继续。平台闲置可能更换更新 ID，连接器提前恢复从未确认的位置读取，并以核心事件键去重。 [Telegram Update](https://core.telegram.org/bots/api#update) |
+| 验证输入提示 | 合成平台用慢回复回放正常结束、连接异常及新旧轮次交接。真实 Telegram 客户端记录最后发送时刻和提示消失时刻，单独标记已在途请求。 [Telegram sendChatAction](https://core.telegram.org/bots/api#sendchataction) |
 | 单独验收主动发言 | 只在参加此项验收的群或私聊勾选「允许 Bot 主动发言」。使用一条带明确时间的续聊约定，核对计划、冷却与最终回执。 [自主发言规则](social-agenda.md) |
 
 本地回放截图使用真实接入服务、PostgreSQL、连接器入口和模拟平台回包。
@@ -48,6 +49,6 @@ Linux 与 macOS 使用 `./run.sh channel --config channel.local.toml` 和 `./run
 
 ## 参考资料
 
-1. Telegram. [Bot API](https://core.telegram.org/bots/api)，参见 `Update`、`getMe`、`getUpdates` 与 `getWebhookInfo`。
+1. Telegram. [Bot API](https://core.telegram.org/bots/api)，参见 `Update`、`getMe`、`getUpdates`、`getWebhookInfo` 和 `sendChatAction`。
 2. Telegram. [Bots FAQ](https://core.telegram.org/bots/faq#what-messages-will-my-bot-get)，群聊隐私和消息接收。
 3. BotUniverse. [OneBot v11 公共 API](https://github.com/botuniverse/onebot-11/blob/master/api/public.md) 与 [反向 WebSocket](https://github.com/botuniverse/onebot-11/blob/master/communication/ws-reverse.md)。

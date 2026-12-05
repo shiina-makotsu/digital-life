@@ -35,6 +35,8 @@
 
 主动发言使用账户独立开关。已授权的私聊仍需要有已建立的会话。关闭会话时核心同时更新连接器授权和待发件的作用域校验。按「软件 · 群聊／私聊／频道 · 会话号」区分来源，Telegram 话题号附在会话号后。不同机器人账号的会话分开显示。
 
+要在 Telegram 私聊查询 QQ 连线，先选「手动白名单」，勾选相应私聊，再打开「允许手动选中的私聊查询连接诊断」。群聊、频道与「全部会话」范围不开放连接诊断。Bot 回复可附最近检查与重连握手的时间和编号。已登记的直接来信可以连续回复，主动问候的冷却单独计算。 [连接证据规则](channel-connectors.md#回复输入态与连接证据)
+
 - **OneBot v11**通过好友列表和群列表发现已有会话。 [OneBot 公共 API](https://github.com/botuniverse/onebot-11/blob/master/api/public.md)
 - **Telegram Bot API**通过 Bot 收到的普通消息、频道发言和成员状态更新发现会话，也支持手工补充已知号。Bot API 使用当前更新与已知会话的查询，没有获取整个账号历史会话目录的接口。 [Telegram Bot API](https://core.telegram.org/bots/api)
 - **Discord Bot**通过官方 Gateway 收到频道和私聊事件，通过服务器频道列表发现已授予查看权限的文字频道。私聊逐步随来信发现。使用 Discord Developer Portal 的 Bot token 并配置 Message Content intent、服务器邀请和相应频道权限。现阶段发送纯文本。 [Discord Gateway](https://docs.discord.com/developers/events/gateway) · [频道发现](https://docs.discord.com/developers/resources/guild#get-guild-channels)
@@ -62,4 +64,4 @@
 9. OpenAI. [Models and inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)。
 10. OpenAI. [Accounts and sessions](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)。
 11. OpenAI. [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/)。
-8. Discord. [Gateway](https://docs.discord.com/developers/events/gateway)；[Get Guild Channels](https://docs.discord.com/developers/resources/guild#get-guild-channels)。
+12. Discord. [Gateway](https://docs.discord.com/developers/events/gateway)；[Get Guild Channels](https://docs.discord.com/developers/resources/guild#get-guild-channels)。

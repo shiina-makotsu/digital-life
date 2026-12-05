@@ -170,6 +170,21 @@ topic_id = "5"
                     lambda: channel_status(service, FIXTURE_CHANNEL, QQ),
                     lambda value: value["ready"],
                 )
+                evidence = eventually(
+                    lambda: core.get(ROOT + "/chat-settings/diagnostics", headers=OWNER).json(),
+                    lambda value: any(
+                        state["platform"] == "onebot" and state["code"] == "ready"
+                        for state in value.get("connections", [])
+                    ),
+                )
+                state = next(
+                    item for item in evidence["connections"] if item["platform"] == "onebot"
+                )
+                assert [item["kind"] for item in state["recent_operations"]][:3] == [
+                    "check",
+                    "reconnect",
+                    "check",
+                ]
 
                 def accounts():
                     return {

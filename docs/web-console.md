@@ -40,6 +40,14 @@ Windows 便携版从侧栏打开「设置」，进入「资料位置」。点击
 
 一次检查绑定文档授权修订、对话来源和下一步修订。执行前改成其他步骤、删除来源或撤回授权，会取消旧安排。项目不明确时会问一句。导入内容保存在本机数据库，执行器仅检查导入的正文。虚拟房间与已连通的聊天账号可继续各自的生活和对话。 [记忆规则](memory-learning.md) · [可执行回放](../tests/integration/test_project_review.py)
 
+## 角色工作区
+
+在「插件」启用「角色工作区」后，已经完成的草稿检查点会写入角色资料下的专用目录。合包按角色自动分目录。源码或服务器可通过 `DL_WORKSPACE_DIR` 指定单独的本地工作区。由运行控制服务的设备负责写入。
+
+每个检查点生成独立编号的 Markdown。第 2 版包含前两个检查点。相同内容的重试会复用文件，同名但被手工修改的文件保留。关闭插件、停止角色或超过十分钟的旧检查点不会开始写入。权限、检查点版本和文件摘要随回执保留。打开「项目」可查看最近结果，并在文件摘要仍匹配时下载。 [文件与撤权回归](../tests/integration/test_project_review.py)
+
+![控制台展示工作区写入回执和 Markdown 下载入口](images/workspace-export.png)
+
 ## 人设管理
 
 通过左上角按钮打开侧栏，侧栏覆盖屏幕左侧，页面保持原有宽度。进入「人设」后，每个角色可保存多套预设，同一时间启用一套。预设按角色名显示。新角色可使用内置 Makotsu 档案。右侧用下拉框切换资料，可编辑身份、外观、性格、情绪、边界、口吻、代表台词、关系、经历、目标、生活习惯和场景偏好。
@@ -100,6 +108,8 @@ life.example.com {
 | `/console/api/snapshot` | GET | `life`、`display`、`mode`、`wellbeing` |
 | `/console/api/projects` | GET、POST | 已授权文档与检查回执，导入 `title`、`version` 和 `markdown` |
 | `/console/api/projects/{project_key}/revoke` | POST | 按 `version`、`revision` 撤回该版检查授权 |
+| `/console/api/projects/workspace` | GET | 角色工作区开关、最近一次写入结果及回执 |
+| `/console/api/projects/workspace/draft` | GET | 核对摘要指纹后下载最新 Markdown |
 | `/console/api/plugins` | GET | 内置插件状态 |
 | `/console/api/plugins/{plugin_id}` | PUT | `enabled`、`if_revision` |
 | `/console/api/server` | GET | 状态、模式、运行时长及调用上限 |

@@ -13,6 +13,7 @@ from digital_life.config import (
     FIXTURE_TELEGRAM,
     FIXTURE_TELEGRAM_GROUP,
 )
+from digital_life.contracts import BASELINE
 from digital_life.entrypoints.seed import seed_fixture
 from digital_life.runtime.life import advance_life
 from digital_life.runtime.worker import RuntimeWorker
@@ -50,8 +51,9 @@ def send_fixture_messages(client, minute, when):
         assert response.status_code == 202 and not response.json()["duplicate"], response.text
 
 
-@pytest.mark.parametrize("mode", ["brain_only", "on_demand", "normal", "eco"])
-def test_core_completes_48h_without_presentation_and_reports_actual_ledger(database, mode):
+@pytest.mark.parametrize("expected", BASELINE["core_replay"]["modes"], ids=lambda item: item["id"])
+def test_core_completes_48h_without_presentation_and_reports_actual_ledger(database, expected):
+    mode = expected["id"]
     _, engine, _, baseline = database
     settings = replace(
         baseline,
@@ -154,13 +156,18 @@ def test_core_completes_48h_without_presentation_and_reports_actual_ledger(datab
     assert completed_receipts == activities
     assert [item["revision"] for item in checkpoints] == [1, 2, 3, 4, 5]
     assert [item["day"] for item in checkpoints] == ["2026-12-03"] * 3 + ["2026-12-04"] * 2
-    assert sleep_cycles == 2 and inbox == len(CHANNELS) * len(inbound_minutes)
+    assert sleep_cycles == BASELINE["core_replay"]["sleep_cycles"]
+    assert (
+        inbox == BASELINE["core_replay"]["inbound_messages"] == len(CHANNELS) * len(inbound_minutes)
+    )
+    assert len(checkpoints) == BASELINE["core_replay"]["project_checkpoints"]
     assert activities["eat_noodles"] == 2
     assert {"read", "clean", "craft", "use_phone", "use_computer", "bathroom"} <= activities.keys()
     assert asleep_calls == 0 and all(not day["cost_microunits"] for day in usage)
-    if mode == "eco":
-        assert not calls_by_lane.get("background")
-    assert calls_by_lane.get("human", 0) > 0
+    assert calls_by_lane.get("background", 0) == expected["background_calls"]
+    assert calls_by_lane.get("human", 0) == expected["human_calls"]
+    assert sum(day["input_tokens"] for day in usage) == expected["input_tokens"]
+    assert sum(day["output_tokens"] for day in usage) == expected["output_tokens"]
     assert sum(calls_by_lane.values()) == sum(day["call_count"] for day in usage)
     assert all(not day["unreported_call_count"] for day in usage)
     print(

@@ -3,12 +3,15 @@
 from typing import Annotated
 
 from fastapi import Depends, FastAPI
+from fastapi.responses import Response
 from pydantic import Field, StringConstraints
 from sqlalchemy import text
 
 from digital_life.api.model_settings import Form
 from digital_life.errors import ApplicationError
 from digital_life.memory.language import stable_key
+from digital_life.plugins.console import WORKSPACE, enabled, require_enabled
+from digital_life.plugins.workspace import latest_export, verified_note
 
 PATH = "/console/api/projects"
 KEY = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{28}$")]
@@ -25,8 +28,43 @@ class RevokeForm(Form):
     revision: int = Field(ge=1, strict=True)
 
 
-def mount_project_documents(app: FastAPI, repository, require_session) -> None:
+def mount_project_documents(app: FastAPI, repository, require_session, workspace_dir) -> None:
     owner = Depends(require_session)
+
+    @app.get(PATH + "/workspace", include_in_schema=False)
+    def get_workspace(session: dict = owner) -> dict:
+        character = session["character_id"]
+        with repository.read() as connection:
+            active = workspace_dir is not None and enabled(connection, character, WORKSPACE)
+            latest = latest_export(connection, character) if active else None
+            return {
+                "configured": workspace_dir is not None,
+                "enabled": active,
+                "latest": dict(latest) if latest else None,
+            }
+
+    @app.get(PATH + "/workspace/draft", include_in_schema=False)
+    def download_note(session: dict = owner) -> Response:
+        character = session["character_id"]
+        if workspace_dir is None:
+            raise ApplicationError(404, "workspace_unavailable")
+        with repository.read() as connection:
+            require_enabled(connection, character, WORKSPACE)
+            latest = latest_export(connection, character)
+        if latest is None or latest["result"] != "written":
+            raise ApplicationError(404, "workspace_unavailable")
+        try:
+            data = verified_note(workspace_dir, character, latest)
+        except OSError:
+            raise ApplicationError(409, "workspace_file_changed") from None
+        return Response(
+            data,
+            media_type="text/markdown",
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Disposition": f"attachment; filename=project-notebook-r{latest['revision']:04}.md",
+            },
+        )
 
     @app.get(PATH, include_in_schema=False)
     def list_documents(session: dict = owner) -> dict:

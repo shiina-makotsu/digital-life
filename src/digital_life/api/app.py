@@ -43,6 +43,7 @@ from digital_life.cursors import CursorCodec, CursorScope
 from digital_life.errors import ApplicationError
 from digital_life.plugins.channel_accounts import ManagedChannels
 from digital_life.plugins.presentation import LIFE_PERMISSION
+from digital_life.plugins.workspace import export_checkpoint
 from digital_life.runtime.control import ControlPlane, LocalLauncher
 from digital_life.runtime.store import RuntimeTransaction, alarm_view, read_alarm, world_time_at
 from digital_life.update_records import version_key
@@ -110,6 +111,8 @@ def create_app(
     def maintenance(tx: RuntimeTransaction) -> None:
         if settings.life_enabled:
             maintain_memory(tx.connection, tx.character, tx.now)
+            if settings.workspace_dir is not None:
+                export_checkpoint(tx, settings.workspace_dir)
         if settings.integrations_enabled:
             outbox.advance(tx, tx.now)
 
@@ -402,7 +405,7 @@ def create_app(
         app.include_router(
             setup_model_routes(repository, authenticated_subject, settings.cursor_key)
         )
-        app.include_router(setup_chat_routes(repository, authenticated_subject))
+        app.include_router(setup_chat_routes(repository, authenticated_subject, clock))
         app.include_router(mount_memory_routes(repository, authenticated_subject, clock))
         app.include_router(mount_social_routes(repository, authenticated_subject, clock))
 

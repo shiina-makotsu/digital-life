@@ -71,6 +71,7 @@ class Settings:
     chatgpt_plan_dir: Path | None = field(default=None, repr=False)
     local_console_dir: Path | None = field(default=None, repr=False)
     portable_home: Path | None = field(default=None, repr=False)
+    workspace_dir: Path | None = field(default=None, repr=False)
     api_port: int = 8765
     boot_local_worker: bool = False
 
@@ -162,6 +163,9 @@ class Settings:
             else None,
             portable_home=Path(portable_home).resolve()
             if (portable_home := os.getenv("DL_PORTABLE_HOME"))
+            else None,
+            workspace_dir=Path(workspace).absolute()
+            if (workspace := os.getenv("DL_WORKSPACE_DIR"))
             else None,
             api_port=int(os.getenv("DL_PORT", "8765")),
             boot_local_worker=os.getenv("DL_BOOT_LOCAL_WORKER", "0") == "1",

@@ -4,12 +4,16 @@ import pytest
 from sqlalchemy import text
 
 from digital_life.adapters.storage.repository import Repository
+from digital_life.cognition.runtime import choose_room_activity
 from digital_life.config import FIXTURE_CHANNEL, FIXTURE_CHARACTER, FIXTURE_GROUP
 from digital_life.contracts import accepts_schema
 from digital_life.runtime.life import advance_life
 from digital_life.runtime.store import RuntimeTransaction
 from digital_life.runtime.worker import RuntimeWorker
-from digital_life.world.room import Room, advance_room
+from digital_life.world.game import progress_game
+from digital_life.world.locations import REQUIREMENTS, Locations
+from digital_life.world.policy import ACTIVITIES
+from digital_life.world.room import ActivityIntent, Room, advance_room
 
 START = datetime.fromisoformat("2026-12-03T01:00:00Z")
 CHARACTER = {"character": FIXTURE_CHARACTER}
@@ -51,6 +55,80 @@ def snapshot(engine):
 def count(engine, query):
     with engine.begin() as connection:
         return connection.execute(text(query), CHARACTER).scalar_one()
+
+
+@pytest.mark.parametrize("kind", sorted(ACTIVITIES))
+def test_activity_catalog_blocks_missing_resources_and_settles_once(database, kind):
+    _, engine, _, _ = database
+    seed_awake(engine)
+    spec = ACTIVITIES[kind]
+    day = START.date().isoformat()
+    key = f"catalog:{kind}"
+    supplies = {name: amount for name, amount in spec.materials}
+    if kind == "assemble_model":
+        supplies["model_kits"] = 1
+    objects = frozenset(
+        item for options in REQUIREMENTS.values() for group in options for item in group
+    )
+    locations = Locations("scenes", {"room": objects})
+
+    with engine.begin() as connection:
+        tx = RuntimeTransaction(connection, FIXTURE_CHARACTER, START)
+        room = Room.load(tx)
+        room.meter(cat_enabled=True)
+        room.locations = Locations("scenes", {})
+        room.inventory.update({name: 0 for name in supplies})
+        if kind in ("brew_coffee", "drink_coffee"):
+            room.objects["coffee"] = {
+                "day": day,
+                "stage": "grounds" if kind == "brew_coffee" else "cup",
+                "location_id": "room",
+            }
+        assert not choose_room_activity(room, (ActivityIntent(kind, key),))
+        room.locations = locations
+        if supplies:
+            assert not choose_room_activity(room, (ActivityIntent(kind, key),))
+        assert not tx.state["activity"] and tx.position == 0
+        room.inventory.update(supplies)
+        assert choose_room_activity(room, (ActivityIntent(kind, key),))
+        assert not choose_room_activity(room, (ActivityIntent(kind, key + ":retry"),))
+        original = room.activities(spec.lane)[0]
+        assert all(room.inventory[item] == 0 for item in supplies)
+        room.save()
+
+    end = START + timedelta(seconds=spec.duration)
+    with engine.begin() as connection:
+        tx = RuntimeTransaction(connection, FIXTURE_CHARACTER, end)
+        room = Room.load(tx)
+        room.locations = locations
+        if kind == "game":
+            progress_game(room.objects["game"], end)
+        room.finish(dict(original), day)
+        room.save()
+
+    with engine.begin() as connection:
+        tx = RuntimeTransaction(connection, FIXTURE_CHARACTER, end)
+        room = Room.load(tx)
+        room.locations = locations
+        watermark = tx.position
+        room.finish(dict(original), day)
+        assert tx.position == watermark
+        assert not choose_room_activity(room, (ActivityIntent(kind, key),))
+        assert room.activities(spec.lane, "completed")[0]["result_summary"]
+        assert not room.activities(spec.lane)
+        assert (
+            connection.execute(text("SELECT count(*) FROM room_resource_claims")).scalar_one() == 0
+        )
+        assert (
+            connection.execute(
+                text("""
+            SELECT count(*) FROM events WHERE type='room.action_result'
+              AND data->>'activity_id'=:id AND data->>'result'='completed'
+            """),
+                {"id": original["activity_id"]},
+            ).scalar_one()
+            == 1
+        )
 
 
 @pytest.mark.parametrize(

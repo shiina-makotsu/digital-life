@@ -50,8 +50,27 @@ def mount_delivery_routes(
         )
         if chat_model:
             for item in result["deliveries"]:
-                chat_model.render(character_id, subject, item, clock)
+                chat_model.render(
+                    character_id, subject, item, clock, claim_id=request.get("claim_id")
+                )
         return result
+
+    @app.post(DELIVERIES + "/reply-activity", operation_id="getReplyActivity")
+    def get_reply_activity(
+        character_id: str, body: object = Body(), subject: str = authenticated
+    ) -> dict:
+        request = body_for("ReplyActivityRequest", body)
+        if chat_model is None:
+            with engine.connect() as connection:
+                grant = outbox.repository.get_grant(
+                    connection, character_id, subject, "channel.outbound"
+                )
+                if request["channel_id"] != grant["channel_id"]:
+                    raise ApplicationError(404, "not_found")
+            return {"rounds": []}
+        return chat_model.reply_activity(
+            character_id, subject, request["channel_id"], request["claim_id"], clock()
+        )
 
     @app.post(DELIVERIES + "/{delivery_id}/begin", operation_id="beginDelivery")
     def begin_delivery(

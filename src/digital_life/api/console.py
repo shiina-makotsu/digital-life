@@ -21,7 +21,7 @@ from digital_life.api.project_documents import mount_project_documents
 from digital_life.api.server_management import mount_server_management
 from digital_life.cursors import CursorScope
 from digital_life.errors import ApplicationError
-from digital_life.plugins.console import CONSOLE_PLUGINS, SKILLS, require_enabled
+from digital_life.plugins.console import CONSOLE_PLUGINS, SKILLS, WORKSPACE, require_enabled
 from digital_life.plugins.scenes import scene_view
 from digital_life.world.projection import read_life_page
 
@@ -123,7 +123,7 @@ def mount_console(
         mount_portable_storage(app, sessions, require_session)
     mount_server_management(app, require_session, repository, clock)
     if settings.life_enabled:
-        mount_project_documents(app, repository, require_session)
+        mount_project_documents(app, repository, require_session, settings.workspace_dir)
     if settings.integrations_enabled:
         mount_channel_accounts(app, require_session, repository, settings, managed)
         mount_chatgpt_plan(app, sessions, require_session)
@@ -349,6 +349,9 @@ def mount_console(
         if plugin_id not in CONSOLE_PLUGINS:
             raise ApplicationError(404, "plugin_not_found")
         with repository.engine.begin() as connection:
+            if plugin_id == WORKSPACE:
+                # 工作区授权变动与文件提交串行，未开始的旧授权操作不能继续。
+                repository.lock_stream(connection, session["character_id"])
             return set_setting(
                 connection,
                 session["character_id"],

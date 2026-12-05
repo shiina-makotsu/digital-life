@@ -32,4 +32,25 @@ python -m digital_life.entrypoints.channel --config ./channel.local.toml
 
 回执同时核对连接 ID、连接修订、调用 ID、运行代次、能力和快照版本。当前结果交给状态拥有者提交。旧代次或超时结果只可追加由独立验证器核实的外部事实，保存时按稳定证据 ID 去重。没有证据的结果留待核实。
 
-合成测试覆盖双渠道、权限、连接丢失、超时回执、回声、插件断开及作用域。真实账号联调从一个已登记测试群和一个已建立私聊开始，再扩大范围。
+合成测试覆盖双渠道、权限、连接丢失、超时回执、回声、插件断开及作用域。第三方插件也以独立进程调用 core_api 验证观察权限、进程重启去重和撤权。插件进程由插件接入方运行。真实账号联调从一个已登记测试群和一个已建立私聊开始，再扩大范围。 [独立进程回归](../tests/integration/test_plugin_process.py)
+
+## 回复输入态与连接证据
+
+Telegram 在已授权的模型回复等待超过 350 毫秒后查询生成状态。核心按当前领取请求、角色、渠道身份、会话和租约代次证明回复正在生成。连接器按话题发送输入提示，心跳间隔约 3 秒。领取结束、超时、失败或取消时先关闭提交闸门再进入发送流程。新来信进入新代次，重复来信沿用原标识。已交给网络层的请求可能仍在途，客户端显示的实际结束时间在真实联调中另行记录。OneBot v11 的通用接口保持正常收发，输入提示保留给支持它的网关扩展。Discord 本版使用现有收发。 [Telegram 输入提示](https://core.telegram.org/bots/api#sendchataction) · [OneBot v11 公共 API](https://github.com/botuniverse/onebot-11/blob/master/api/public.md)
+
+运行过的连接检查和已通过身份验证的 OneBot 重连握手分别落入连接器的 SQLite 队列，再同步到核心。相同故障期间更新检查时间，保留故障段起点。只有新的成功检查结束旧故障段。检查超过两分钟时答复为「当前待确认」，并附最近检查和看到的重连证据。本机所有者对话可查询。其他平台通过手动白名单及专用开关选择可查询的私聊，群聊和频道不开放该信息。连接状态答复由已确认字段生成。
+
+已单独允许连接诊断及主动发言的私聊可接收故障变化提醒。只从近期有往来且连接检查通过的会话中选择一处。安静时段、疲劳、忙碌和发言冷却沿用自主发言规则；同一故障段、同一证据版本最多生成一条主动递送，主动询问仍可读取已确认信息。实际受理回执更新最近报告时间，授权、来源或状态变化会拦截尚未发送的旧答复。回复和证据摘要仅使用操作编号、时间与结果，连接地址和凭证留在连接器。 [自主发言规则](social-agenda.md) · [故障回放](../tests/integration/test_channel_evidence.py) · [模型回复轮次回放](../tests/integration/test_reply_lifecycle.py)
+
+| 方法与路径（角色路径下） | 访问范围 |
+| --- | --- |
+| `POST /deliveries/reply-activity` | 当前出站连接器，按领取时的 `claim_id` 查询同一账号仍在生成的回复。返回最小会话标识、代次和有效期。 |
+| `POST /chat-settings/diagnostics/observations` | 已登记的入站连接器，只提交自己的检查及握手证据。按操作 ID 去重，每批最多 40 条。 |
+| `GET /chat-settings/diagnostics` | 角色所有者查看故障段、最后检查、最近报告和最近六条可核对的操作。 |
+
+本阶段同一模型生成回合对应一条出站递送。合成回放覆盖连续生成、尾随心跳、已受理提示、论坛话题和撤权；单回合分成多条平台消息需扩展部分递送的回执语义。
+
+## 参考资料
+
+1. Telegram. [Bot API · sendChatAction](https://core.telegram.org/bots/api#sendchataction)。
+2. BotUniverse. [OneBot v11 公共 API](https://github.com/botuniverse/onebot-11/blob/master/api/public.md)。

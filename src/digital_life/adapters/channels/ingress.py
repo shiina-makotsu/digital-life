@@ -8,6 +8,7 @@ to this process and intentionally do not appear in the core service API.
 import asyncio
 import hmac
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket
@@ -100,6 +101,8 @@ class OneBotIngress:
     connector: ChannelConnector
     access_token: str = field(default="", repr=False)
     post_secret: bytes = field(default=b"", repr=False)
+    on_reconnect: Callable[[], None] | None = None
+    on_disconnect: Callable[[str], None] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.connector.platform, OneBotAdapter):
@@ -206,6 +209,9 @@ def channel_router(
             await socket.close(1008)
             return
         try:
+            if bound and transport.socket is not None and transport.event_socket is not None:
+                if route.on_reconnect:
+                    route.on_reconnect()
             while route.connector.enabled:
                 raw = await socket.receive_text()
                 if not route.connector.enabled:
@@ -227,6 +233,13 @@ def channel_router(
             await socket.close(1011)
         finally:
             if bound:
+                was_bound = socket in (transport.socket, transport.event_socket)
                 transport.detach(socket)
+                if was_bound and route.connector.enabled and route.on_disconnect:
+                    route.on_disconnect(
+                        "onebot_waiting_api_socket"
+                        if transport.socket is None
+                        else "onebot_waiting_event_socket"
+                    )
 
     return router

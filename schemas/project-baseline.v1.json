@@ -55,9 +55,21 @@
     "document": "docs/telegram-onebot-acceptance.md"
   },
   "public_api": {
-    "version": "0.9.0",
-    "operations": 62,
+    "version": "0.10.0",
+    "operations": 65,
     "contract": "schemas/openapi.v1.json"
+  },
+  "core_replay": {
+    "hours": 48,
+    "sleep_cycles": 2,
+    "project_checkpoints": 5,
+    "inbound_messages": 12,
+    "modes": [
+      {"id": "brain_only", "label": "仅大脑", "human_calls": 1, "background_calls": 3, "input_tokens": 96, "output_tokens": 4},
+      {"id": "on_demand", "label": "按需", "human_calls": 1, "background_calls": 3, "input_tokens": 96, "output_tokens": 4},
+      {"id": "normal", "label": "常规", "human_calls": 1, "background_calls": 3, "input_tokens": 96, "output_tokens": 4},
+      {"id": "eco", "label": "节能", "human_calls": 1, "background_calls": 0, "input_tokens": 24, "output_tokens": 1}
+    ]
   },
   "profiles": {
     "w2": "local_runtime",

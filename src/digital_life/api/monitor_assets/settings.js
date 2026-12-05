@@ -439,6 +439,7 @@ function selectAccount(id, previousChat = null) {
   if (account) {
     document.querySelector("#access-form input[value=" + account.access_mode + "]").checked = true;
     el("proactive").checked = account.allow_proactive;
+    el("connection-evidence").checked = account.allow_diagnostics;
   }
   el("topic-id").closest("label").hidden = account?.platform !== "telegram";
   const kindOption = el("chat-kind").querySelector("option[value=channel]");
@@ -764,7 +765,8 @@ el("access-form").addEventListener("submit", event => {
   void perform(async () => {
     await api("/chat-settings/accounts/" + uri(account.channel_id) + "/access", "PUT", {
       mode, selected: mode === "all" ? [] : [...state.allow],
-      allow_proactive: el("proactive").checked, if_revision: account.revision,
+      allow_proactive: el("proactive").checked, allow_diagnostics: el("connection-evidence").checked,
+      if_revision: account.revision,
     });
     await loadChats(true);
     message("会话白名单已保存。");

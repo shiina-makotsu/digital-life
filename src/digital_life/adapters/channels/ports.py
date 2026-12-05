@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Protocol
 from urllib.error import HTTPError, URLError
@@ -92,24 +93,38 @@ class HttpJsonTransport:
     async def post(self, url: str, payload: JsonObject, headers: dict[str, str]) -> JsonReply:
         return await asyncio.to_thread(self._post, url, payload, headers)
 
+    async def post_guarded(
+        self, url: str, payload: JsonObject, allow: Callable[[], bool]
+    ) -> JsonReply | None:
+        return await asyncio.to_thread(self._request, self._body_request(url, payload, {}), allow)
+
     async def get(self, url: str, headers: dict[str, str]) -> JsonReply:
         return await asyncio.to_thread(
             self._request, Request(service_endpoint(url), headers=headers)
         )
 
     def _post(self, url: str, payload: JsonObject, headers: dict[str, str]) -> JsonReply:
-        request = Request(
+        return self._request(self._body_request(url, payload, headers))
+
+    @staticmethod
+    def _body_request(url: str, payload: JsonObject, headers: dict[str, str]) -> Request:
+        return Request(
             service_endpoint(url),
             data=json.dumps(payload, ensure_ascii=False).encode(),
             headers={"Content-Type": "application/json", **headers},
             method="POST",
         )
-        return self._request(request)
 
-    def _request(self, request: Request) -> JsonReply:
+    def _request(
+        self, request: Request, allow: Callable[[], bool] | None = None
+    ) -> JsonReply | None:
         try:
             try:
-                response = build_opener(NoRedirects()).open(request, timeout=self.timeout_seconds)
+                opener = build_opener(NoRedirects())
+                # 在线程真正提交请求前复核，避免排队中的心跳越过已经结束的轮次。
+                if allow is not None and not allow():
+                    return None
+                response = opener.open(request, timeout=self.timeout_seconds)
             except HTTPError as error:
                 response = error
             with response:
@@ -158,11 +173,28 @@ class CoreApiGateway:
             "/chat-settings/directory/sync", payload, 200, "ChannelDirectorySyncResult"
         )
 
-    async def claim(self, channel_id: str, limit: int) -> list[JsonObject]:
-        reply = await self._post(
-            "/deliveries/claim", {"channel_id": channel_id, "limit": limit}, 200, "ClaimResult"
+    async def report_channel_observations(self, payload: JsonObject) -> None:
+        await self._post(
+            "/chat-settings/diagnostics/observations", payload, 200, "ChannelObservationResult"
         )
+
+    async def claim(
+        self, channel_id: str, limit: int, *, claim_id: str | None = None
+    ) -> list[JsonObject]:
+        body = {"channel_id": channel_id, "limit": limit}
+        if claim_id is not None:
+            body["claim_id"] = claim_id
+        reply = await self._post("/deliveries/claim", body, 200, "ClaimResult")
         return reply["deliveries"]
+
+    async def reply_activity(self, channel_id: str, claim_id: str) -> list[JsonObject]:
+        reply = await self._post(
+            "/deliveries/reply-activity",
+            {"channel_id": channel_id, "claim_id": claim_id},
+            200,
+            "ReplyActivity",
+        )
+        return reply["rounds"]
 
     async def begin(self, delivery_id: str, lease_id: str) -> JsonObject:
         delivery = quote(delivery_id, safe="")

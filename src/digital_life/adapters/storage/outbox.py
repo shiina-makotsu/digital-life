@@ -8,6 +8,11 @@ from uuid import uuid4
 from sqlalchemy import text
 from sqlalchemy.engine import Engine, RowMapping
 
+from digital_life.adapters.storage.channel_evidence import (
+    CHANNEL_EVIDENCE_PREFIX,
+    channel_evidence_is_current,
+    mark_reported,
+)
 from digital_life.adapters.storage.repository import Repository, utc_text
 from digital_life.contracts import accepts_schema
 from digital_life.cursors import CursorCodec, CursorScope
@@ -72,6 +77,9 @@ def ready(tx: RuntimeTransaction, now: datetime) -> bool:
 
 
 def bound_sources_are_current(tx: RuntimeTransaction, row, now: datetime) -> bool:
+    if row["idempotency_key"].startswith(CHANNEL_EVIDENCE_PREFIX):
+        if not channel_evidence_is_current(tx, row):
+            return False
     if row["idempotency_key"].startswith(SOCIAL_AGENDA_PREFIX):
         from digital_life.cognition.social import delivery_agenda_valid
 
@@ -593,6 +601,8 @@ class Outbox:
         if verified and accepted_id is not None and accepted_id != platform_id:
             return self.transition(tx, row, reconciliation_status="operator_review")
         if verified:
+            if row["idempotency_key"].startswith(CHANNEL_EVIDENCE_PREFIX):
+                mark_reported(tx, row["delivery_id"], now)
             next_status = "delivered" if "delivered" in (status, current_status) else "submitted"
             # A verified old result closes the resend path. Two possibly active sends need review.
             concurrent_start = not active and current_status == "in_flight"

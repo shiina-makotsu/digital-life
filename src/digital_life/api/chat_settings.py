@@ -1,6 +1,6 @@
 """会话目录、白名单与按会话隔离的存档读取。"""
 
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
@@ -8,6 +8,12 @@ from pydantic import Field
 from sqlalchemy import text
 
 from digital_life.adapters.channels.models import numeric_id
+from digital_life.adapters.storage.channel_evidence import (
+    OBSERVATION_CODES,
+    connection_evidence,
+    evidence_view,
+    record_observation,
+)
 from digital_life.adapters.storage.repository import utc_text
 from digital_life.api.model_settings import Form
 from digital_life.errors import ApplicationError
@@ -59,7 +65,22 @@ class Selection(Form):
     mode: Literal["closed", "all", "selected"]
     selected: list[str] = Field(default_factory=list, max_length=10000)
     allow_proactive: bool = False
+    allow_diagnostics: bool | None = None
     if_revision: int = Field(ge=1)
+
+
+class Observation(Form):
+    operation_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    kind: Literal["check", "reconnect"]
+    code: str = Field(max_length=80)
+    observed_at: datetime
+
+
+class ObservationBatch(Form):
+    channel_id: str = Field(min_length=1, max_length=512)
+    account_id: str = Field(min_length=1, max_length=24)
+    platform: Literal["onebot", "telegram", "discord"]
+    observations: list[Observation] = Field(min_length=1, max_length=40)
 
 
 def account(connection, params):
@@ -131,11 +152,55 @@ def sync_grant(connection, params, state):
     )
 
 
-def setup_chat_routes(repository, authenticated_subject) -> APIRouter:
+def setup_chat_routes(repository, authenticated_subject, clock) -> APIRouter:
     router = APIRouter(prefix="/v1/characters/{character_id}/chat-settings")
 
     def admin(connection, character, subject):
         repository.get_grant(connection, character, subject, "character.admin")
+
+    @router.post("/diagnostics/observations", operation_id="recordChannelObservations")
+    def record_observations(
+        character_id: str, form: ObservationBatch, subject: str = Depends(authenticated_subject)
+    ):
+        now = clock().astimezone(UTC)
+        if any(
+            item.observed_at.tzinfo is None
+            or item.observed_at > now + timedelta(seconds=30)
+            or (item.kind == "check" and item.code not in OBSERVATION_CODES)
+            or (
+                item.kind == "reconnect"
+                and (form.platform, item.code) != ("onebot", "socket_attached")
+            )
+            for item in form.observations
+        ):
+            raise ApplicationError(422, "invalid_channel_observation")
+        params = {"character": character_id, "channel": form.channel_id}
+        with repository.engine.begin() as connection:
+            repository.lock_stream(connection, character_id)
+            grant = repository.get_grant(connection, character_id, subject, "channel.inbound")
+            if grant["channel_id"] != form.channel_id:
+                raise ApplicationError(404, "channel_account_not_found")
+            state = account(connection, params)
+            if (state["connector_subject"], state["platform"], state["account_id"]) != (
+                subject,
+                form.platform,
+                form.account_id,
+            ):
+                raise ApplicationError(404, "channel_account_not_found")
+            for operation in sorted(form.observations, key=lambda item: item.observed_at):
+                record_observation(connection, params, operation)
+        return {"accepted": True}
+
+    @router.get("/diagnostics", operation_id="getChannelEvidence")
+    def get_diagnostics(character_id: str, subject: str = Depends(authenticated_subject)):
+        with repository.read() as connection:
+            admin(connection, character_id, subject)
+            return {
+                "connections": [
+                    evidence_view(connection, row, clock())
+                    for row in connection_evidence(connection, character_id)
+                ]
+            }
 
     @router.post("/directory/sync", operation_id="syncChannelDirectory")
     def sync_directory(
@@ -181,7 +246,8 @@ def setup_chat_routes(repository, authenticated_subject) -> APIRouter:
             admin(connection, character_id, subject)
             rows = connection.execute(
                 text("""
-                SELECT channel_id, platform, account_id, access_mode, allow_proactive, revision
+                SELECT channel_id, platform, account_id, access_mode, allow_proactive,
+                    allow_diagnostics, revision
                 FROM channel_accounts WHERE character_id=:character ORDER BY platform, channel_id
             """),
                 {"character": character_id},
@@ -263,10 +329,16 @@ def setup_chat_routes(repository, authenticated_subject) -> APIRouter:
             )
             connection.execute(
                 text("""
-                UPDATE channel_accounts SET access_mode=:mode, allow_proactive=:proactive, revision=revision+1
+                UPDATE channel_accounts SET access_mode=:mode, allow_proactive=:proactive,
+                    allow_diagnostics=COALESCE(:diagnostics, allow_diagnostics), revision=revision+1
                 WHERE character_id=:character AND channel_id=:channel
             """),
-                {**params, "mode": form.mode, "proactive": form.allow_proactive},
+                {
+                    **params,
+                    "mode": form.mode,
+                    "proactive": form.allow_proactive,
+                    "diagnostics": form.allow_diagnostics,
+                },
             )
             sync_grant(connection, params, account(connection, params))
             if before["allow_proactive"] != form.allow_proactive:

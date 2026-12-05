@@ -19,6 +19,7 @@ from .models import (
     platform_instant,
 )
 from .ports import HttpJsonTransport, JsonReply, JsonTransport
+from .typing import TypingPulse
 
 
 def valid_webhook_secret(configured: str, supplied: str | None) -> bool:
@@ -238,6 +239,25 @@ class TelegramAdapter:
         ):
             raise ChannelError("Telegram polling result is unavailable")
         return sorted(updates, key=lambda item: item["update_id"])
+
+    async def typing(self, route: Conversation, pulse: TypingPulse) -> None:
+        if route.kind == "channel":
+            return
+        body = {"chat_id": int(route.platform_chat_id), "action": "typing"}
+        if route.topic_id is not None:
+            body["message_thread_id"] = int(route.topic_id)
+        url = f"https://api.telegram.org/bot{self.bot_token}/sendChatAction"
+        try:
+            if isinstance(self.transport, HttpJsonTransport):
+                reply = await self.transport.post_guarded(url, body, pulse.submit)
+            elif pulse.submit():
+                reply = await self.transport.post(url, body, {})
+            else:
+                return
+        except (OSError, ChannelError, TimeoutError):
+            raise ChannelError("Telegram typing request could not be confirmed") from None
+        if reply is not None and (reply.status != 200 or reply.payload.get("ok") is not True):
+            raise ChannelError("Telegram typing request was rejected")
 
     async def dispatch(self, action: str, body: JsonObject, echo: str) -> PlatformOutcome:
         if action not in ("sendMessage", "sendPhoto"):

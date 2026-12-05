@@ -496,19 +496,28 @@ class Room:
         )
 
     def finish(self, activity: dict, day: str) -> None:
-        summary = self.apply_result(activity, day)
-        self.tx.connection.execute(
+        completed = self.tx.connection.execute(
             text("""
-            UPDATE room_activities SET status = 'completed', completed_at = :now,
-                result_summary = :summary
+            UPDATE room_activities SET status = 'completed', completed_at = :now
             WHERE character_id = :character AND activity_id = :activity AND status = 'running'
+            RETURNING activity_id
             """),
             {
                 "character": self.tx.character,
                 "activity": activity["activity_id"],
                 "now": self.tx.now,
-                "summary": summary,
             },
+        ).scalar_one_or_none()
+        if completed is None:
+            return
+        # 只允许仍在运行的活动结算。同一事务保存库存、结果和回执，重复完成不再产生副作用。
+        summary = self.apply_result(activity, day)
+        self.tx.connection.execute(
+            text("""
+            UPDATE room_activities SET result_summary=:summary
+            WHERE character_id=:character AND activity_id=:activity
+            """),
+            {"character": self.tx.character, "activity": completed, "summary": summary},
         )
         self.release(activity)
         activity.update(status="completed", result_summary=summary)

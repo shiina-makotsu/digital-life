@@ -3,12 +3,15 @@ from dataclasses import replace
 from datetime import timedelta
 
 from conftest import START, fixture_header, start_http
+from sqlalchemy import text
 
 from digital_life.config import FIXTURE_CHARACTER
 from digital_life.contracts import BASELINE, accepts_schema
+from digital_life.entrypoints import seed
 from digital_life.entrypoints.seed import seed_fixture
 from digital_life.plugins.contract import validate_manifest
 from digital_life.plugins.presentation import PRESENTATION_PLUGINS
+from digital_life.runtime.life import advance_life
 from digital_life.runtime.store import RuntimeTransaction
 from digital_life.runtime.worker import RuntimeWorker
 from digital_life.world.room import Room, advance_room
@@ -84,6 +87,82 @@ def test_real_game_frames_are_shared_by_enabled_presentations(database):
         assert board == wallpaper["primary_activity"]["game"]
         assert board["frame"] == 12 and board["hand_inputs"] > 0
         assert pet["events"][-1]["data"]["game"] == board
+
+
+def test_twenty_projection_switches_do_not_change_48h_desktop_life(database, monkeypatch):
+    _, engine, _, baseline = database
+    settings = with_presentation(baseline, engine)
+    comparison = "fixture-desktop-no-viewers"
+    workers = []
+    for character in (FIXTURE_CHARACTER, comparison):
+        with monkeypatch.context() as fixture, engine.begin() as connection:
+            fixture.setattr(seed, "FIXTURE_CHARACTER", character)
+            seed_fixture(connection, default_desktop_pet=True)
+            RuntimeTransaction(connection, character, START).sleep("awake")
+        worker = RuntimeWorker(
+            engine, character, lease_time=timedelta(minutes=11), advance=advance_life
+        )
+        lease = worker.acquire(START)
+        assert lease
+        workers.append((worker, lease))
+
+    now = START
+    switches = 0
+    revision = 1
+    owner_path = ROOT + "/presentation-plugins"
+    with start_http(settings, clock=lambda: now) as client:
+        pet_cursor = read_life(client)["next_cursor"]
+        for minute in range(10, 48 * 60 + 1, 10):
+            now = START + timedelta(minutes=minute)
+            for worker, lease in workers:
+                assert worker.tick(lease, now)
+            if minute % 120 or switches >= 20:
+                continue
+            enabled = switches % 2 == 0
+            saved = set_plugin(client, WALL_ID, enabled, revision)
+            assert saved.status_code == 200
+            revision = saved.json()["connection_revision"]
+            current = read_life(client, after=pet_cursor)
+            assert current["environment"] == "desktop"
+            pet_cursor = current["next_cursor"]
+            if enabled:
+                page = read_life(client, auth=WALLPAPER)
+                assert page["state_revision"] == current["state_revision"]
+                assert page["primary_activity"] == current["primary_activity"]
+                assert page["background_activities"] == current["background_activities"]
+                assert page["scene"] is None
+            else:
+                closed = client.get(ROOT + "/life", headers=WALLPAPER)
+                assert closed.status_code == 403 and closed.json()["code"] == "plugin_disabled"
+            switches += 1
+        assert switches == 20
+        assert client.get(owner_path, headers=OWNER).json()["plugins"][0]["enabled"]
+
+    queries = (
+        "SELECT sleep_phase, activity->>'kind' FROM characters WHERE character_id=:id",
+        """
+        SELECT body, inventory, (SELECT jsonb_agg(item - 'activity_id' ORDER BY ordinal)
+          FROM jsonb_array_elements(project->'checkpoints') WITH ORDINALITY AS steps(item, ordinal))
+        FROM room_states WHERE character_id=:id
+        """,
+        """
+        SELECT kind, status, started_at, due_at, completed_at, location_id
+        FROM room_activities WHERE character_id=:id ORDER BY started_at, kind
+        """,
+        """
+        SELECT lane, count(*), sum(input_tokens), sum(output_tokens) FROM model_budget_requests
+        WHERE character_id=:id GROUP BY lane ORDER BY lane
+        """,
+        """
+        SELECT started_at, ended_at FROM sleep_settlements
+        WHERE character_id=:id ORDER BY started_at
+        """,
+    )
+    with engine.connect() as connection:
+        for query in queries:
+            viewed = connection.execute(text(query), {"id": FIXTURE_CHARACTER}).all()
+            unobserved = connection.execute(text(query), {"id": comparison}).all()
+            assert viewed == unobserved
 
 
 def test_switches_survive_restart_are_isolated_and_retire_prior_cursors(database):

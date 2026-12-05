@@ -434,7 +434,17 @@ async function loadServer() {
 async function loadProjects() {
   const path = '/console/api/projects';
   async function refresh() {
-    const {documents, actions} = await request(path);
+    const [{documents, actions}, workspace] = await Promise.all([
+      request(path), request(path + '/workspace'),
+    ]);
+    el('character-workspace').hidden = !workspace.configured;
+    el('workspace-download').hidden = workspace.latest?.result !== 'written';
+    const latest = workspace.latest;
+    el('workspace-status').textContent = !workspace.enabled ? '工作区插件已关闭。'
+      : !latest ? '等待角色完成一次草稿检查点。'
+      : latest.result === 'written' ? `已写入第 ${latest.revision} 版 · 回执 ${latest.receipt_id}`
+      : latest.result === 'name_conflict' ? '同名文件内容不同，原文件已保留。'
+      : '写入未完成，请检查角色资料目录。';
     const entries = documents.map(item => {
       const row = node('article', '', 'list-item');
       row.append(node('strong', `${item.title} · 第 ${item.version} 版`),

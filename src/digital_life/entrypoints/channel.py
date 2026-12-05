@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import hashlib
 import hmac
 import json
 import logging
@@ -23,7 +24,12 @@ from digital_life.adapters.channels.connector import (
     SqliteOffsetStore,
     SqliteReceiptJournal,
 )
-from digital_life.adapters.channels.diagnostics import ChannelHealth, VerifiedLink, error_code
+from digital_life.adapters.channels.diagnostics import (
+    ChannelHealth,
+    SqliteChannelObservations,
+    VerifiedLink,
+    error_code,
+)
 from digital_life.adapters.channels.discord import DiscordAdapter, DiscordGateway
 from digital_life.adapters.channels.history import SqliteConversationHistory
 from digital_life.adapters.channels.ingress import (
@@ -118,6 +124,7 @@ def build_channel_service(enabled: list[dict], database: Path, *, read_secret=os
         journal = SqliteReceiptJournal(database)
         history = SqliteConversationHistory(database)
         offsets = SqliteOffsetStore(database)
+        observations = SqliteChannelObservations(database)
         accounts = set()
         catalog_at: dict[str, float] = {}
         for row in enabled:
@@ -152,7 +159,16 @@ def build_channel_service(enabled: list[dict], database: Path, *, read_secret=os
                 lanes.append(mode)
             if directory_enabled:
                 lanes.append("catalog")
-            health = ChannelHealth(account.platform, mode, tuple(lanes))
+            observation_key = hashlib.sha256(
+                json.dumps([account.character_id, account.channel_id, *platform_account]).encode()
+            ).hexdigest()
+            health = ChannelHealth(
+                account.platform,
+                mode,
+                tuple(lanes),
+                journal=observations if directory_enabled else None,
+                channel_id=observation_key,
+            )
             diagnostics[account.channel_id] = (health, core.token)
 
             if account.platform == "onebot":
@@ -173,7 +189,15 @@ def build_channel_service(enabled: list[dict], database: Path, *, read_secret=os
                     directory_enabled=directory_enabled,
                 )
                 post_secret = credential(row, "post_secret_env", optional=mode == "reverse_ws")
-                onebot.append(OneBotIngress(connector, access_token, post_secret.encode()))
+                onebot.append(
+                    OneBotIngress(
+                        connector,
+                        access_token,
+                        post_secret.encode(),
+                        health.reconnect,
+                        lambda code, status=health: status.observe("platform", code),
+                    )
+                )
                 link = VerifiedLink(
                     connector, health, platform_transport if mode == "reverse_ws" else None
                 )
@@ -243,18 +267,35 @@ def build_channel_service(enabled: list[dict], database: Path, *, read_secret=os
                 await channel.sync_directory()
                 await channel.deliver_once()
 
+            async def publish_evidence(channel=connector, status=health):
+                pending = status.journal.pending(status.channel_id)
+                if not pending:
+                    return
+                # 断连时也可登记账号。证据上传独立于平台发送，不阻塞已有会话。
+                await channel.sync_directory()
+                await channel.core.report_channel_observations(
+                    {
+                        "channel_id": channel.account.channel_id,
+                        "platform": channel.account.platform,
+                        "account_id": channel.account.bot_account_id,
+                        "observations": pending,
+                    }
+                )
+                status.journal.acknowledge(status.channel_id, pending)
+
             async def catalog(channel=connector, verified=link):
                 channel_id = channel.account.channel_id
                 now = asyncio.get_running_loop().time()
                 if now >= catalog_at.get(channel_id, float("-inf")) + 120.0:
-                    await verified.confirm()
                     # 首次发现失败时仍把账号登记到界面，用户可以补填平台允许的会话号。
                     await channel.sync_directory()
+                    await verified.confirm()
                     await channel.refresh_conversations()
                     catalog_at[channel_id] = now
 
             if directory_enabled:
                 workloads.append((account.channel_id, "catalog", catalog, 8.0, health))
+                workloads.append((account.channel_id, "evidence", publish_evidence, 1.0, health))
 
             workloads.append((account.channel_id, "outbound", send, 1.0, health))
 

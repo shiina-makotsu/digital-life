@@ -7,6 +7,15 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 
+from digital_life.adapters.storage.channel_evidence import (
+    CHANNEL_EVIDENCE_PREFIX,
+    FRESH_FOR,
+    ChannelEvidenceRef,
+    bind_channel_evidence,
+    connection_evidence,
+    connection_summary,
+    diagnostic_audience,
+)
 from digital_life.adapters.storage.outbox import DRAFT_PURPOSE, SOCIAL_AGENDA_PREFIX, Outbox
 from digital_life.cognition.policy import Affect
 from digital_life.config import FIXTURE_OWNER
@@ -361,19 +370,20 @@ def delivery_agenda_valid(tx, delivery):
 def _cooldown(tx, row):
     recent = tx.connection.execute(
         text("""
-        SELECT max(created_at) FILTER (WHERE idempotency_key LIKE :prefix) AS role_last,
+        SELECT max(created_at) FILTER (WHERE idempotency_key LIKE ANY(CAST(:prefixes AS text[]))) AS role_last,
           max(created_at) FILTER (WHERE conversation_id=:conversation AND channel_id=:channel) AS chat_last,
           max(created_at) FILTER (
-            WHERE conversation_id=:conversation AND channel_id=:channel AND idempotency_key LIKE :prefix
+            WHERE conversation_id=:conversation AND channel_id=:channel
+              AND idempotency_key LIKE ANY(CAST(:prefixes AS text[]))
           ) AS chat_proactive,
-          count(*) FILTER (WHERE idempotency_key LIKE :prefix) AS daily,
-          min(created_at) FILTER (WHERE idempotency_key LIKE :prefix) AS earliest
+          count(*) FILTER (WHERE idempotency_key LIKE ANY(CAST(:prefixes AS text[]))) AS daily,
+          min(created_at) FILTER (WHERE idempotency_key LIKE ANY(CAST(:prefixes AS text[]))) AS earliest
         FROM deliveries WHERE character_id=:character AND created_at>:yesterday
           AND status NOT IN ('revoked','expired')
     """),
         {
             **_contact_params(tx, row),
-            "prefix": SOCIAL_AGENDA_PREFIX + "%",
+            "prefixes": [SOCIAL_AGENDA_PREFIX + "%", CHANNEL_EVIDENCE_PREFIX + "notice:%"],
             "yesterday": tx.now - timedelta(days=1),
         },
     ).one()
@@ -400,13 +410,72 @@ def _delay_reason(tx, row, affect, incoming):
     activity = tx.state.get("activity") or {}
     if activity.get("status") == "running" and activity.get("kind") in BUSY_ACTIVITIES:
         return "busy", tx.now + REEVALUATE
-    minimum = {"agreement": 0.28, "activity": 0.42, "relationship": 0.58}[row["kind"]]
+    minimum = {"agreement": 0.28, "activity": 0.42, "relationship": 0.58, "connection": 0.42}[
+        row["kind"]
+    ]
     if affect.social_energy < minimum or affect.fatigue >= 0.78 or affect.pressure >= 0.75:
         return "low_social_energy", tx.now + REEVALUATE
     if row["kind"] == "relationship" and affect.boredom < 0.55:
         return "occupied", tx.now + REEVALUATE
     cooldown = _cooldown(tx, row)
     return ("cooldown", cooldown) if cooldown > tx.now else None
+
+
+def _queue_connection_notice(tx, outbox, contacts, affect, incoming):
+    approved = [
+        item
+        for item in contacts
+        if item.kind == "private" and diagnostic_audience(tx, item.channel_id, item.conversation_id)
+    ]
+    if incoming or not approved:
+        return
+    evidence = connection_evidence(tx.connection, tx.character)
+    healthy = {
+        row["channel_id"]
+        for row in evidence
+        if row["code"] == "ready" and tx.now < row["checked_at"] + FRESH_FOR
+    }
+    target = next((item for item in approved if item.channel_id in healthy), None)
+    if target is None:
+        return
+    route = {
+        "channel_id": target.channel_id,
+        "conversation_id": target.conversation_id,
+        "contact_event_id": target.event_id,
+        "kind": "connection",
+    }
+    if (
+        _delay_reason(tx, route, affect, incoming)
+        or not outbox.channel_state(tx, target.channel_id)[0]
+    ):
+        return
+    for status in evidence:
+        if not status["episode_id"] or status["last_reported_at"]:
+            continue
+        phrase, deadline = connection_summary(tx, status)
+        if deadline is None:
+            continue
+        key = f"{CHANNEL_EVIDENCE_PREFIX}notice:{status['episode_id']}:{status['version']}"
+        prior = tx.connection.execute(
+            text("SELECT 1 FROM deliveries WHERE character_id=:character AND idempotency_key=:key"),
+            {"character": tx.character, "key": key},
+        ).scalar_one_or_none()
+        if prior:
+            continue
+        draft = outbox.enqueue(
+            tx,
+            channel_id=target.channel_id,
+            conversation_id=target.conversation_id,
+            idempotency_key=key,
+            content={"text": phrase, "media_refs": []},
+            expires_at=deadline,
+        )
+        bind_channel_evidence(
+            tx,
+            draft["delivery_id"],
+            ChannelEvidenceRef(status["channel_id"], status["version"], deadline),
+        )
+        return
 
 
 def advance_social(tx: RuntimeTransaction, *, incoming: bool) -> None:
@@ -490,7 +559,8 @@ def advance_social(tx: RuntimeTransaction, *, incoming: bool) -> None:
             continue
         _move(tx, row, "queued", "selected", delivery_id=draft["delivery_id"])
         # 每次认知重评最多取一个计划，即使两个会话同时有话题。
-        break
+        return
+    _queue_connection_notice(tx, outbox, contacts, affect, incoming)
 
 
 def control_agenda(tx: RuntimeTransaction, agenda_id: str, revision: int, action: str, until=None):

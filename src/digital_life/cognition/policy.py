@@ -79,16 +79,25 @@ class SocialTarget:
     has_conversation_evidence: bool = False
     incoming_event_id: str | None = None
     incoming_sequence: int = 0
+    managed_reply: bool = False
 
     def eligible(self, now: datetime) -> bool:
         return (
             self.allowed
             and not self.muted
             and not self.quiet_hours
-            and self.recent_sends < 3
             and self.has_conversation_evidence
             and (self.topic_valid_until is None or now < self.topic_valid_until)
-            and (self.last_sent_at is None or now - self.last_sent_at >= timedelta(minutes=20))
+            and (
+                (self.incoming and self.managed_reply)
+                or (
+                    self.recent_sends < 3
+                    and (
+                        self.last_sent_at is None
+                        or now - self.last_sent_at >= timedelta(minutes=20)
+                    )
+                )
+            )
         )
 
 
@@ -110,6 +119,7 @@ class DecisionContext:
     food_available: bool = False
     targets: tuple[SocialTarget, ...] = ()
     allow_model: bool = False
+    social_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -190,6 +200,9 @@ def choose_action(context: DecisionContext, model: ModelPort | None = None) -> D
         and ranked[0].kind not in {"eat", "rest"}
     ):
         close = tuple(item for item in ranked if ranked[0].score - item.score < 0.06)
+        # 在只决定是否开口的一轮，阅读和休息都会落为等待。等价的结果无需请求模型区分。
+        if context.social_only and all(item.kind != "chat_candidate" for item in close):
+            return Decision(ranked[0], ranked)
         selected = model.choose(close)
         if type(selected) is int and 0 <= selected < len(close):
             return Decision(

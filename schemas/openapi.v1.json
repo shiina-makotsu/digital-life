@@ -41,7 +41,9 @@
       "getPortraitAction",
       "savePortraitAction",
       "getPortraitActionMedia",
-      "setPortraitActionVisibility"
+      "setPortraitActionVisibility",
+      "recordChannelObservations",
+      "getChannelEvidence"
     ],
     "default_chat_access": "closed"
   },
@@ -61,7 +63,7 @@
   },
   "info": {
     "title": "数字生命 API",
-    "version": "0.9.0",
+    "version": "0.10.0",
     "description": "独立项目 /v1 接口。包括角色状态、运行控制、收发件、观察及生活投影与内置展示插件开关。"
   },
   "servers": [
@@ -7050,6 +7052,291 @@
           }
         }
       }
+    },
+    "/v1/characters/{character_id}/deliveries/reply-activity": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        }
+      ],
+      "post": {
+        "summary": "读取正在生成的回复轮次",
+        "operationId": "getReplyActivity",
+        "security": [
+          {
+            "serviceBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "读取正在生成的回复轮次",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplyActivity"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "HTTP 401。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "HTTP 403。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "HTTP 404。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "HTTP 422。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "HTTP 503。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求字段无效。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplyActivityRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/characters/{character_id}/chat-settings/diagnostics/observations": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        }
+      ],
+      "post": {
+        "summary": "登记连接检查和重连证据",
+        "operationId": "recordChannelObservations",
+        "security": [
+          {
+            "serviceBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "登记连接检查和重连证据",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelObservationResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "HTTP 401。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "HTTP 403。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "HTTP 404。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "HTTP 422。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "HTTP 503。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelObservationForm"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/characters/{character_id}/chat-settings/diagnostics": {
+      "parameters": [
+        {
+          "name": "character_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        }
+      ],
+      "get": {
+        "summary": "查看连接证据及故障段",
+        "operationId": "getChannelEvidence",
+        "security": [
+          {
+            "serviceBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查看连接证据及故障段",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelEvidence"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "HTTP 401。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "HTTP 403。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "HTTP 404。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "HTTP 422。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "HTTP 503。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -8545,7 +8832,10 @@
       "Activity": {
         "type": "object",
         "properties": {
-          "location_id": {"type":"string","pattern":"^(?:@desktop|[a-z0-9][a-z0-9-]{0,39})$"},
+          "location_id": {
+            "type": "string",
+            "pattern": "^(?:@desktop|[a-z0-9][a-z0-9-]{0,39})$"
+          },
           "game": {
             "$ref": "#/components/schemas/RoomGameState"
           },
@@ -9650,6 +9940,10 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 20
+          },
+          "claim_id": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$"
           }
         },
         "required": [
@@ -10480,15 +10774,45 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "app": {"const": "lane_dodge"},
-          "frame": {"type": "integer", "minimum": 1},
-          "total": {"type": "integer", "minimum": 1},
-          "lane": {"type": "integer", "minimum": 0, "maximum": 2},
-          "blocked_lane": {"type": "integer", "minimum": 0, "maximum": 2},
-          "collisions": {"type": "integer", "minimum": 0},
-          "hand_inputs": {"type": "integer", "minimum": 0}
+          "app": {
+            "const": "lane_dodge"
+          },
+          "frame": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "lane": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2
+          },
+          "blocked_lane": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2
+          },
+          "collisions": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "hand_inputs": {
+            "type": "integer",
+            "minimum": 0
+          }
         },
-        "required": ["app", "frame", "total", "lane", "blocked_lane", "collisions", "hand_inputs"]
+        "required": [
+          "app",
+          "frame",
+          "total",
+          "lane",
+          "blocked_lane",
+          "collisions",
+          "hand_inputs"
+        ]
       },
       "LifeActivity": {
         "type": "object",
@@ -10611,13 +10935,39 @@
                   "type": "object",
                   "additionalProperties": false,
                   "properties": {
-                    "decision_id": {"type": "string", "minLength": 1},
-                    "activity_id": {"type": "string", "minLength": 1},
-                    "activity_kind": {"type": "string"},
-                    "result": {"enum": ["started", "resumed", "paused", "completed"]},
-                    "summary": {"type": ["string", "null"]}
+                    "decision_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "activity_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "activity_kind": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "enum": [
+                        "started",
+                        "resumed",
+                        "paused",
+                        "completed"
+                      ]
+                    },
+                    "summary": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
                   },
-                  "required": ["decision_id", "activity_id", "activity_kind", "result", "summary"]
+                  "required": [
+                    "decision_id",
+                    "activity_id",
+                    "activity_kind",
+                    "result",
+                    "summary"
+                  ]
                 }
               }
             }
@@ -11114,6 +11464,13 @@
             "minimum": 1,
             "title": "If Revision",
             "type": "integer"
+          },
+          "allow_diagnostics": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "授权手动选中的私聊查询连接诊断。省略或 null 保留原设置。"
           }
         },
         "required": [
@@ -11501,6 +11858,9 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "allow_diagnostics": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -11511,7 +11871,8 @@
                 "allow_proactive",
                 "revision",
                 "label",
-                "conversations"
+                "conversations",
+                "allow_diagnostics"
               ],
               "additionalProperties": false
             }
@@ -12118,6 +12479,409 @@
           "revision"
         ],
         "additionalProperties": false
+      },
+      "ReplyActivity": {
+        "type": "object",
+        "properties": {
+          "rounds": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "properties": {
+                "conversation_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                },
+                "generation": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{32}$"
+                },
+                "reply_to_platform_message_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                },
+                "until": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "conversation_id",
+                "generation",
+                "reply_to_platform_message_id",
+                "until"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "rounds"
+        ],
+        "additionalProperties": false
+      },
+      "ChannelObservationForm": {
+        "type": "object",
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "account_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 24
+          },
+          "platform": {
+            "enum": [
+              "onebot",
+              "telegram",
+              "discord"
+            ]
+          },
+          "observations": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 40,
+            "items": {
+              "type": "object",
+              "properties": {
+                "operation_id": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{32}$"
+                },
+                "kind": {
+                  "enum": [
+                    "check",
+                    "reconnect"
+                  ]
+                },
+                "code": {
+                  "enum": [
+                    "onebot_account_mismatch",
+                    "onebot_connection_changed",
+                    "onebot_waiting_api_socket",
+                    "onebot_waiting_event_socket",
+                    "operation_unconfirmed",
+                    "ready",
+                    "socket_attached",
+                    "telegram_account_unverified",
+                    "telegram_token_rejected",
+                    "telegram_webhook_already_registered",
+                    "telegram_webhook_info_unavailable",
+                    "telegram_webhook_mismatch",
+                    "telegram_webhook_not_registered"
+                  ]
+                },
+                "observed_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "operation_id",
+                "kind",
+                "code",
+                "observed_at"
+              ],
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "kind": {
+                        "const": "reconnect"
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "code": {
+                        "const": "socket_attached"
+                      }
+                    }
+                  },
+                  "else": {
+                    "properties": {
+                      "code": {
+                        "enum": [
+                          "onebot_account_mismatch",
+                          "onebot_connection_changed",
+                          "onebot_waiting_api_socket",
+                          "onebot_waiting_event_socket",
+                          "operation_unconfirmed",
+                          "ready",
+                          "telegram_account_unverified",
+                          "telegram_token_rejected",
+                          "telegram_webhook_already_registered",
+                          "telegram_webhook_info_unavailable",
+                          "telegram_webhook_mismatch",
+                          "telegram_webhook_not_registered"
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "channel_id",
+          "account_id",
+          "platform",
+          "observations"
+        ],
+        "additionalProperties": false
+      },
+      "ChannelObservationResult": {
+        "type": "object",
+        "properties": {
+          "accepted": {
+            "const": true
+          }
+        },
+        "required": [
+          "accepted"
+        ],
+        "additionalProperties": false
+      },
+      "ChannelEvidence": {
+        "type": "object",
+        "properties": {
+          "connections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "character_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                },
+                "channel_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                },
+                "platform": {
+                  "enum": [
+                    "onebot",
+                    "telegram",
+                    "discord"
+                  ]
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "code": {
+                  "enum": [
+                    "onebot_account_mismatch",
+                    "onebot_connection_changed",
+                    "onebot_waiting_api_socket",
+                    "onebot_waiting_event_socket",
+                    "operation_unconfirmed",
+                    "ready",
+                    "telegram_account_unverified",
+                    "telegram_token_rejected",
+                    "telegram_webhook_already_registered",
+                    "telegram_webhook_info_unavailable",
+                    "telegram_webhook_mismatch",
+                    "telegram_webhook_not_registered"
+                  ]
+                },
+                "episode_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^[a-f0-9]{32}$"
+                },
+                "since": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "last_ready_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "check_id": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{32}$"
+                },
+                "checked_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "reconnect_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^[a-f0-9]{32}$"
+                },
+                "reconnected_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "last_reported_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "stale": {
+                  "type": "boolean"
+                },
+                "recent_operations": {
+                  "type": "array",
+                  "maxItems": 6,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "operation_id": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{32}$"
+                      },
+                      "kind": {
+                        "enum": [
+                          "check",
+                          "reconnect"
+                        ]
+                      },
+                      "code": {
+                        "enum": [
+                          "onebot_account_mismatch",
+                          "onebot_connection_changed",
+                          "onebot_waiting_api_socket",
+                          "onebot_waiting_event_socket",
+                          "operation_unconfirmed",
+                          "ready",
+                          "socket_attached",
+                          "telegram_account_unverified",
+                          "telegram_token_rejected",
+                          "telegram_webhook_already_registered",
+                          "telegram_webhook_info_unavailable",
+                          "telegram_webhook_mismatch",
+                          "telegram_webhook_not_registered"
+                        ]
+                      },
+                      "observed_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "source": {
+                        "enum": [
+                          "platform_gateway",
+                          "bound_connector"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "operation_id",
+                      "kind",
+                      "code",
+                      "observed_at",
+                      "source"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "reconnect"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "code": {
+                              "const": "socket_attached"
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "code": {
+                              "enum": [
+                                "onebot_account_mismatch",
+                                "onebot_connection_changed",
+                                "onebot_waiting_api_socket",
+                                "onebot_waiting_event_socket",
+                                "operation_unconfirmed",
+                                "ready",
+                                "telegram_account_unverified",
+                                "telegram_token_rejected",
+                                "telegram_webhook_already_registered",
+                                "telegram_webhook_info_unavailable",
+                                "telegram_webhook_mismatch",
+                                "telegram_webhook_not_registered"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "character_id",
+                "channel_id",
+                "platform",
+                "version",
+                "code",
+                "episode_id",
+                "since",
+                "last_ready_at",
+                "check_id",
+                "checked_at",
+                "reconnect_id",
+                "reconnected_at",
+                "last_reported_at",
+                "stale",
+                "recent_operations"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "connections"
+        ],
+        "additionalProperties": false
+      },
+      "ReplyActivityRequest": {
+        "type": "object",
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "claim_id": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$"
+          }
+        },
+        "required": [
+          "channel_id",
+          "claim_id"
+        ],
+        "additionalProperties": false
       }
     }
   },
@@ -12183,7 +12947,8 @@
       "listDeliveryViews",
       "getDeliveryView",
       "recordDeliveryReconciliation",
-      "getWakeAlarm"
+      "getWakeAlarm",
+      "getReplyActivity"
     ],
     "enabled_commands": [
       "force_sleep",

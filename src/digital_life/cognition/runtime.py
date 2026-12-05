@@ -174,6 +174,7 @@ def advance_cognition(
             targets=targets,
             # 模式许可由带预算的模型端口判断，节能模式仍可择机处理用户来信。
             allow_model=model is not None,
+            social_only=social_only,
         ),
         model,
     )

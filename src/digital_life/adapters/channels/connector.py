@@ -17,6 +17,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Protocol
+from uuid import uuid4
 
 from digital_life.contracts import accepts_schema
 
@@ -36,6 +37,7 @@ from .models import (
 )
 from .ports import CoreGateway, CoreRejectedError, PlatformAdapter
 from .telegram import TelegramAdapter
+from .typing import TypingPulse
 
 
 @dataclass(frozen=True)
@@ -100,6 +102,9 @@ class OffsetStore(Protocol):
 
 
 TELEGRAM_IDLE_RESET = timedelta(days=6)
+TYPING_FIRST_CHECK_SECONDS = 0.35
+TYPING_SEARCH_SECONDS = 0.75
+TYPING_HEARTBEAT_SECONDS = 3.0
 
 
 class SqliteOffsetStore:
@@ -193,6 +198,10 @@ class ChannelConnector:
         self.established: set[str] = set()
         self.message_keys: OrderedDict[tuple[str, str], None] = OrderedDict()
         self.resume_after: datetime | None = None
+        self.delivery_lock = asyncio.Lock()
+        self.typing_pulses: dict[str, TypingPulse] = {}
+        self.inbound_revision = 0
+        self.route_revisions: OrderedDict[str, int] = OrderedDict()
 
     @property
     def account(self) -> Account:
@@ -226,6 +235,9 @@ class ChannelConnector:
                 for row in result["routes"]
             )
             self.platform = replace(self.platform, account=replace(self.account, routes=routes))
+            for route_id, pulse in self.typing_pulses.items():
+                if self.account.to_platform(route_id) is None:
+                    pulse.close()
             self.directory_initial = ()
 
     async def refresh_conversations(self) -> None:
@@ -318,6 +330,14 @@ class ChannelConnector:
             # 白名单可能刚刚关闭。旧连接器缓存无权继续提交，也不阻塞平台更新游标。
             return None
         route_id = normalized.route.conversation_id
+        if not accepted["duplicate"] and isinstance(self.platform, TelegramAdapter):
+            self.inbound_revision += 1
+            self.route_revisions[route_id] = self.inbound_revision
+            self.route_revisions.move_to_end(route_id)
+            if len(self.route_revisions) > 4096:
+                self.route_revisions.popitem(last=False)
+            if pulse := self.typing_pulses.get(route_id):
+                pulse.close()
         if self.history is not None:
             self.history.record(self.account.channel_id, normalized)
             return accepted
@@ -349,14 +369,68 @@ class ChannelConnector:
     async def deliver_once(self, limit: int = 1) -> None:
         if type(limit) is not int or not 1 <= limit <= 20:
             raise ValueError("claim limit must be within 1–20")
-        await self.flush()
-        if not self.available:
-            return
-        for task in await self.core.claim(self.account.channel_id, limit):
+        async with self.delivery_lock:
+            await self.flush()
             if not self.available:
-                break
-            await self.dispatch_task(task)
-        await self.flush()
+                return
+            for task in await self._claim(limit):
+                if not self.available:
+                    break
+                await self.dispatch_task(task)
+            await self.flush()
+
+    async def _claim(self, limit: int) -> list[JsonObject]:
+        if not isinstance(self.platform, TelegramAdapter) or not hasattr(
+            self.core, "reply_activity"
+        ):
+            return await self.core.claim(self.account.channel_id, limit)
+        claim_id = uuid4().hex
+        watcher = asyncio.create_task(self._watch_reply_activity(claim_id))
+        try:
+            return await self.core.claim(self.account.channel_id, limit, claim_id=claim_id)
+        finally:
+            # 领取返回后才会申请并提交最终递送。异常、取消和连接中断走同一收尾路径。
+            for pulse in self.typing_pulses.values():
+                pulse.close()
+            watcher.cancel()
+            await asyncio.gather(watcher, return_exceptions=True)
+
+    async def _watch_reply_activity(self, claim_id: str) -> None:
+        await asyncio.sleep(TYPING_FIRST_CHECK_SECONDS)
+        while self.available:
+            revision = self.inbound_revision
+            try:
+                rounds = await self.core.reply_activity(self.account.channel_id, claim_id)
+                for active in rounds:
+                    await self._pulse(active, revision)
+            except (ChannelError, TimeoutError, OSError):
+                return  # 输入提示失败不改变发送、租约或模型结果。
+            await asyncio.sleep(TYPING_HEARTBEAT_SECONDS if rounds else TYPING_SEARCH_SECONDS)
+
+    async def _pulse(self, active: JsonObject, revision: int) -> None:
+        route_id = active["conversation_id"]
+        route = self.account.to_platform(route_id)
+        remaining = (instant(active["until"]) - self.clock()).total_seconds()
+        if (
+            not self.available
+            or route is None
+            or not self._route_allowed(route, active["reply_to_platform_message_id"])
+            or self.route_revisions.get(route_id, 0) > revision
+            or remaining <= 0
+        ):
+            return
+        pulse = TypingPulse(active["generation"], remaining)
+        self.typing_pulses[route_id] = pulse
+        try:
+            await self.platform.typing(route, pulse)
+        except asyncio.CancelledError:
+            pulse.close()
+            raise
+        else:
+            pulse.finish()
+        finally:
+            pulse.close()
+            self.typing_pulses.pop(route_id, None)
 
     @property
     def available(self) -> bool:

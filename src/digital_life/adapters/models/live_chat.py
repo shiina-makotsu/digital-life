@@ -49,19 +49,28 @@ class ConfiguredChat:
             ),
         )
 
-    def _reserve(self, character: str, subject: str, item: dict, now: datetime):
+    def _reserve(
+        self, character: str, subject: str, item: dict, now: datetime, claim_id: str | None
+    ):
         if item["content"].get("text") != LOCAL_ACK or not item.get("reply_to_platform_message_id"):
             return None
         with self.engine.begin() as connection:
             tx = RuntimeTransaction(connection, character, now)
             row = Outbox.get(tx, item["delivery_id"])
-            grant = Outbox(tx.connection.engine).sender_grant(tx, subject, row)
+            outbox = Outbox(connection.engine)
+            grant = outbox.sender_grant(tx, subject, row)
             attempt = Outbox.attempt(tx, row, item["lease_id"])
+            enabled, generation = outbox.channel_state(tx, row["channel_id"])
             if (
                 row["status"] != "leased"
                 or row["active_lease_id"] != item["lease_id"]
                 or not attempt
+                or attempt["subject_id"] != subject
+                or attempt["lease_until"] <= tx.now
                 or attempt["scope_revision"] != grant["scope_revision"]
+                or attempt["channel_generation"] != generation
+                or attempt["dispatch_generation"] != tx.state["dispatch_generation"]
+                or not enabled
                 or not ready(tx, tx.now)
                 or not bound_sources_are_current(tx, row, tx.now)
             ):
@@ -136,7 +145,7 @@ class ConfiguredChat:
                 character,
                 BudgetRequest(
                     request_id=request_id,
-                    round_id=request_id,
+                    round_id=f"{item['lease_id']}:{claim_id}" if claim_id else item["lease_id"],
                     lane="human",
                     mode=tx.state["mode"],
                     capability="brain.reply",
@@ -158,9 +167,74 @@ class ConfiguredChat:
                 return None
             return profile, secret, message, persona, current_persona.name, revision, request_id
 
-    def render(self, character: str, subject: str, item: dict, clock) -> None:
+    def reply_activity(
+        self, character: str, subject: str, channel: str, claim_id: str, now: datetime
+    ) -> dict:
+        """只公开正在生成的已授权会话和租约代次，无正文、提示词或模型用量。"""
+        with self.engine.begin() as connection:
+            tx = RuntimeTransaction(connection, character, now)
+            outbox = Outbox(connection.engine)
+            grant = outbox.repository.get_grant(connection, character, subject, "channel.outbound")
+            if channel != grant["channel_id"]:
+                raise ApplicationError(404, "not_found")
+            enabled, generation = outbox.channel_state(tx, channel)
+            if not enabled or not ready(tx, tx.now):
+                return {"rounds": []}
+            active = connection.execute(
+                text("""
+                SELECT DISTINCT ON (d.conversation_id) d.*, a.lease_until
+                FROM deliveries d
+                JOIN delivery_attempts a ON (a.character_id, a.delivery_id, a.lease_id) =
+                    (d.character_id, d.delivery_id, d.active_lease_id)
+                JOIN model_budget_requests b ON b.character_id=d.character_id
+                    AND b.request_id='configured-reply:' || d.delivery_id
+                    AND b.round_id=a.lease_id || ':' || :claim
+                JOIN events origin ON origin.character_id=d.character_id
+                    AND origin.event_id=d.memory_binding #>> '{cue,event_id}'
+                WHERE d.character_id=:character AND d.channel_id=:channel AND d.status='leased'
+                  AND d.conversation_id=ANY(CAST(:conversations AS text[]))
+                  AND a.subject_id=:subject AND a.scope_revision=:scope_revision
+                  AND a.channel_generation=:generation AND a.dispatch_generation=:dispatch_generation
+                  AND a.lease_until>:now AND d.expires_at>:now AND b.status='started'
+                  AND NOT EXISTS (
+                    SELECT 1 FROM events newer
+                    WHERE newer.character_id=d.character_id AND newer.channel_id=d.channel_id
+                      AND newer.conversation_id=d.conversation_id AND newer.sequence>origin.sequence
+                      AND newer.type='message.received' AND newer.data->>'kind'='created'
+                  )
+                ORDER BY d.conversation_id, origin.sequence DESC, d.delivery_order DESC
+                LIMIT 20
+                """),
+                {
+                    "character": character,
+                    "channel": channel,
+                    "subject": subject,
+                    "claim": claim_id,
+                    "scope_revision": grant["scope_revision"],
+                    "conversations": grant["conversation_ids"],
+                    "generation": generation,
+                    "dispatch_generation": tx.state["dispatch_generation"],
+                    "now": tx.now,
+                },
+            ).mappings()
+            return {
+                "rounds": [
+                    {
+                        "conversation_id": row["conversation_id"],
+                        "generation": row["active_lease_id"],
+                        "reply_to_platform_message_id": row["reply_to_platform_message_id"],
+                        "until": min(
+                            row["lease_until"], tx.state["runtime_lease_until"]
+                        ).isoformat(),
+                    }
+                    for row in active
+                    if bound_sources_are_current(tx, row, tx.now)
+                ]
+            }
+
+    def render(self, character: str, subject: str, item: dict, clock, *, claim_id=None) -> None:
         try:
-            context = self._reserve(character, subject, item, clock())
+            context = self._reserve(character, subject, item, clock(), claim_id)
         except ApplicationError:
             return
         if context is None:

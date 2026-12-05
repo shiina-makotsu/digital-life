@@ -402,6 +402,7 @@ def start(
     environment.update(
         DL_UPDATE_DIR=str(UPDATE_DIR), DL_RELEASE_VERSION=info["version"], DL_BOOT_LOCAL_WORKER="1"
     )
+    environment.setdefault("DL_WORKSPACE_DIR", str(CONFIG_ROOT / "workspace"))
     if channel_config:
         environment.pop("DL_MANAGED_CHANNEL_DIR", None)
     else:
