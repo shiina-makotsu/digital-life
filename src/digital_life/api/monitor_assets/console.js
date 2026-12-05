@@ -194,8 +194,9 @@ function drawOverview(data) {
   });
   el('overview-wake').hidden = !wake.available || (!sleeping && life.runtime_status !== 'offline');
   const scene = life.scene;
+  const sceneName = scene?.bedroom?.camera === 'washroom' ? 'Makotsu 的盥洗间' : scene?.name;
   el('scene-heading').textContent = desktop ? '桌面画面' : '生活画面';
-  el('scene-context').textContent = desktop ? '电脑' : scene ? scene.name
+  el('scene-context').textContent = desktop ? '电脑' : scene ? sceneName
     : life.environment === 'scenes' ? '等待可用地点' : '基础角色画面';
   el('scene-settings-link').hidden = document.body.dataset.presentation !== '1';
   const startedAt = sleeping ? life.sleep_since : active ? activity.started_at : null;

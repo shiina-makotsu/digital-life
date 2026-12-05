@@ -64,6 +64,7 @@ SCENE_FILES = {
     "room.css": "text/css",
     "room.js": "application/javascript",
     "scenes.js": "application/javascript",
+    "room-motion.js": "application/javascript",
     "pet.js": "application/javascript",
     "noodles.js": "application/javascript",
     "projection.js": "application/javascript",
@@ -82,11 +83,13 @@ SPRITES = {
 }
 SCENE_IMAGES = {
     **{f"assets/makotsu/{name}": "image/png" for name in SPRITES},
-    "assets/makotsu/bedroom-poses.webp": "image/webp",
-    "assets/makotsu/bedroom-desk.webp": "image/webp",
+    **{
+        f"assets/makotsu/{name}.webp": "image/webp"
+        for name in ("bedroom-poses", "bedroom-desk", "bed-rise", "washroom")
+    },
     **{
         f"assets/bedroom/{name}.webp": "image/webp"
-        for name in ("dawn", "day", "dusk", "night-lamp", "night")
+        for name in ("dawn", "day", "dusk", "night-lamp", "night", "bedside", "desk", "washroom")
     },
 }
 TextTerm = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]

@@ -65,6 +65,8 @@ def bedroom_view(life: dict, activity: dict) -> dict:
     if asleep or kind == "use_phone":
         anchor, camera = "rest", "bed"
         pose = "bed_sleep" if asleep else "bed_phone"
+    elif kind == "wash_up":
+        camera = "washroom"
     elif kind in DESK_ACTIVITIES:
         anchor, camera = "desk", "desk"
     elif kind in COUNTER_ACTIVITIES:

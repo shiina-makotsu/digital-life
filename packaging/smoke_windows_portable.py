@@ -139,6 +139,58 @@ def wait_for(check, description, seconds=120):
     raise AssertionError(description)
 
 
+def unpack_progress_reader(process_id: int):
+    user = ctypes.WinDLL("user32", use_last_error=True)
+    enum_callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user.EnumWindows.argtypes = (enum_callback, wintypes.LPARAM)
+    user.EnumChildWindows.argtypes = (wintypes.HWND, enum_callback, wintypes.LPARAM)
+    user.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+    user.GetDlgCtrlID.argtypes = (wintypes.HWND,)
+    user.IsWindowVisible.argtypes = (wintypes.HWND,)
+    user.GetClassNameW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
+    user.GetWindowLongW.argtypes = (wintypes.HWND, ctypes.c_int)
+    user.SendMessageTimeoutW.argtypes = (
+        wintypes.HWND,
+        wintypes.UINT,
+        wintypes.WPARAM,
+        wintypes.LPARAM,
+        wintypes.UINT,
+        wintypes.UINT,
+        ctypes.POINTER(ctypes.c_size_t),
+    )
+    user.SendMessageTimeoutW.restype = wintypes.LPARAM
+
+    def read():
+        result = None
+
+        @enum_callback
+        def inspect_child(window, _):
+            nonlocal result
+            if user.GetDlgCtrlID(window) != 1004 or not user.IsWindowVisible(window):
+                return True
+            name = ctypes.create_unicode_buffer(64)
+            user.GetClassNameW(window, name, len(name))
+            if name.value != "msctls_progress32" or user.GetWindowLongW(window, -16) & 8:
+                return True
+            position = ctypes.c_size_t()
+            if user.SendMessageTimeoutW(window, 0x408, 0, 0, 2, 100, ctypes.byref(position)):
+                result = position.value
+            return False
+
+        @enum_callback
+        def inspect_window(window, _):
+            owner = wintypes.DWORD()
+            user.GetWindowThreadProcessId(window, ctypes.byref(owner))
+            if owner.value == process_id and user.IsWindowVisible(window):
+                user.EnumChildWindows(window, inspect_child, 0)
+            return result is None
+
+        user.EnumWindows(inspect_window, 0)
+        return result
+
+    return read
+
+
 def print_startup_logs(data: Path) -> None:
     for name in ("startup.log", "postgres-commands.log", "postgres.log"):
         file = data / name
@@ -246,9 +298,37 @@ def main() -> None:
             assert drive not in existing_drives, drive
             return drive
 
-        def double_click_entry():
+        def double_click_entry(*, expect_unpack=False):
             # 不给启动参数，工作目录故意与 EXE 所在目录不同。
-            subprocess.run([str(program)], cwd=profile, env=environment, check=True, timeout=180)
+            if not expect_unpack:
+                subprocess.run(
+                    [str(program)], cwd=profile, env=environment, check=True, timeout=180
+                )
+                return None
+            with subprocess.Popen([str(program)], cwd=profile, env=environment) as process:
+                read_progress = unpack_progress_reader(process.pid)
+                positions = set()
+                first_visible = None
+                deadline = time.monotonic() + 180
+                try:
+                    while process.poll() is None:
+                        if time.monotonic() >= deadline:
+                            raise AssertionError("Portable extraction did not finish in time")
+                        value = read_progress()
+                        if value is not None:
+                            positions.add(value)
+                            if first_visible is None:
+                                first_visible = time.time_ns() // 1_000_000
+                        time.sleep(0.1)
+                    assert process.returncode == 0, process.returncode
+                    assert len(positions) >= 2, (
+                        "The visible extraction bar did not advance",
+                        positions,
+                    )
+                    return first_visible
+                finally:
+                    if process.poll() is None:
+                        process.kill()
 
         def native_window(expected_page):
             def is_open():
@@ -263,7 +343,7 @@ def main() -> None:
 
         def start(case):
             clicked_ms = time.time_ns() // 1_000_000
-            double_click_entry()
+            unpack_visible = double_click_entry(expect_unpack=case != "warm")
 
             extracted = list(home.glob("app/*/payload.ready"))
             assert len(extracted) == 1, f"Unexpected extraction state: {extracted}"
@@ -297,6 +377,8 @@ def main() -> None:
                 "window_and_tray_ms": startup["at_ms"] - clicked_ms,
                 "console_ms": window["at_ms"] - clicked_ms,
             }
+            if unpack_visible is not None:
+                timings["unpack_progress_ms"] = unpack_visible - clicked_ms
             startup_times[case] = timings
             print(f"Portable {case} launch timings: {json.dumps(timings)}", flush=True)
             return live
@@ -463,6 +545,7 @@ def main() -> None:
                         "skipped_extraction_when_complete": True,
                         "exe_relative_directories": True,
                         "native_window": True,
+                        "visible_extraction_progress": True,
                         "startup_times_ms": startup_times,
                         "single_instance": True,
                         "persisted_data": True,

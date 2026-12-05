@@ -8,9 +8,8 @@ const activityClips = new Map([
   ['use_phone', 'phone'], ['clean', 'cleaning'], ['order_food', 'delivery'], ['bathroom', 'walk'], ['walk', 'walk'],
   ['assemble_model', 'crafting'], ['maintain_server', 'computer'], ['game', 'computer'],
   ['feed_cat', 'squat_down'], ['play_with_cat', 'crouched_rest'],
-  ['wash_up', 'brush_hair'], ['stretch', 'stretch'], ['short_rest', 'side_lying'],
+  ['wash_up', 'wash_brush'], ['stretch', 'stretch'], ['short_rest', 'side_lying'],
 ])
-
 const atlasRows = {
   desk: ['reading', 'writing', 'crafting', 'computer'],
   kitchen: ['pouring', 'cooking', 'drinking'],
@@ -43,11 +42,20 @@ const petClips = new Map([
     frameDurations: [1150, 620, 830, 870], fill: 0.91, anchor: 0.85,
   }],
 ])
+for (const [asset, poses] of [
+  ['bed-rise.webp', [['bed_raise', 0.79], ['bed_sitting', 0.96], ['bed_pushing', 0.945], ['bed_upright', 0.946]]],
+  ['washroom.webp', [['wash_brush', 0.963], ['wash_rinse', 0.963], ['wash_face', 0.965], ['wash_dry', 0.965]]],
+]) {
+  poses.forEach(([name, anchor], index) => {
+    petClips.set(name, { asset, grid: [2, 2], first: index, frames: 1, fill: 0.84, anchor, once: true })
+  })
+}
+
 // 朝左坐进场景已有的椅子。髋部对齐座面，手边的键鼠直接使用卧室背景。
 for (const [row, name] of ['computer', 'eating', 'drinking', 'reading'].entries()) {
   petClips.set(`bed_desk_${name}`, {
     asset: 'bedroom-desk.webp', grid: [4, 4], first: row * 4, frames: 4,
-    frameDurations: [980, 670, 420, 710], fill: 0.8, anchor: 0.67,
+    frameDurations: [980, 670, 420, 710], fill: 0.8, anchor: 0.78,
   })
 }
 petClips.set('bed_desk_writing', {
@@ -310,5 +318,9 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
     if (current) draw()
   }
 
-  return { select, setPaused, setProps }
+  function preload(...names) {
+    for (const name of names) void load(petClips.get(name).asset)
+  }
+
+  return { select, setPaused, setProps, preload }
 }

@@ -107,7 +107,7 @@
       "scene_id": "room",
       "period_start_minutes": {"dawn": 330, "day": 480, "dusk": 1020, "night": 1170},
       "brightest_minutes": {"start": 690, "end": 930},
-      "views": ["全景", "床区", "电脑桌"]
+      "views": ["全景", "床边", "电脑桌", "盥洗间"]
     },
     "core_state": ["手部操作", "大脑决策", "躯体状态", "姿态与活动"],
     "document": "docs/scenes.md"
