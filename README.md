@@ -2,6 +2,10 @@
 
 数字生命是一个可持久化、可观察的虚拟角色。接入服务负责收件、事件、控制和递送，独立运行器负责角色状态和活动。角色休眠或停止时，接入服务仍可记录来信。
 
+## 图解手册
+
+下载单文件 HTML 并用浏览器打开。点胶囊查看安装、资料迁移、角色活动、聊天配置与维护步骤。手册内含实际界面截图，每个专题均附仓库原文入口。 [下载图解手册 HTML](https://raw.githubusercontent.com/shiina-makotsu/digital-life/main/guide/index.html) · [仓库文件](guide/index.html)
+
 ## 下载
 
 Windows 可下载便携 EXE，双击即可准备本机运行环境并打开 Makotsu。Linux、macOS 与自备数据库的 Windows 部署可下载对应 ZIP。核心、桌宠和生活壁纸随包发行，首次启动默认显示桌宠。 [最新发布与更新说明](https://github.com/shiina-makotsu/digital-life/releases/latest) · [安装与升级](packaging/RELEASE.md) · [应用更新](docs/application-updates.md)
