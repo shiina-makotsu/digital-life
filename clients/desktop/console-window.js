@@ -3,18 +3,28 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, isAbsolute, join } from 'node:path'
 
 const directory = process.env.DL_LOCAL_CONSOLE_DIR
-const origin = process.env.DL_DESKTOP_URL
 const launcher = process.env.DL_PORTABLE_ENTRY_EXE
 const supervisor = Number(process.env.DL_DESKTOP_SUPERVISOR_PID)
-if (!directory || !isAbsolute(directory) || !/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(origin)
-  || !Number.isSafeInteger(supervisor) || supervisor < 1) throw Error('invalid_console_configuration')
+if (!directory || !isAbsolute(directory) || !Number.isSafeInteger(supervisor) || supervisor < 1) {
+  throw Error('invalid_console_configuration')
+}
 const profile = join(directory, 'electron')
 const brandIcon = nativeImage.createFromPath(join(process.resourcesPath, 'app', 'digital-life.ico'))
+const startupUrl = new URL('./console-startup.html', import.meta.url).href
 const statePath = join(directory, 'window-state.json')
 const pending = join(directory, 'open-window.json')
 const claimed = join(directory, 'open-window.in-use')
 const isConsole = path => path === '/console' || path.startsWith('/console/')
-const allowed = value => {
+const loopback = /^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/
+const startupSteps = new Map([
+  ['database', '正在启动本地数据库…'],
+  ['migrations', '正在准备角色资料…'],
+  ['api', '正在连接本地服务…'],
+  ['ready', '正在打开生活总览…'],
+])
+
+function allowed(value) {
+  if (!origin || typeof value !== 'string' || !URL.canParse(value)) return false
   const parsed = new URL(value)
   return parsed.origin === origin && !parsed.username && !parsed.password
     && (parsed.pathname === '/login' || isConsole(parsed.pathname))
@@ -29,55 +39,87 @@ app.setPath('logs', profile)
 let window
 let tray
 let timer
+let origin
+let startupShown = false
+let shownPhase
 let quitting = false
 
 function signalFile(name) {
   writeFileSync(join(directory, name), '')
 }
 
-function state() {
-  const value = window?.webContents.getURL()
-  const path = value && allowed(value) ? new URL(value).pathname : ''
-  const record = { pid: process.pid, visible: Boolean(window?.isVisible()), path }
-  writeFileSync(statePath + '.tmp', JSON.stringify(record))
-  renameSync(statePath + '.tmp', statePath)
+function writeState(path, record) {
+  writeFileSync(path + '.tmp', JSON.stringify(record))
+  renameSync(path + '.tmp', path)
 }
 
-function show(url) {
-  if (!window) {
-    window = new BrowserWindow({
-      title: '数字生命', width: 1200, height: 850, minWidth: 620, minHeight: 440, show: false,
-      icon: brandIcon.isEmpty() ? undefined : brandIcon,
-      backgroundColor: '#f2eefb',
-      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
-    })
-    const contents = window.webContents
-    contents.setWindowOpenHandler(() => ({ action: 'deny' }))
-    const restrictNavigation = event => {
-      if (!allowed(event.url)) event.preventDefault()
-    }
-    contents.on('will-frame-navigate', restrictNavigation)
-    contents.on('will-redirect', restrictNavigation)
-    contents.on('will-attach-webview', event => event.preventDefault())
-    contents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
-    contents.session.setPermissionCheckHandler(() => false)
-    contents.on('did-finish-load', state)
-    window.on('close', event => {
-      if (quitting) return
-      event.preventDefault()
-      window.hide()
-    })
-    window.on('show', state)
-    window.on('hide', state)
-    window.once('ready-to-show', () => window.show())
+function state() {
+  const value = window?.webContents.getURL()
+  const path = value === startupUrl ? '/starting' : allowed(value) ? new URL(value).pathname : ''
+  const record = { pid: process.pid, visible: Boolean(window?.isVisible()), path, tray: Boolean(tray), at_ms: Date.now() }
+  writeState(statePath, record)
+  return record
+}
+
+function createWindow() {
+  window = new BrowserWindow({
+    title: '数字生命', width: 1200, height: 850, minWidth: 620, minHeight: 440, show: false,
+    icon: brandIcon.isEmpty() ? undefined : brandIcon,
+    backgroundColor: '#f2eefb',
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+  })
+  const contents = window.webContents
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  const restrictNavigation = event => {
+    if (!allowed(event.url)) event.preventDefault()
   }
+  contents.on('will-frame-navigate', restrictNavigation)
+  contents.on('will-redirect', restrictNavigation)
+  contents.on('will-attach-webview', event => event.preventDefault())
+  contents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+  contents.session.setPermissionCheckHandler(() => false)
+  contents.on('did-finish-load', state)
+  window.on('close', event => {
+    if (quitting) return
+    event.preventDefault()
+    window.hide()
+  })
+  window.on('show', state)
+  window.on('hide', state)
+  // 先绘制本地页，连接就绪后由同一个窗口接管。
+  window.once('ready-to-show', () => {
+    window.show()
+    writeState(join(directory, 'window-started.json'), state())
+    startupShown = true
+    check()
+  })
+  void window.loadURL(startupUrl).catch(error => console.error('Could not show startup:', error.code))
+}
+
+function activate() {
+  if (!startupShown) return
+  if (window.isMinimized()) window.restore()
+  window.show()
+  window.focus()
+  const current = window.webContents.getURL()
+  if (origin && (!current || !isConsole(new URL(current).pathname))) signalFile('open')
+}
+
+function navigate(url) {
   const current = window.webContents.getURL()
   if (!current || !isConsole(new URL(current).pathname) || new URL(url).hash.endsWith('&page=storage')) {
     void window.loadURL(url).catch(error => console.error('Could not open the local console:', error.code))
   } else {
-    if (window.isMinimized()) window.restore()
-    window.show()
-    window.focus()
+    activate()
+  }
+}
+
+function readSupervisorRecord(name) {
+  try {
+    const record = JSON.parse(readFileSync(join(directory, name), 'utf8'))
+    if (record?.pid === supervisor) return record
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.error('Could not read the local console state:', error.code)
   }
 }
 
@@ -86,13 +128,35 @@ function check() {
     if (error.code === 'ESRCH') return app.quit()
   }
   if (existsSync(join(directory, 'window.stop'))) return app.quit()
+  if (!startupShown) return
+  if (window.webContents.getURL() === startupUrl) {
+    const step = startupSteps.get(readSupervisorRecord('startup.json')?.phase)
+    if (step && step !== shownPhase) {
+      shownPhase = step
+      void window.webContents.executeJavaScript(
+        `document.getElementById('startup-step').textContent = ${JSON.stringify(step)}`,
+      ).catch(() => {})
+    }
+  }
+  if (!origin) {
+    const candidate = readSupervisorRecord('ready.json')?.origin
+    if (typeof candidate !== 'string' || !loopback.test(candidate) || !URL.canParse(candidate)) {
+      const opened = join(directory, 'open')
+      if (existsSync(opened)) {
+        rmSync(opened, { force: true })
+        activate()
+      }
+      return
+    }
+    origin = candidate
+  }
   try { renameSync(pending, claimed) } catch (error) {
     if (error.code !== 'ENOENT') console.error('Could not read the local console request:', error.code)
     return
   }
   try {
     const { url } = JSON.parse(readFileSync(claimed, 'utf8'))
-    if (typeof url === 'string' && allowed(url)) show(url)
+    if (allowed(url)) navigate(url)
   } finally { rmSync(claimed, { force: true }) }
 }
 
@@ -136,10 +200,10 @@ void app.whenReady().then(() => {
   tray = new Tray(brandIcon.isEmpty() ? icon : brandIcon)
   tray.setToolTip('数字生命 · 控制台')
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: '打开控制台', click: () => signalFile('open') }, ...actions,
+    { label: '打开控制台', click: activate }, ...actions,
   ]))
-  tray.on('click', () => signalFile('open'))
+  tray.on('click', activate)
   Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: '数字生命', submenu: actions }]))
-  check()
+  createWindow()
   timer = setInterval(check, 300)
 })

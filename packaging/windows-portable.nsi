@@ -19,6 +19,7 @@ SilentInstall silent
 
 Var AppHome
 Var UnpackLock
+Var Unpacking
 
 Function .onInit
   ; 已校验的内置更新会从缓存启动，并继承原来的应用目录。
@@ -48,6 +49,8 @@ Section
   !verbose pop
   Goto launch
 unpack:
+  Banner::show /NOUNLOAD /set 76 "正在准备数字生命的运行文件…" "正在准备数字生命的运行文件…"
+  StrCpy $Unpacking 1
   Delete "$INSTDIR\payload.ready"
   IfFileExists "$INSTDIR\payload.ready" extractFailed
   SetOutPath "$INSTDIR"
@@ -76,6 +79,8 @@ extractFailed:
   Delete "$INSTDIR\payload.ready"
   StrCpy $9 1
 closeLock:
+  StrCmp $Unpacking 1 0 +2
+  Banner::destroy
   System::Call 'kernel32::CloseHandle(p $UnpackLock) i'
   StrCmp $9 1 failed complete
 failed:
