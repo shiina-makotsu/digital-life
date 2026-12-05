@@ -17,10 +17,10 @@ const claimed = join(directory, 'open-window.in-use')
 const isConsole = path => path === '/console' || path.startsWith('/console/')
 const loopback = /^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/
 const startupSteps = new Map([
-  ['database', '正在启动本地数据库…'],
-  ['migrations', '正在准备角色资料…'],
-  ['api', '正在连接本地服务…'],
-  ['ready', '正在打开生活总览…'],
+  ['database', { text: '正在启动本地数据库…', done: 0 }],
+  ['migrations', { text: '正在准备角色资料…', done: 1 }],
+  ['api', { text: '正在连接本地服务…', done: 2 }],
+  ['ready', { text: '正在打开生活总览…', done: 3 }],
 ])
 
 function allowed(value) {
@@ -134,7 +134,9 @@ function check() {
     if (step && step !== shownPhase) {
       shownPhase = step
       void window.webContents.executeJavaScript(
-        `document.getElementById('startup-step').textContent = ${JSON.stringify(step)}`,
+        `document.getElementById('startup-step').textContent = ${JSON.stringify(step.text)};
+         document.getElementById('startup-progress').value = ${step.done};
+         document.getElementById('startup-count').textContent = '已完成 ${step.done} / 3 步';`,
       ).catch(() => {})
     }
   }

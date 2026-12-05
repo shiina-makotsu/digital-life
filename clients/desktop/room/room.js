@@ -30,6 +30,7 @@ const working = new Set(['draft', 'read', 'craft', 'use_computer', 'game', 'main
 let projection
 let sampledAt = performance.now()
 let quietSince = sampledAt
+let nextStrollAt = 0
 let motionTimer
 let desktopFileClip
 let displayedActivity = '等待角色状态'
@@ -51,17 +52,20 @@ function updateMotion(restart = false) {
   const keepStill = staticFrame || document.hidden || reducedMotion.matches
   const connected = projection?.connection === 'connected' && snapshot?.runtime_status === 'running'
   const paused = keepStill || (!desktopFileClip && !preferredClip && !connected)
-  const travelling = sceneIsWalking()
-  let clip = travelling ? 'walk' : desktopFileClip || preferredClip || petClipFor(snapshot)
+  let sceneClip = sceneMotionClip()
+  let clip = sceneClip || desktopFileClip || preferredClip || petClipFor(snapshot)
   previewLabel.hidden = !preferredClip
   if (preferredClip) {
     const label = `预览 · ${everydayMotions.get(preferredClip)}`
     if (previewLabel.textContent !== label) previewLabel.textContent = label
   }
-  if (!travelling && !desktopFileClip && !preferredClip && !paused && canUseEverydayMotion(snapshot)) {
+  if (!sceneClip && !desktopFileClip && !preferredClip && !paused && canUseEverydayMotion(snapshot)) {
     const now = performance.now()
     const startDelay = 2400 - (now - quietSince)
-    if (startDelay > 0) {
+    if (now - quietSince > 19_000 && now >= nextStrollAt && strollBedroom(() => updateMotion(true))) {
+      nextStrollAt = now + 70_000
+      clip = sceneClip = 'walk'
+    } else if (startDelay > 0) {
       motionTimer = setTimeout(updateMotion, startDelay)
     } else {
       const time = Date.parse(snapshot.world_time) + (now - sampledAt)
@@ -72,15 +76,23 @@ function updateMotion(restart = false) {
   }
   const sampledWorldTime = Date.parse(snapshot?.world_time)
   const currentWorldTime = () => sampledWorldTime + (paused ? 0 : Math.max(0, performance.now() - sampledAt))
-  const noodles = !travelling && !desktopFileClip && !preferredClip
+  const noodles = !sceneClip && !desktopFileClip && !preferredClip
     ? noodlePhase(snapshot, currentWorldTime()) : null
   const bedroom = Boolean(snapshot?.scene?.bedroom)
+  const wash = !sceneClip && clip === 'wash_brush' ? washMotionAt(currentWorldTime() - snapshot.activity.started_at) : null
+  if (wash) {
+    clip = wash.clip
+    if (!paused && Number.isFinite(wash.wait)) motionTimer = setTimeout(updateMotion, Math.ceil(wash.wait))
+  }
+  root.dataset.washPhase = wash?.clip || ''
+  setWashWater(Boolean(wash?.water))
   const sleepPose = clip === 'bed_sleep' && snapshot?.sleep_phase !== 'awake'
     ? sleepMotionAt(currentWorldTime() - snapshot.sleep_since, paused || snapshot.sleep_phase !== 'sleeping') : null
   if (sleepPose?.until) motionTimer = setTimeout(updateMotion, Math.ceil(sleepPose.until))
   drawBedCover(sleepPose)
   root.dataset.sleepMotion = sleepPose?.name || ''
-  root.dataset.nightAway = String(bedroom && snapshot.activity?.night_trip === true && !travelling)
+  root.dataset.nightAway = String(bedroom && snapshot.activity?.kind === 'bathroom'
+    && snapshot.activity.status === 'running' && !sceneClip)
   if (noodles) {
     clip = noodles.key === 'eat' ? petClipFor(snapshot)
       : bedroom && noodles.key !== 'discard' ? 'bed_desk_writing' : noodles.clip
@@ -100,7 +112,7 @@ function updateMotion(restart = false) {
   productLabel.hidden = !noodles
   if (noodles && productLabel.textContent !== noodles.product.name) productLabel.textContent = noodles.product.name
   const activityLabel = element('activity')
-  const label = noodles ? noodles.label : displayedActivity
+  const label = sceneCaption() || wash?.label || noodles?.label || displayedActivity
   if (activityLabel.textContent !== label) activityLabel.textContent = label
   pet.setProps(noodles ? (ctx, cursor) => drawNoodleProps(ctx, noodles, {
     cursor,
@@ -121,6 +133,10 @@ function show(value) {
   const snapshot = projection?.snapshot
   if (staticFrame || surface === 'wallpaper') {
     root.dataset.surface = snapshot?.environment === 'desktop' ? 'desktop-preview' : 'wallpaper'
+  }
+  if (snapshot?.scene?.bedroom && ['room', 'wallpaper'].includes(root.dataset.surface)) {
+    if (snapshot.scene.bedroom.anchor === 'rest') pet.preload('bed_raise', 'walk')
+    if (snapshot.activity?.kind === 'wash_up') pet.preload('wash_brush')
   }
   const now = performance.now()
   const age = Number.isFinite(projection?.sampled_at_ms) ? Math.max(0, Date.now() - projection.sampled_at_ms) : 0
@@ -169,7 +185,7 @@ function show(value) {
   const canAnimateScene = !staticFrame && !document.hidden && !reducedMotion.matches
     && status === 'connected' && snapshot?.runtime_status === 'running'
   return Promise.all([
-    drawScene(projection, { animate: canAnimateScene, onArrival: () => updateMotion(true) }),
+    drawScene(projection, { animate: canAnimateScene, onMotion: () => updateMotion(true) }),
     updateMotion(),
   ]).then(([ready]) => ready)
 }

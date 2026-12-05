@@ -9,7 +9,7 @@ const environments = new Set(['desktop', 'scenes', 'none'])
 const sceneId = /^[a-z0-9][a-z0-9-]{0,39}$/
 const positions = ['center', 'desk', 'counter', 'rest']
 const bedroomPeriods = new Set(['dawn', 'day', 'dusk', 'night'])
-const bedroomCameras = new Set(['full', 'bed', 'desk'])
+const bedroomCameras = new Set(['full', 'bed', 'desk', 'washroom'])
 const bedroomPoses = new Set(['activity', 'bed_sleep', 'bed_phone'])
 const within = (value, min, max) => Number.isInteger(value) && value >= min && value <= max
 
@@ -79,6 +79,8 @@ export function lifeSnapshot(raw, character) {
   }
   const id = raw.primary_activity?.activity_id
   if (state.activity && typeof id === 'string' && id.length <= 128) state.activity.id = id
+  const started = Date.parse(raw.primary_activity?.started_at)
+  if (state.activity?.kind === 'wash_up' && Number.isFinite(started)) state.activity.started_at = started
   const sleepSince = Date.parse(raw.sleep_since)
   if (Number.isFinite(sleepSince)) state.sleep_since = sleepSince
   if (state.activity?.kind === 'bathroom' && state.activity.status === 'running'

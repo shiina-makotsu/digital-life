@@ -142,12 +142,22 @@ def test_builtin_bedroom_shared_light_power_camera_and_activity(database):
         assert forced["period"] == "dawn" and forced["pose"] == "bed_sleep"
         assert not forced["lamp_on"] and not forced["computer_on"]
 
-        for plate in ("dawn", "day", "dusk", "night-lamp", "night"):
+        configure("2026-12-04T07:16:00", kind="wash_up")
+        washing, web = inspect()
+        assert washing["camera"] == "washroom" and washing["pose"] == "activity"
+        assert web["primary_activity"]["kind"] == "wash_up"
+
+        for plate in ("dawn", "day", "dusk", "night-lamp", "night", "bedside", "desk", "washroom"):
             asset = client.get("/console/scene/assets/bedroom/" + plate + ".webp")
             assert asset.status_code == 200 and asset.headers["content-type"] == "image/webp"
             with Image.open(BytesIO(asset.content)) as image:
                 assert image.size == (1672, 941)
-        for sprite, size in (("bedroom-poses", (1774, 887)), ("bedroom-desk", (1254, 1254))):
+        for sprite, size in (
+            ("bedroom-poses", (1774, 887)),
+            ("bedroom-desk", (1254, 1254)),
+            ("bed-rise", (1254, 1254)),
+            ("washroom", (1254, 1254)),
+        ):
             asset = client.get(f"/console/scene/assets/makotsu/{sprite}.webp")
             assert asset.status_code == 200 and asset.headers["content-type"] == "image/webp"
             with Image.open(BytesIO(asset.content)) as image:

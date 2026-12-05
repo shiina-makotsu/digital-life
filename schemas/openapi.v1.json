@@ -12965,7 +12965,8 @@
             "enum": [
               "full",
               "bed",
-              "desk"
+              "desk",
+              "washroom"
             ]
           },
           "pose": {

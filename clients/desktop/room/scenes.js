@@ -1,4 +1,4 @@
-/* 房间、走廊和导入图片都是可换的布景。角色画布和姿态使用共同的生活投影。 */
+/* 内置房间的各个机位有自己的画面与家具落点，导入场景沿用用户设置的落点。 */
 const sceneImage = document.getElementById('scene-image')
 const sceneAvatar = document.getElementById('pet-avatar')
 const sceneView = document.querySelector('.view')
@@ -12,98 +12,129 @@ const bedContact = document.getElementById('bed-contact')
 const bedCoverViewport = document.getElementById('bed-cover-viewport')
 const bedCover = document.getElementById('bed-cover')
 const bedFabric = bedCover.getContext('2d')
+const washWater = document.getElementById('wash-water')
 const overview = document.getElementById('scene-overview')
 const overviewImage = document.getElementById('scene-overview-image')
 const overviewMonitors = document.getElementById('scene-overview-monitors')
 const overviewMarker = document.getElementById('scene-overview-marker')
 const overviewLabel = document.getElementById('scene-camera-label')
 const bedroomDimensions = { width: 1672, height: 941 }
-const cameras = {
-  full: { x: 0, y: 0, size: 1 },
-  bed: { x: 0.49, y: 0.235, size: 0.51 },
-  desk: { x: 0.04, y: 0.24, size: 0.57 },
-}
 const bedroomPeriods = new Set(['dawn', 'day', 'dusk', 'night'])
-const bedroomDoor = { x: 6, y: 92 }
-const bedside = { x: 69, y: 68 }
+const cameraImages = { bed: 'bedside', desk: 'desk', washroom: 'washroom' }
 const bedPoses = new Map([
-  ['bed_sleep', { x: 74.5, y: 50.8, scale: 15.2, angle: 14 }],
-  ['bed_phone', { x: 74.9, y: 50.2, scale: 14, angle: 11 }],
+  ['bed_sleep', {
+    full: { x: 74.5, y: 50.8, scale: 15.2, angle: 14 },
+    bed: { x: 43, y: 62.2, scale: 30, angle: 3 },
+  }],
+  ['bed_phone', {
+    full: { x: 74.9, y: 50.2, scale: 14, angle: 11 },
+    bed: { x: 44, y: 63, scale: 28, angle: 2 },
+  }],
 ])
-// 被面在原图中的位置。每个控制点记录横坐标、折边高度、隆起和卷被幅度。
-const quiltBounds = { x: 1148, y: 408, bottom: 582 }
-const quiltRidge = [
-  [1148, 483, 0, 0], [1164, 467, 0, 0], [1190, 460, 4, 0],
-  [1211, 458, 8, 3], [1230, 457, 15, 10], [1251, 455, 27, 13],
-  [1277, 453, 27, 12], [1300, 451, 22, 9], [1325, 449, 15, 5],
-  [1354, 447, 5, 2], [1380, 447, 0, 0], [1489, 445, 0, 0],
-]
+const cameraSpots = {
+  desk: { x: 60.8, y: 70.3, scale: 37 },
+  washroom: { x: 46.5, y: 91, scale: 35 },
+}
+// 每个折边控制点依次记录图上的横坐标、折边高度、隆起和卷被幅度。
+const quilts = {
+  full: {
+    x: 1148, y: 408, bottom: 582,
+    ridge: [
+      [1148, 483, 0, 0], [1164, 467, 0, 0], [1190, 460, 4, 0],
+      [1211, 458, 8, 3], [1230, 457, 15, 10], [1251, 455, 27, 13],
+      [1277, 453, 27, 12], [1300, 451, 22, 9], [1325, 449, 15, 5],
+      [1354, 447, 5, 2], [1380, 447, 0, 0], [1489, 445, 0, 0],
+    ],
+  },
+  bed: {
+    x: 435, y: 426, bottom: 725,
+    ridge: [
+      [435, 635, 0, 0], [485, 601, 0, 0], [550, 575, 0, 0],
+      [617, 563, 15, 4], [690, 547, 48, 24], [775, 536, 55, 28],
+      [870, 530, 48, 20], [960, 526, 30, 10], [1045, 523, 14, 3],
+      [1130, 521, 3, 0], [1215, 520, 0, 0], [1335, 520, 0, 0],
+    ],
+  },
+}
 let sceneLayout = null
 let sceneImageReady
 let requestedImage
 let sceneMovement
 let preferOverview = false
 let quiltMotion = null
+const bedroomImages = new Map()
 
 function activeCamera() {
-  return sceneLayout?.bedroom && !preferOverview && !sceneMovement
-    ? sceneLayout.bedroom.camera : 'full'
+  if (!sceneLayout?.bedroom) return 'full'
+  if (sceneMovement?.frame) return preferOverview ? 'full' : 'bed'
+  if (sceneMovement) return 'full'
+  const camera = sceneLayout.bedroom.camera
+  return preferOverview && camera !== 'washroom' ? 'full' : camera
 }
 
-function imageBounds(cameraName = activeCamera()) {
+function imageBounds() {
   const { width: viewWidth, height: viewHeight } = sceneView.getBoundingClientRect()
   const { dimensions } = sceneLayout
   const ratio = dimensions.width / dimensions.height
   const width = Math.min(viewWidth, viewHeight * ratio)
   const height = width / ratio
-  const viewportLeft = (viewWidth - width) / 2
-  const viewportTop = (viewHeight - height) / 2
-  const crop = cameras[cameraName] || cameras.full
-  const planeWidth = width / crop.size
-  const planeHeight = height / crop.size
-  return {
-    width, height, viewportLeft, viewportTop, planeWidth, planeHeight,
-    planeLeft: -planeWidth * crop.x, planeTop: -planeHeight * crop.y,
-  }
+  return { width, height, left: (viewWidth - width) / 2, top: (viewHeight - height) / 2 }
 }
 
 function point(anchor, bounds) {
   return {
-    left: bounds.viewportLeft + bounds.planeLeft + bounds.planeWidth * anchor.x / 100 + 'px',
-    top: bounds.viewportTop + bounds.planeTop + bounds.planeHeight * anchor.y / 100 + 'px',
+    left: bounds.left + bounds.width * anchor.x / 100 + 'px',
+    top: bounds.top + bounds.height * anchor.y / 100 + 'px',
   }
 }
 
-function avatarPoint(layout, bounds, walking = false) {
-  if (layout.nightTrip) return point(bedroomDoor, bounds)
-  if (layout.bedPose) return point(walking ? bedside : layout.bedPose, bounds)
-  const anchor = layout.anchors[layout.anchor] || layout.anchors.center
-  // 打字时坐近桌面，让已有的键盘和双手对齐。
-  return point(layout.bedroom?.computer_on ? { x: anchor.x - 0.2, y: anchor.y - 9.2 } : anchor, bounds)
+function bedroomSpot(layout) {
+  return layout.bathroom || layout.bedroom.camera === 'washroom' ? 'door' : layout.anchor
+}
+
+function sceneCaption() {
+  return sceneMovement?.frame?.label
+    || (sceneMovement && sceneLayout?.bedroom?.camera === 'washroom' ? '走向洗漱台' : '')
+}
+
+function sceneMotionClip() {
+  return sceneMovement?.clip
+}
+
+function currentBedPose(camera) {
+  if (sceneMovement?.frame) return sceneMovement.frame[camera]
+  if (sceneMovement) return null
+  return sceneLayout?.bedPose?.[camera]
 }
 
 function drawBedCover(motion = quiltMotion) {
   quiltMotion = motion
-  bedCoverViewport.hidden = !motion || !sceneLayout?.bedPose || sceneMovement || sceneImage.hidden
+  const camera = activeCamera()
+  const quilt = quilts[camera]
+  const cover = sceneMovement?.frame ? sceneMovement.frame.cover : motion
+  bedCoverViewport.hidden = !cover || !currentBedPose(camera) || !quilt || sceneImage.hidden
+    || sceneRoot.dataset.sceneLoading === 'true'
   if (bedCoverViewport.hidden || !bedFabric) return
   bedFabric.clearRect(0, 0, bedCover.width, bedCover.height)
-  for (let i = 1; i < quiltRidge.length; i++) {
-    const [left, top, lift, gather] = quiltRidge[i - 1]
-    const [right, nextTop, nextLift, nextGather] = quiltRidge[i]
-    for (let x = left; x < right; x++) {
+  const { ridge } = quilt
+  for (let i = 1; i < ridge.length; i++) {
+    const [left, top, lift, gather] = ridge[i - 1]
+    const [right, nextTop, nextLift, nextGather] = ridge[i]
+    for (let x = left; x < right; x += 2) {
+      const stripe = Math.min(2, right - x)
       const t = (x - left) / (right - left)
       const source = Math.round(top + (nextTop - top) * t)
-      const fold = lift + (nextLift - lift) * t
-        + (gather + (nextGather - gather) * t) * motion.pull
-      const ripple = Math.sin((x - quiltBounds.x) / 27) * motion.roll * fold * 0.08
+      const fold = (lift + (nextLift - lift) * t) * (cover.lift ?? 1)
+        + (gather + (nextGather - gather) * t) * cover.pull
+      const ripple = Math.sin((x - quilt.x) / 27) * cover.roll * fold * 0.08
       const dest = Math.round(source - fold - ripple)
-      const height = quiltBounds.bottom - source
-      // 只抬起上沿，底边保持与床景里的织物连续。
-      bedFabric.drawImage(sceneImage, x, source, 1, height,
-        x - quiltBounds.x, dest - quiltBounds.y, 1, quiltBounds.bottom - dest)
+      const height = quilt.bottom - source
+      // 使用当前机位的被面，底边与原图上的织物连在一起。
+      bedFabric.drawImage(sceneImage, x, source, stripe, height,
+        x - quilt.x, dest - quilt.y, stripe, quilt.bottom - dest)
       if (fold > 0) {
         bedFabric.fillStyle = `rgb(32 20 40 / ${Math.min(fold / 180, 0.21)})`
-        bedFabric.fillRect(x - quiltBounds.x, dest - quiltBounds.y, 1, 2)
+        bedFabric.fillRect(x - quilt.x, dest - quilt.y, stripe, 2)
       }
     }
   }
@@ -136,81 +167,196 @@ function updateDeskScreen(bedroom, activity) {
 function placeSceneAvatar() {
   if (!sceneLayout) return
   const camera = activeCamera()
-  const bounds = imageBounds(camera)
+  const bounds = imageBounds()
   const { anchors, sprite_scale: scale, bedroom } = sceneLayout
-  const bedPose = !sceneMovement && sceneLayout.bedPose
-  const anchor = sceneLayout.nightTrip ? bedroomDoor : bedPose || anchors[sceneLayout.anchor] || anchors.center
   const viewport = {
     width: bounds.width + 'px', height: bounds.height + 'px',
-    left: bounds.viewportLeft + 'px', top: bounds.viewportTop + 'px',
+    left: bounds.left + 'px', top: bounds.top + 'px',
   }
   Object.assign(sceneViewport.style, viewport)
   Object.assign(bedCoverViewport.style, viewport)
-  Object.assign(scenePlane.style, {
-    width: bounds.planeWidth + 'px', height: bounds.planeHeight + 'px',
-    left: bounds.planeLeft + 'px', top: bounds.planeTop + 'px',
-  })
-  Object.assign(sceneAvatar.style, avatarPoint(sceneLayout, bounds, Boolean(sceneMovement)), {
-    width: Math.min(bounds.planeWidth * (bedPose?.scale || scale) / 100, bounds.height * 0.82) + 'px',
+  const bedPose = currentBedPose(camera)
+  const fullAnchor = anchors[sceneLayout.anchor] || anchors.center
+  const deskOffset = bedroom?.computer_on ? -5.6 : 3.6
+  const anchor = bedPose || sceneMovement?.point || cameraSpots[camera]
+    || (sceneLayout.bathroom ? bedroomFloor.door
+      : bedroom && sceneLayout.anchor === 'desk' ? { x: fullAnchor.x, y: fullAnchor.y + deskOffset } : fullAnchor)
+  const avatarScale = anchor.scale || (sceneMovement ? 19 + (anchor.y - 74) * 0.15 : scale)
+  Object.assign(sceneAvatar.style, point(anchor, bounds), {
+    width: Math.min(bounds.width * avatarScale / 100, bounds.height * 0.9) + 'px',
   })
   sceneAvatar.style.setProperty('--bed-angle', `${bedPose?.angle || 0}deg`)
   sceneRoot.dataset.bedPose = String(Boolean(bedPose))
-  bedContact.hidden = !bedPose
-  Object.assign(bedCover.style, {
-    left: bounds.planeLeft + quiltBounds.x / bedroomDimensions.width * bounds.planeWidth + 'px',
-    top: bounds.planeTop + quiltBounds.y / bedroomDimensions.height * bounds.planeHeight + 'px',
-    width: bedCover.width / bedroomDimensions.width * bounds.planeWidth + 'px',
-    height: bedCover.height / bedroomDimensions.height * bounds.planeHeight + 'px',
-  })
-  overview.hidden = !bedroom || (camera === 'full' && !preferOverview)
+  sceneRoot.dataset.sceneMotion = sceneMovement?.clip || ''
+  sceneRoot.dataset.camera = camera
+  bedContact.hidden = !bedPose || Boolean(sceneMovement?.frame && !sceneMovement.frame.cover)
+  const quilt = quilts[camera]
+  if (quilt) {
+    const width = quilt.ridge.at(-1)[0] - quilt.x
+    const height = quilt.bottom - quilt.y
+    if (bedCover.width !== width) bedCover.width = width
+    if (bedCover.height !== height) bedCover.height = height
+    Object.assign(bedCover.style, {
+      left: quilt.x / bedroomDimensions.width * bounds.width + 'px',
+      top: quilt.y / bedroomDimensions.height * bounds.height + 'px',
+      width: width / bedroomDimensions.width * bounds.width + 'px',
+      height: height / bedroomDimensions.height * bounds.height + 'px',
+    })
+  }
+  overview.hidden = !bedroom || camera === 'washroom' || (camera === 'full' && !preferOverview)
   overviewLabel.textContent = preferOverview ? '跟随角色' : '全景'
   overview.setAttribute('aria-pressed', String(preferOverview))
-  overviewMarker.style.left = anchor.x + '%'
-  overviewMarker.style.top = anchor.y + '%'
-  sceneRoot.dataset.camera = camera
+  const marker = sceneMovement?.point || sceneLayout.bedPose?.full || fullAnchor
+  overviewMarker.style.left = marker.x + '%'
+  overviewMarker.style.top = marker.y + '%'
+}
+
+function preloadImage(url, builtin) {
+  if (builtin && bedroomImages.has(url)) return bedroomImages.get(url)
+  const image = new Image()
+  image.src = url
+  const loaded = image.decode().catch(error => {
+    if (builtin) bedroomImages.delete(url)
+    throw error
+  })
+  if (builtin) bedroomImages.set(url, loaded)
+  return loaded
+}
+
+function updateSceneCamera() {
+  if (!sceneLayout) return Promise.resolve(false)
+  const camera = activeCamera()
+  const { bedroom, lighting, imageUrl, name } = sceneLayout
+  const full = `assets/bedroom/${lighting}.webp`
+  const image = cameraImages[camera]
+  const url = bedroom ? image ? `assets/bedroom/${image}.webp` : full : imageUrl
+  document.getElementById('room-title').textContent = camera === 'washroom' ? 'Makotsu 的盥洗间' : name
+  sceneView.style.setProperty('--scene-brightness', String(bedroom ? bedroom.brightness / 100 : 1))
+  sceneRoot.dataset.bedroomLight = lighting
+  if (bedroom) {
+    if (overviewImage.getAttribute('src') !== full) overviewImage.src = full
+    void preloadImage(full, true).catch(() => {})
+  }
+  placeSceneAvatar()
+  if (!url) return Promise.resolve(false)
+  if (requestedImage !== url || !sceneImageReady) {
+    requestedImage = url
+    sceneRoot.dataset.sceneLoading = 'true'
+    sceneImageReady = preloadImage(url, Boolean(bedroom)).then(async () => {
+      if (requestedImage !== url) return false
+      sceneImage.src = url
+      await sceneImage.decode()
+      if (requestedImage !== url) return false
+      sceneImage.hidden = false
+      sceneRoot.dataset.sceneLoading = 'false'
+      drawBedCover()
+      return true
+    }).catch(() => {
+      if (requestedImage === url) sceneImageReady = undefined
+      return false
+    })
+  }
+  drawBedCover()
+  return sceneImageReady
 }
 
 new ResizeObserver(placeSceneAvatar).observe(sceneView)
 overview.addEventListener('click', () => {
   preferOverview = !preferOverview
-  placeSceneAvatar()
+  void updateSceneCamera()
 })
 
-function sceneIsWalking() {
-  return Boolean(sceneMovement)
+function setWashWater(water) {
+  washWater.hidden = !water || activeCamera() !== 'washroom'
 }
 
-function walkTo(previous, onArrival) {
-  const old = sceneMovement
-    ? { left: getComputedStyle(sceneAvatar).left, top: getComputedStyle(sceneAvatar).top }
-    : avatarPoint(previous, imageBounds('full'), true)
-  sceneMovement?.cancel()
-  const bounds = imageBounds('full')
-  const destination = avatarPoint(sceneLayout, bounds, true)
-  // 电脑桌和床之间先经过走道，靠近之后才切到动作视图。
-  const path = [old]
-  if (previous.nightTrip || sceneLayout.nightTrip) {
-    path.push(point({ x: 54, y: 86 }, bounds))
-  } else if ([previous.anchor, sceneLayout.anchor].every(anchor => anchor === 'desk' || anchor === 'rest')) {
-    path.push(point({ x: 54, y: 77 }, bounds))
-  }
-  path.push(destination)
-  const movement = sceneAvatar.animate(path, { duration: path.length === 3 ? 1450 : 880, easing: 'linear', fill: 'both' })
-  sceneMovement = movement
-  movement.finished.then(() => {
-    if (sceneMovement !== movement) return
-    sceneMovement = undefined
-    movement.cancel()
+function stopSceneMovement() {
+  const previous = sceneMovement
+  sceneMovement = undefined
+  previous?.animation?.cancel()
+}
+
+function movingFloorPoint() {
+  const bounds = imageBounds()
+  const style = getComputedStyle(sceneAvatar)
+  return { x: (parseFloat(style.left) - bounds.left) / bounds.width * 100,
+    y: (parseFloat(style.top) - bounds.top) / bounds.height * 100 }
+}
+
+function completeSceneMovement(motion) {
+  if (sceneMovement !== motion) return
+  sceneMovement = undefined
+  void updateSceneCamera()
+  motion.onMotion()
+}
+
+async function walkPoints(motion, points) {
+  motion.clip = 'walk'
+  motion.frame = null
+  await updateSceneCamera()
+  if (sceneMovement !== motion) return
+  motion.onMotion()
+  for (const destination of points) {
+    if (sceneMovement !== motion) return
+    const bounds = imageBounds()
+    const start = motion.point
+    const end = point(destination, bounds)
+    if (Math.abs(destination.x - start.x) > 0.2) {
+      sceneAvatar.style.setProperty('--walk-facing', destination.x < start.x ? '-1' : '1')
+    }
+    const runner = sceneAvatar.animate([point(start, bounds), end], {
+      duration: roomWalkDuration(start, destination), easing: 'linear', fill: 'both',
+    })
+    motion.animation = runner
+    try { await runner.finished } catch { return }
+    if (sceneMovement !== motion) return
+    motion.point = destination
     placeSceneAvatar()
-    onArrival()
-  }).catch(() => {})
+    runner.cancel()
+    motion.animation = null
+  }
 }
 
-function drawScene(value, { animate = false, onArrival = () => {} } = {}) {
+async function travelBedroom(previous, onMotion, origin) {
+  let spot = bedroomSpot(previous)
+  const motion = { clip: 'walk', point: origin || bedroomFloor[spot], onMotion }
+  sceneMovement = motion
+  if (previous.bedPose) {
+    const frames = previous.bedroom.pose === 'bed_phone' ? bedExitFrames.slice(1) : bedExitFrames
+    for (const frame of frames) {
+      if (sceneMovement !== motion) return
+      motion.frame = frame
+      motion.clip = frame.clip
+      await updateSceneCamera()
+      if (sceneMovement !== motion) return
+      onMotion()
+      await new Promise(resolve => setTimeout(resolve, frame.hold))
+    }
+  }
+  if (origin) await walkPoints(motion, [bedroomFloor[spot]])
+  while (sceneMovement === motion && spot !== bedroomSpot(sceneLayout)) {
+    const destination = bedroomSpot(sceneLayout)
+    await walkPoints(motion, bedroomPath(spot, destination))
+    spot = destination
+  }
+  completeSceneMovement(motion)
+}
+
+function strollBedroom(onMotion) {
+  if (!sceneLayout?.bedroom || sceneMovement || activeCamera() !== 'full'
+    || bedroomSpot(sceneLayout) !== 'center') return false
+  const motion = { clip: 'walk', point: bedroomFloor.center, onMotion, ambient: true }
+  sceneMovement = motion
+  void walkPoints(motion, [
+    bedroomFloor.window, { x: 62, y: 72 }, { x: 59, y: 79 }, bedroomFloor.center,
+  ]).then(() => completeSceneMovement(motion))
+  return true
+}
+
+function drawScene(value, { animate = false, onMotion = () => {} } = {}) {
   const snapshot = value?.snapshot
   const scene = snapshot?.scene
   const visible = ['room', 'wallpaper'].includes(sceneRoot.dataset.surface)
-  // 内置素材与自定义图片同走取景逻辑。桌宠模式的渲染器不加载卧室素材。
   const bedroom = visible && scene?.scene_id === 'room' && scene.asset === null
     ? scene.bedroom || {
       period: snapshot?.world_period === 'night' ? 'night' : 'day',
@@ -220,25 +366,19 @@ function drawScene(value, { animate = false, onArrival = () => {} } = {}) {
     : scene?.scene_id === 'corridor' ? 'corridor' : 'room'
   sceneRoot.dataset.skin = skin
   sceneRoot.dataset.bedroom = String(Boolean(bedroom))
-  const title = document.getElementById('room-title')
-  if (visible) title.textContent = scene?.name || (scene === null ? '角色活动' : '房间')
   if (skin !== 'image') {
-    sceneMovement?.cancel()
-    sceneMovement = undefined
+    stopSceneMovement()
     sceneLayout = null
     preferOverview = false
-    sceneViewport.hidden = true
-    bedCoverViewport.hidden = true
-    bedContact.hidden = true
-    delete sceneRoot.dataset.bedPose
-    overview.hidden = true
+    sceneViewport.hidden = bedCoverViewport.hidden = bedContact.hidden = washWater.hidden = overview.hidden = true
+    for (const key of ['bedPose', 'sceneMotion', 'sceneLoading', 'camera']) delete sceneRoot.dataset[key]
     sceneView.style.removeProperty('--scene-brightness')
     sceneImage.hidden = true
     sceneImage.removeAttribute('src')
     overviewImage.removeAttribute('src')
-    requestedImage = undefined
-    sceneImageReady = undefined
+    requestedImage = sceneImageReady = undefined
     for (const property of ['left', 'top', 'width']) sceneAvatar.style.removeProperty(property)
+    if (visible) document.getElementById('room-title').textContent = scene?.name || '角色活动'
     return Promise.resolve(true)
   }
 
@@ -247,52 +387,26 @@ function drawScene(value, { animate = false, onArrival = () => {} } = {}) {
   const inline = value.scene_image || ''
   const period = bedroom && bedroomPeriods.has(bedroom.period) ? bedroom.period : 'day'
   const lighting = period === 'night' && bedroom?.lamp_on ? 'night-lamp' : period
-  const imageUrl = bedroom
-    ? `assets/bedroom/${lighting}.webp`
-    : /^data:image\/(?:webp|png|jpeg);base64,/.test(inline) ? inline
-      : location.origin !== 'null' && /^[a-f0-9]{64}$/.test(digest)
-        ? '/v1/characters/' + encodeURIComponent(snapshot.character_id) + '/life/scene-assets/' + digest : ''
-  const nightTrip = Boolean(bedroom && snapshot.activity?.night_trip)
+  const imageUrl = /^data:image\/(?:webp|png|jpeg);base64,/.test(inline) ? inline
+    : location.origin !== 'null' && /^[a-f0-9]{64}$/.test(digest)
+      ? '/v1/characters/' + encodeURIComponent(snapshot.character_id) + '/life/scene-assets/' + digest : ''
+  const bathroom = Boolean(bedroom && snapshot.activity?.kind === 'bathroom' && snapshot.activity.status === 'running')
   sceneLayout = {
-    ...scene, bedroom, dimensions: bedroom ? bedroomDimensions : scene.asset,
+    ...scene, bedroom, dimensions: bedroom ? bedroomDimensions : scene.asset, lighting, imageUrl, bathroom,
     anchor: bedroom?.anchor || sceneRoot.dataset.place || 'center',
-    nightTrip,
-    bedPose: !nightTrip && bedroom?.anchor === 'rest' ? bedPoses.get(bedroom.pose) : null,
+    bedPose: !bathroom && bedroom?.anchor === 'rest' ? bedPoses.get(bedroom.pose) : null,
   }
   const sameBedroom = bedroom && previous?.bedroom && previous.revision === scene.revision
-  if (!sameBedroom || !animate) {
-    sceneMovement?.cancel()
-    sceneMovement = undefined
-  }
-  if (animate && sameBedroom && (previous.anchor !== sceneLayout.anchor || previous.nightTrip !== sceneLayout.nightTrip)) {
-    walkTo(previous, onArrival)
+  if (!sameBedroom || !animate) stopSceneMovement()
+  if (animate && sameBedroom) {
+    const changedSpot = bedroomSpot(previous) !== bedroomSpot(sceneLayout)
+    const interrupted = sceneMovement?.ambient && (changedSpot || snapshot?.activity?.status === 'running')
+    const origin = interrupted ? movingFloorPoint() : undefined
+    if (interrupted) stopSceneMovement()
+    if (!sceneMovement && (changedSpot || interrupted)) void travelBedroom(previous, onMotion, origin)
   }
   sceneViewport.hidden = false
-  const brightness = bedroom ? bedroom.brightness / 100 : 1
-  sceneView.style.setProperty('--scene-brightness', String(brightness))
-  sceneRoot.dataset.bedroomLight = lighting
   bedroomFixtures.hidden = !bedroom
   updateDeskScreen(bedroom, snapshot.activity)
-  placeSceneAvatar()
-  if (!imageUrl) return Promise.resolve(false)
-
-  if (requestedImage !== imageUrl || !sceneImageReady) {
-    requestedImage = imageUrl
-    const preloaded = new Image()
-    preloaded.src = imageUrl
-    sceneImageReady = preloaded.decode().then(async () => {
-      if (requestedImage !== imageUrl) return false
-      sceneImage.src = imageUrl
-      if (bedroom) overviewImage.src = imageUrl
-      await sceneImage.decode()
-      if (requestedImage !== imageUrl) return false
-      sceneImage.hidden = false
-      drawBedCover()
-      return true
-    }).catch(() => {
-      if (requestedImage === imageUrl) sceneImageReady = undefined
-      return false
-    })
-  }
-  return sceneImageReady
+  return updateSceneCamera()
 }
