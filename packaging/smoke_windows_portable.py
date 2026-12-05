@@ -7,6 +7,7 @@ import os
 import subprocess
 import tempfile
 import time
+from base64 import b64encode
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener
@@ -56,7 +57,16 @@ def print_startup_logs(data: Path) -> None:
             )
 
 
-def open_console(python: Path, home: Path, origin: str, step: str, acceptance: Path) -> None:
+def open_console(
+    python: Path,
+    home: Path,
+    data: Path,
+    origin: str,
+    step: str,
+    acceptance: Path,
+    *,
+    storage_page: bool = False,
+) -> None:
     edge = next(
         (
             Path(os.environ.get(variable, "")) / "Microsoft/Edge/Application/msedge.exe"
@@ -74,9 +84,10 @@ def open_console(python: Path, home: Path, origin: str, step: str, acceptance: P
             str(python),
             "-c",
             "import sys; from pathlib import Path; from digital_life.local_console import login_url; "
-            "print(login_url(sys.argv[1], Path(sys.argv[2])))",
+            "print(login_url(sys.argv[1], Path(sys.argv[2]), storage_page=sys.argv[3] == '1'))",
             origin,
-            str(home / "data" / "console"),
+            str(data / "console"),
+            str(int(storage_page)),
         ],
         text=True,
     ).strip()
@@ -107,8 +118,20 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="数字生命 portable ") as work:
         home = Path(work) / "Digital Life"
         data = home / "data"
-        ready = data / "console" / "ready.json"
+        original = data
+        destination = Path(work) / "新角色资料 Makotsu"
         environment = clean_environment(home)
+
+        def ready_or_failed():
+            if (data / "startup.failed").exists():
+                raise AssertionError("The bundled launcher reported a startup error.")
+            return json.loads((data / "console" / "ready.json").read_text(encoding="utf-8"))
+
+        def stopped():
+            return (
+                not (data / "console" / "ready.json").exists()
+                and not (data / "postgres16" / "postmaster.pid").exists()
+            )
 
         def start():
             # 和双击使用同一个 EXE，/S 只代替首次确认。
@@ -127,11 +150,6 @@ def main() -> None:
             )
             assert check.returncode == 0, (check.returncode, check.stdout, check.stderr)
 
-            def ready_or_failed():
-                if (data / "startup.failed").exists():
-                    raise AssertionError("The bundled launcher reported a startup error.")
-                return json.loads(ready.read_text(encoding="utf-8"))
-
             return wait_for(
                 ready_or_failed,
                 "portable EXE did not start",
@@ -142,15 +160,16 @@ def main() -> None:
             proof = "T" * 43
             (data / "console" / ("login-" + hashlib.sha256(proof.encode()).hexdigest())).touch()
 
-            def request(path, body=None):
+            def request(path, body=None, *, method=None, binary=False):
                 encoded = None if body is None else json.dumps(body).encode()
                 req = Request(
                     origin + path,
                     data=encoded,
+                    method=method,
                     headers={"Origin": origin, "Content-Type": "application/json"},
                 )
                 with api.open(req, timeout=5) as response:
-                    return json.load(response)
+                    return response.read() if binary else json.load(response)
 
             request("/console/api/session/local", {"ticket": proof})
             state = request("/console/api/snapshot")
@@ -161,6 +180,21 @@ def main() -> None:
             live = start()
             origin = live["origin"]
             request = unlock(origin)
+            persona_path = "/v1/characters/test-roommate/persona"
+            portrait_path = persona_path + "/portrait"
+            initial = request(persona_path)
+            portrait = request("/console/assets/makotsu-portrait.webp", binary=True)
+            persona = request(
+                persona_path,
+                {
+                    "if_revision": initial["revision"],
+                    "fields": {**initial["fields"], "speech": "迁移验收用的说话口吻"},
+                    "portrait": "data:image/webp;base64," + b64encode(portrait).decode("ascii"),
+                },
+                method="PUT",
+            )
+            assert persona["has_portrait"]
+            portrait = request(portrait_path, binary=True)
             persisted = request(
                 "/console/api/projects",
                 {
@@ -176,17 +210,47 @@ def main() -> None:
                 lambda: json.loads(desktop.read_text(encoding="utf-8")).get("state") == "connected",
                 "desktop pet did not connect",
             )
-            open_console(python, home, origin, "windows-portable-console", acceptance)
-            request("/console/api/application/exit", {})
-            wait_for(lambda: not ready.exists(), "first application did not stop")
-            assert (data / "postgres16" / "PG_VERSION").is_file()
-            live = start()
+            open_console(python, home, data, origin, "windows-portable-console", acceptance)
+            before = request("/console/api/storage/status", {})
+            assert Path(before["directory"]) == original
+            move = request("/console/api/storage/move", {"path": str(destination)})
+            assert move["status"] == "pending"
+            wait_for(stopped, "source database did not stop before migration")
+            assert (original / "postgres16" / "PG_VERSION").is_file()
+            data = destination
+            live = wait_for(
+                ready_or_failed, "application did not restart in the new storage folder"
+            )
             origin = live["origin"]
             request = unlock(origin)
+            after = request("/console/api/storage/status", {})
+            assert Path(after["directory"]) == destination
+            assert after["move"]["status"] == "done"
+            assert Path(after["move"]["source"]) == original
             assert (data / "postgres16" / "postmaster.pid").read_bytes() != port_info
+            assert request(persona_path)["fields"] == persona["fields"]
+            assert request(portrait_path, binary=True) == portrait
             assert request("/console/api/projects")["documents"] == [persisted]
+            assert (data / "updates" / "policy.json").read_bytes() == (
+                original / "updates" / "policy.json"
+            ).read_bytes()
+            open_console(
+                python,
+                home,
+                data,
+                origin,
+                "windows-portable-storage",
+                acceptance,
+                storage_page=True,
+            )
             request("/console/api/application/exit", {})
-            wait_for(lambda: not ready.exists(), "second application did not stop")
+            wait_for(stopped, "application did not stop after migration")
+            request = unlock(start()["origin"])
+            assert request("/console/api/projects")["documents"] == [persisted]
+            assert request(persona_path)["fields"] == persona["fields"]
+            assert Path(request("/console/api/storage/status", {})["directory"]) == destination
+            request("/console/api/application/exit", {})
+            wait_for(stopped, "second application did not stop")
             (acceptance / "result.json").write_text(
                 json.dumps(
                     {
@@ -194,17 +258,21 @@ def main() -> None:
                         "clean_launch": True,
                         "persisted_data": True,
                         "browser_login": True,
+                        "migrated_data": True,
                     }
                 )
                 + "\n",
                 encoding="utf-8",
             )
         except Exception:
-            if (data / "console").is_dir():
-                (data / "console" / "exit").touch()
-            print_startup_logs(data)
-            if ready.exists():
-                wait_for(lambda: not ready.exists(), "application could not stop", seconds=45)
+            for directory in {original, destination}:
+                if (directory / "console").is_dir():
+                    (directory / "console" / "exit").touch()
+                print_startup_logs(directory)
+            migration_log = home / "storage-move.log"
+            if migration_log.is_file():
+                print(migration_log.read_text(encoding="utf-8", errors="replace"), flush=True)
+            wait_for(stopped, "application could not stop", seconds=45)
             raise
 
 

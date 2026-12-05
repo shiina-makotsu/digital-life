@@ -16,6 +16,7 @@ from digital_life.api.channel_accounts import mount_channel_accounts
 from digital_life.api.chatgpt_plan import mount_chatgpt_plan
 from digital_life.api.console_auth import ConsoleSessions, LocalTicket, LoginForm
 from digital_life.api.model_settings import Form
+from digital_life.api.portable_storage import mount_portable_storage
 from digital_life.api.project_documents import mount_project_documents
 from digital_life.api.server_management import mount_server_management
 from digital_life.cursors import CursorScope
@@ -42,6 +43,7 @@ PAGES = {
     "server": "服务器管理",
     "scenes": "场景",
     "projects": "项目",
+    "storage": "资料位置",
 }
 SCENE_FILES = {
     "index.html": "text/html",
@@ -89,12 +91,14 @@ def mount_console(
     app: FastAPI, sessions: ConsoleSessions, codec, *, updates: bool, managed=None
 ) -> None:
     repository, settings, clock = sessions.repository, sessions.settings, sessions.clock
+    local_launcher = settings.local_console_dir is not None and settings.console_origin is None
+    portable_storage = local_launcher and settings.portable_home is not None
     flags = {
         "integrations": settings.integrations_enabled,
         "presentation": settings.life_enabled,
         "updates": updates,
-        "local-launcher": settings.local_console_dir is not None
-        and settings.console_origin is None,
+        "local-launcher": local_launcher,
+        "portable-storage": portable_storage,
     }
     flags_text = " ".join(f'data-{key}="{int(value)}"' for key, value in flags.items())
 
@@ -105,6 +109,8 @@ def mount_console(
         return result
 
     browser = Depends(require_session)
+    if portable_storage:
+        mount_portable_storage(app, sessions, require_session)
     mount_server_management(app, require_session, repository, clock)
     if settings.life_enabled:
         mount_project_documents(app, repository, require_session)
@@ -173,6 +179,8 @@ def mount_console(
         if page in PAGES and page != "overview":
             if page in {"scenes", "projects"} and not settings.life_enabled:
                 raise ApplicationError(404, "not_found")
+            if page == "storage" and not portable_storage:
+                raise ApplicationError(404, "not_found")
             return view(page)
         if page in {"settings", "accounts", "updates"}:
             if (page in {"settings", "accounts"} and not settings.integrations_enabled) or (
@@ -219,6 +227,7 @@ def mount_console(
             "console.js": "application/javascript",
             "console-shell.js": "application/javascript",
             "console-scenes.js": "application/javascript",
+            "console-storage.js": "application/javascript",
             "console-persona.js": "application/javascript",
             "console-portrait-actions.js": "application/javascript",
             "makotsu-portrait.webp": "image/webp",

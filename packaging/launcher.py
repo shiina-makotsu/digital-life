@@ -389,7 +389,14 @@ def reuse_linux_sandbox() -> None:
         link.replace(candidate)
 
 
-def start(info: dict, *, headless: bool, channel_config: str | None, console_ready=None) -> None:
+def start(
+    info: dict,
+    *,
+    headless: bool,
+    channel_config: str | None,
+    console_ready=None,
+    stop_requested=None,
+) -> None:
     environment = desktop_environment()
     # 运行器由 API 管理，角色停止或再次启动都只改变角色进程。
     environment.update(
@@ -479,7 +486,7 @@ def start(info: dict, *, headless: bool, channel_config: str | None, console_rea
         while True:
             if local_console:
                 directory = Path(local_console)
-                if (directory / "exit").is_file():
+                if (directory / "exit").is_file() or (stop_requested and stop_requested()):
                     return
                 try:
                     (directory / "open").unlink()

@@ -1,0 +1,15 @@
+<header class="page-heading"><div><h1>资料位置</h1></div></header>
+<section class="section-card" id="storage-panel" hidden>
+  <div class="card-head"><h2>角色资料</h2></div>
+  <form id="storage-move" class="console-form">
+    <label>当前保存位置<input id="storage-current" readonly></label>
+    <label>新保存位置<input name="path" required maxlength="1024" placeholder="D:\数字生命资料"></label>
+    <p class="subtle">请选择本机上的空文件夹，也可以输入一个尚未创建的文件夹。人设、立绘、记忆、聊天记录与设置都会迁移过去。原位置保留一份备份。</p>
+    <div class="form-actions">
+      <button id="storage-choose" type="button">选择文件夹</button>
+      <button class="solid" type="submit">迁移并重启</button>
+    </div>
+  </form>
+  <p id="storage-result" class="notice" role="status" hidden></p>
+</section>
+<script defer src="/console/assets/console-storage.js"></script>

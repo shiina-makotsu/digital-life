@@ -207,5 +207,6 @@ jobs:
           test -s "dist/releases/$portable.sha256"
           assets+=("dist/releases/$portable" "dist/releases/$portable.sha256")
           assets+=("dist/windows-portable-acceptance/windows-portable-console.png")
+          assets+=("dist/windows-portable-acceptance/windows-portable-storage.png")
           gh release create "$tag" "${assets[@]}" --target "$GITHUB_SHA" \
             --title "Digital Life $tag" --latest --notes-file "$notes"

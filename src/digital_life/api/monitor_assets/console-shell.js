@@ -15,6 +15,7 @@
     ['skills', '/console/skills', '✧', 'Skill'],
     ['server', '/console/server', '≋', '服务器管理'],
     ['updates', '/console/updates', '↑', '应用更新', flags.updates === '1'],
+    ['storage', '/console/storage', '▣', '资料位置', flags.portableStorage === '1'],
   ];
   const node = (tag, value, className) => {
     const el = document.createElement(tag);

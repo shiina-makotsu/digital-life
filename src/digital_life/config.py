@@ -70,6 +70,7 @@ class Settings:
     managed_channel_dir: Path | None = field(default=None, repr=False)
     chatgpt_plan_dir: Path | None = field(default=None, repr=False)
     local_console_dir: Path | None = field(default=None, repr=False)
+    portable_home: Path | None = field(default=None, repr=False)
     api_port: int = 8765
     boot_local_worker: bool = False
 
@@ -158,6 +159,9 @@ class Settings:
             else None,
             local_console_dir=Path(local_console).resolve()
             if (local_console := os.getenv("DL_LOCAL_CONSOLE_DIR"))
+            else None,
+            portable_home=Path(portable_home).resolve()
+            if (portable_home := os.getenv("DL_PORTABLE_HOME"))
             else None,
             api_port=int(os.getenv("DL_PORT", "8765")),
             boot_local_worker=os.getenv("DL_BOOT_LOCAL_WORKER", "0") == "1",

@@ -3,6 +3,7 @@
 import asyncio
 from dataclasses import replace
 from datetime import timedelta
+from pathlib import Path
 from time import monotonic, sleep
 from urllib.parse import parse_qs, urlsplit
 
@@ -60,6 +61,45 @@ def test_local_startup_login_is_one_time_and_exit_requires_owner(database, tmp_p
         assert client.get(BASE + "/session").json()["character_id"] == FIXTURE_CHARACTER
         assert client.post(BASE + "/application/exit", headers=headers).status_code == 200
         assert (tmp_path / "exit").is_file()
+
+
+def test_storage_settings_require_local_owner_and_reject_existing_files(
+    database, tmp_path, monkeypatch
+):
+    *_, settings = database
+    home = tmp_path / "profile"
+    original = home / "data"
+    local_console = original / "console"
+    local_console.mkdir(parents=True)
+    settings = replace(
+        settings, life_enabled=True, local_console_dir=local_console, portable_home=home
+    )
+    target = tmp_path / "新的角色资料"
+    monkeypatch.setattr("digital_life.api.portable_storage.choose_folder", lambda: str(target))
+    with start_http(settings) as client:
+        endpoint = BASE + "/storage/"
+        origin = {"Origin": str(client.base_url).rstrip("/")}
+        assert client.post(endpoint + "status", headers=origin).status_code == 401
+        assert login(client)[0].status_code == 200
+        assert client.post(endpoint + "status").status_code == 403
+        assert (
+            client.post(endpoint + "choose", headers={"Origin": "https://other.test"}).status_code
+            == 403
+        )
+        assert client.post(endpoint + "choose", headers=origin).json()["path"] == str(target)
+        status = client.post(endpoint + "status", headers=origin)
+        assert Path(status.json()["directory"]) == original
+        target.mkdir()
+        (target / "notes.md").touch()
+        response = client.post(endpoint + "move", headers=origin, json={"path": str(target)})
+        assert response.status_code == 409
+        assert response.json()["code"] == "storage_destination_not_empty"
+        (target / "notes.md").unlink()
+        response = client.post(endpoint + "move", headers=origin, json={"path": str(target)})
+        assert response.status_code == 202
+        assert (
+            client.post(endpoint + "status", headers=origin).json()["move"]["status"] == "pending"
+        )
 
 
 def test_owner_login_and_projection_switch_match_wallpaper(database):
