@@ -12,13 +12,13 @@ Windows 用户可选便携 EXE，ZIP 适合需要连接已有 PostgreSQL 或分�
 
 ## Windows 便携 EXE
 
-双击 `digital-life-版本-windows-x86_64-portable.exe`，确认第一次准备后等待桌宠和控制台打开。包内包含 Python、运行依赖和本地 PostgreSQL，角色会先用本地规则开始生活。默认只有桌宠开启。右键桌宠可打开控制台、试聊或退出数字生命。外部模型和聊天账号在控制台按需配置。
+把 `digital-life-版本-windows-x86_64-portable.exe` 放到可写的文件夹，直接双击。首次启动会准备包内 Python 和 PostgreSQL，然后打开独立的数字生命窗口。角色会先用本地规则开始生活，桌宠默认开启。桌宠或控制台托盘可以重新打开窗口。控制台菜单也可在浏览器打开同一个页面，或创建桌面和开始菜单快捷方式。
 
-角色资料、聊天存档及数据库默认位于 `%LOCALAPPDATA%\DigitalLife\data`。在控制台侧栏打开「设置」，进入「资料位置」，选择本机上的空文件夹或输入完整路径，点击「迁移并重启」。程序暂时退出，将人设、立绘、记忆、聊天记录与本机设置一起迁移。验证通过后自动使用新位置并打开「设置」中的「资料位置」，旧目录保留备份。迁移失败会继续沿用原目录。自定义磁盘断开时，接回磁盘再打开应用即可继续使用角色。
+角色资料、聊天存档及数据库默认保存在 EXE 旁的 `data/`。进入「设置 → 资料位置」可查看实际程序目录和资料目录。需要单独移动资料时，选择本机上的空文件夹或输入完整路径，再点击「迁移并重启」。程序暂时退出，将人设、立绘、记忆、聊天记录与本机设置一起迁移。验证通过后自动使用新位置并打开「设置」中的「资料位置」，旧目录保留备份。迁移失败会继续沿用原目录。自定义磁盘断开时，接回磁盘再打开应用即可继续使用角色。
 
-程序文件按版本缓存在 `%LOCALAPPDATA%\DigitalLife\app`。更换 EXE 文件的位置不会改变资料位置。同一台电脑重复打开 EXE 时会打开当前控制台。更新使用对应的便携 EXE，并在重开时自动应用已核对的版本。
+程序文件保存在 EXE 旁的 `app/<版本>/`。重复打开同一目录的 EXE 会唤出当前控制台。同一份资料随应用搬移时，先退出，再移动包含 EXE、`data/` 和配置文件的整个目录。已有旧版自动更新时沿用其资料位置；新建的便携目录独立初始化。
 
-在桌宠托盘或控制台侧栏点击「退出数字生命」会关闭本地服务并保存数据。启动诊断记录位于当前资料目录的 `startup.log`、`postgres-commands.log` 和 `postgres.log`。资料迁移记录保存在 `%LOCALAPPDATA%\DigitalLife\storage-move.log`。
+在桌宠托盘或控制台侧栏点击「退出数字生命」会关闭本地服务并保存数据。启动诊断记录位于当前资料目录的 `startup.log`、`postgres-commands.log` 和 `postgres.log`。资料迁移记录保存在便携应用目录下的 `storage-move.log`。
 
 ## Windows ZIP
 
@@ -82,7 +82,7 @@ Windows 的「生活壁纸」打开预览。在「插件」开启「场景」后
 - 用 Ctrl+C 停止整个本地运行。部署时也可以分别调用 `api`、`worker` 和 `channel`。角色休眠、唤醒和停机准备通过经认证的控制接口进行。
 - 发布包为本地合成角色提供验收入口。设 `DL_SIMULATED_SOCIAL=1` 可启用合成会话的主动社交与项目续接。真实聊天账号接入和模型调用使用对应的部署配置。
 
-[Telegram 与 OneBot 联调](docs/telegram-onebot-acceptance.md) · [聊天适配](docs/channel-connectors.md) · [对话召回](docs/dialogue-recall.md) · [博客草稿](docs/blog.md) · [备份与恢复](docs/operations.md) · [展示插件接口](docs/presentation-plugins.md) · [公开接口](schemas/openapi.v1.json)
+[聊天适配](docs/channel-connectors.md) · [对话召回](docs/dialogue-recall.md) · [博客草稿](docs/blog.md) · [备份与恢复](docs/operations.md) · [展示插件接口](docs/presentation-plugins.md) · [公开接口](schemas/openapi.v1.json)
 
 ## 验证下载
 

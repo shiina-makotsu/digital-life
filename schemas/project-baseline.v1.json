@@ -52,7 +52,7 @@
     "first_trial_modes": {"telegram": "polling", "onebot": "reverse_ws"},
     "model_policy": "local_rules",
     "diagnostics_contract": "schemas/channel-diagnostics.v1.schema.json",
-    "document": "docs/telegram-onebot-acceptance.md"
+    "document": "docs/channel-connectors.md"
   },
   "public_api": {
     "version": "0.10.0",

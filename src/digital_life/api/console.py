@@ -51,6 +51,7 @@ SCENE_FILES = {
     "room.js": "application/javascript",
     "scenes.js": "application/javascript",
     "pet.js": "application/javascript",
+    "noodles.js": "application/javascript",
     "projection.js": "application/javascript",
 }
 SPRITES = {

@@ -91,6 +91,14 @@ export function lifeSnapshot(raw, character) {
         && (!item.location_id || item.location_id === visibleLocation))
       .map(item => item.kind.slice(0, 64))
   }
+  const timeline = raw.primary_activity?.noodle_timeline
+  if (['prepare_noodles', 'eat_noodles'].includes(state.activity?.kind) && state.activity.status === 'running') {
+    const start = Date.parse(timeline?.starts_at)
+    const end = Date.parse(timeline?.ends_at)
+    if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+      state.activity.noodle_timeline = { start, end }
+    }
+  }
   const game = raw.primary_activity?.game
   if (state.activity?.kind === 'game' && game?.app === 'lane_dodge'
     && ['frame', 'total', 'lane', 'blocked_lane', 'hand_inputs', 'collisions'].every((key) => Number.isSafeInteger(game[key]) && game[key] >= 0)

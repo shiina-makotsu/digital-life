@@ -1,9 +1,10 @@
-"""用干净的用户目录测试已生成的 Windows EXE。"""
+"""从空白应用目录运行 Windows EXE，并验证原生窗口与角色资料。"""
 
 import hashlib
 import http.cookiejar
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -15,12 +16,8 @@ from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_ope
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def clean_environment(home: Path) -> dict[str, str]:
-    updates = home / "data" / "updates"
-    updates.mkdir(parents=True, exist_ok=True)
-    (updates / "policy.json").write_text(
-        '{"automatic_check":false,"automatic_update":false}', encoding="utf-8"
-    )
+def clean_environment(local_app_data: Path) -> dict[str, str]:
+    local_app_data.mkdir()
     environment = {
         key: value
         for key, value in os.environ.items()
@@ -28,8 +25,8 @@ def clean_environment(home: Path) -> dict[str, str]:
     }
     return {
         **environment,
+        "LOCALAPPDATA": str(local_app_data),
         "PATH": str(Path(os.environ["SystemRoot"]) / "System32"),
-        "DIGITAL_LIFE_PORTABLE_HOME": str(home),
         "DIGITAL_LIFE_PORTABLE_NO_BROWSER": "1",
     }
 
@@ -112,17 +109,22 @@ def open_console(
 
 
 def main() -> None:
-    (program,) = (ROOT / "dist" / "releases").glob("*-windows-x86_64-portable.exe")
+    (artifact,) = (ROOT / "dist" / "releases").glob("*-windows-x86_64-portable.exe")
     acceptance = ROOT / "dist" / "windows-portable-acceptance"
     acceptance.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="数字生命 portable ") as work:
         # Runner 的临时目录可能使用 8.3 短名，启动器会显示同一目录的长名。
         profile = Path(work).resolve()
         home = profile / "Digital Life"
+        home.mkdir()
+        program = home / artifact.name
+        shutil.copyfile(artifact, program)
+        assert list(home.iterdir()) == [program]
         data = home / "data"
         original = data
         destination = profile / "新角色资料 Makotsu"
-        environment = clean_environment(home)
+        local_app_data = profile / "isolated-local-app-data"
+        environment = clean_environment(local_app_data)
 
         def ready_or_failed():
             if (data / "startup.failed").exists():
@@ -135,9 +137,23 @@ def main() -> None:
                 and not (data / "postgres16" / "postmaster.pid").exists()
             )
 
+        def double_click_entry():
+            # 不给启动参数，工作目录故意与 EXE 所在目录不同。
+            subprocess.run([str(program)], cwd=profile, env=environment, check=True, timeout=180)
+
+        def native_window(expected_page):
+            def is_open():
+                window = json.loads(
+                    (data / "console" / "window-state.json").read_text(encoding="utf-8")
+                )
+                if window["visible"] and window["path"].rstrip("/") in expected_page:
+                    return window
+                return None
+
+            return wait_for(is_open, "native console window did not show the expected page")
+
         def start():
-            # 和双击使用同一个 EXE，/S 只代替首次确认。
-            subprocess.run([str(program), "/S"], env=environment, check=True, timeout=180)
+            double_click_entry()
 
             extracted = list(home.glob("app/*/payload.ready"))
             assert len(extracted) == 1, f"Unexpected extraction state: {extracted}"
@@ -180,6 +196,17 @@ def main() -> None:
 
         try:
             live = start()
+            app_pages = {"/console", "/console/overview"}
+            window = native_window(app_pages)
+            assert (data / ".env").is_file()
+            assert not (local_app_data / "DigitalLife").exists()
+            double_click_entry()
+            assert ready_or_failed() == live
+            assert native_window(app_pages)["pid"] == window["pid"]
+            updates = data / "updates"
+            (updates / "policy.json").write_text(
+                '{"automatic_check":false,"automatic_update":false}', encoding="utf-8"
+            )
             origin = live["origin"]
             request = unlock(origin)
             persona_path = "/v1/characters/test-roommate/persona"
@@ -215,6 +242,10 @@ def main() -> None:
             open_console(python, home, data, origin, "windows-portable-console", acceptance)
             before = request("/console/api/storage/status", {})
             assert Path(before["directory"]).resolve() == original.resolve(), before
+            assert (
+                Path(before["program_directory"]).resolve()
+                == next(home.glob("app/*/payload.ready")).parent.resolve()
+            ), before
             settings = request("/console/settings", binary=True).decode("utf-8")
             assert (
                 "<h1>设置</h1>" in settings and 'href="/console/settings?tab=storage"' in settings
@@ -228,6 +259,7 @@ def main() -> None:
                 ready_or_failed, "application did not restart in the new storage folder"
             )
             origin = live["origin"]
+            native_window({"/console/settings"})
             request = unlock(origin)
             after = request("/console/api/storage/status", {})
             assert Path(after["directory"]).resolve() == destination.resolve(), after
@@ -254,6 +286,7 @@ def main() -> None:
             request("/console/api/application/exit", {})
             wait_for(stopped, "application did not stop after migration")
             request = unlock(start()["origin"])
+            native_window(app_pages)
             assert request("/console/api/projects")["documents"] == [persisted]
             assert request(persona_path)["fields"] == persona["fields"]
             assert (
@@ -267,6 +300,9 @@ def main() -> None:
                     {
                         "portable_size_bytes": program.stat().st_size,
                         "clean_launch": True,
+                        "exe_relative_directories": True,
+                        "native_window": True,
+                        "single_instance": True,
                         "persisted_data": True,
                         "browser_login": True,
                         "migrated_data": True,

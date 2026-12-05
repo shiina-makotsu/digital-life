@@ -277,6 +277,10 @@ function trayMenu() {
       },
     }] : []),
     ...(managed && plugins.has(managedSurface) ? [{ label: '管理桌面插件', click: () => {
+      if (process.env.DL_LOCAL_CONSOLE_DIR) {
+        writeFileSync(join(process.env.DL_LOCAL_CONSOLE_DIR, 'open'), '')
+        return
+      }
       const url = new URL('/console/plugins', plugins.get(managedSurface).config.endpoint)
       void shell.openExternal(url.href).catch(() => {})
     } }] : []),
@@ -290,12 +294,17 @@ function trayMenu() {
 }
 
 reportLifecycle('booting')
-if (managedSurface === 'desktop') {
-  // 两个插件共享二进制，使用各自的单实例目录。壁纸沿用以前的还原记录路径。
-  const profile = join(app.getPath('userData'), 'desktop-pet')
+const portableProfile = managed && process.env.DL_DESKTOP_PROFILE
+if (portableProfile || managedSurface === 'desktop') {
+  // 便携版各组件的运行缓存随角色资料保存。其他桌面包保留原有的独立配置。
+  const profile = portableProfile || join(app.getPath('userData'), 'desktop-pet')
   mkdirSync(profile, { recursive: true })
   app.setPath('userData', profile)
   app.setPath('sessionData', profile)
+  if (portableProfile) {
+    app.setPath('crashDumps', profile)
+    app.setPath('logs', profile)
+  }
 }
 
 if (!app.requestSingleInstanceLock()) {

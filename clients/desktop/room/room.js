@@ -32,6 +32,7 @@ let sampledAt = performance.now()
 let quietSince = sampledAt
 let motionTimer
 let desktopFileClip
+let displayedActivity = '等待角色状态'
 
 function worldTime(snapshot) {
   const time = new Date(snapshot.world_time)
@@ -69,6 +70,26 @@ function updateMotion(restart = false) {
       motionTimer = setTimeout(updateMotion, Math.ceil(motion.until))
     }
   }
+  const sampledWorldTime = Date.parse(snapshot?.world_time)
+  const currentWorldTime = () => sampledWorldTime + (paused ? 0 : Math.max(0, performance.now() - sampledAt))
+  const noodles = !travelling && !desktopFileClip && !preferredClip && noodlePhase(snapshot, currentWorldTime())
+  const bedroom = Boolean(snapshot?.scene?.bedroom)
+  if (noodles) {
+    clip = noodles.key === 'eat' ? petClipFor(snapshot)
+      : bedroom && noodles.key !== 'discard' ? 'bed_desk_writing' : noodles.clip
+    if (!paused && noodles.until > currentWorldTime()) {
+      motionTimer = setTimeout(updateMotion, Math.ceil(noodles.until - currentWorldTime()))
+    }
+  }
+  root.dataset.noodlePhase = noodles?.key || ''
+  const activityLabel = element('activity')
+  const label = noodles ? noodles.label : displayedActivity
+  if (activityLabel.textContent !== label) activityLabel.textContent = label
+  pet.setProps(noodles ? (ctx, cursor) => drawNoodleProps(ctx, noodles, {
+    cursor,
+    bedroom,
+    progress: paused ? 0.7 : Math.max(0.08, Math.min(1, (currentWorldTime() - noodles.since) / 1600)),
+  }) : clip === 'bed_desk_writing' ? drawDeskWriting : null)
   const frame = pet.select(clip, { restart, still: staticFrame || Boolean(preferredClip && reducedMotion.matches) })
   root.dataset.paused = String(paused)
   pet.setPaused(Boolean(paused))
@@ -107,7 +128,7 @@ function show(value) {
       activity = past[snapshot.activity.status] ? `${label} · ${past[snapshot.activity.status]}` : label
     } else activity = root.dataset.surface === 'desktop-preview' ? '在桌面休息' : '正在休息'
   }
-  element('activity').textContent = activity
+  displayedActivity = activity
   const game = snapshot?.activity?.game
   const board = element('wall-game')
   board.hidden = !['wallpaper', 'desktop-preview'].includes(root.dataset.surface) || !game || snapshot.sleep_phase !== 'awake'

@@ -19,7 +19,7 @@ const atlasRows = {
 
 const bedroomDeskClips = {
   use_computer: 'bed_desk_computer', game: 'bed_desk_computer',
-  draft: 'bed_desk_computer', maintain_server: 'bed_desk_computer',
+  draft: 'bed_desk_writing', maintain_server: 'bed_desk_computer',
   eat_meal: 'bed_desk_eating', eat_noodles: 'bed_desk_eating',
   drink_water: 'bed_desk_drinking', drink_tea: 'bed_desk_drinking', drink_coffee: 'bed_desk_drinking',
   read: 'bed_desk_reading',
@@ -50,6 +50,9 @@ for (const [row, name] of ['computer', 'eating', 'drinking', 'reading'].entries(
     frameDurations: [980, 670, 420, 710], fill: 0.8, anchor: 0.67,
   })
 }
+petClips.set('bed_desk_writing', {
+  ...petClips.get('bed_desk_computer'), frameDurations: [520, 380, 420, 620],
+})
 // 通用用餐和卧室用餐共用空手帧。各显示环境保留自己的落点和大小。
 petClips.set('eating', { ...petClips.get('bed_desk_eating'), fill: 0.69, anchor: 0.965 })
 for (const [sheet, names] of Object.entries(atlasRows)) {
@@ -143,6 +146,27 @@ function petClipFor(snapshot) {
   return 'idle'
 }
 
+function drawDeskWriting(ctx, cursor) {
+  const tip = [56 + 3 * (cursor % 3), 163 - (cursor % 2)]
+  ctx.save()
+  ctx.lineCap = 'round'
+  ctx.strokeStyle = '#514055'
+  ctx.lineWidth = 1
+  for (const y of [155, 158, 161]) {
+    ctx.beginPath()
+    ctx.moveTo(48, y)
+    ctx.lineTo(61, y - 1)
+    ctx.stroke()
+  }
+  ctx.beginPath()
+  ctx.moveTo(...tip)
+  ctx.lineTo(77 + cursor % 2, 169)
+  ctx.strokeStyle = '#4e335a'
+  ctx.lineWidth = 3
+  ctx.stroke()
+  ctx.restore()
+}
+
 function canUseEverydayMotion(snapshot) {
   return snapshot?.sleep_phase === 'awake' && snapshot.activity?.status !== 'running'
 }
@@ -155,6 +179,7 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
   let cursor = 0
   let timer
   let paused = true
+  let props
 
   function load(name) {
     if (!images.has(name)) {
@@ -184,6 +209,7 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.drawImage(sprite, x, y, width, height,
       (canvas.width - drawnW) / 2, 210.5 - clip.anchor * drawnH, drawnW, drawnH)
+    if (props) props(ctx, cursor)
     canvas.dataset.frame = String(cursor)
   }
 
@@ -235,5 +261,10 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
     else schedule()
   }
 
-  return { select, setPaused }
+  function setProps(drawProps) {
+    props = drawProps
+    if (current) draw()
+  }
+
+  return { select, setPaused, setProps }
 }

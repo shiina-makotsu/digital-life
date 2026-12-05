@@ -228,6 +228,7 @@ def start_application(directory: Path, storage, *, storage_page: bool) -> list[s
     os.environ["DIGITAL_LIFE_CONFIG_DIR"] = str(directory)
     os.environ["DL_LOCAL_CONSOLE_DIR"] = str(directory / "console")
     os.environ["DL_PORTABLE_HOME"] = str(storage.home)
+    os.environ["DL_PORTABLE_APP_DIR"] = str(ROOT)
 
     from launcher import configure, start, verify_target
     from update_manager import boot_portable
@@ -244,7 +245,14 @@ def start_application(directory: Path, storage, *, storage_page: bool) -> list[s
         return [str(candidate), "/S"]
     try:
         ready.unlink(missing_ok=True)
-        (console / "exit").unlink(missing_ok=True)
+        for name in (
+            "exit",
+            "open-browser",
+            "open-window.json",
+            "window-state.json",
+            "window.stop",
+        ):
+            (console / name).unlink(missing_ok=True)
         sid = prepare_database_access(directory)
         with LocalDatabase(directory, sid) as database_url:
             if not (directory / ".env").exists():
@@ -255,16 +263,29 @@ def start_application(directory: Path, storage, *, storage_page: bool) -> list[s
                 DL_CONSOLE_ORIGIN="",
             )
 
+            show_storage = storage_page
+
             def open_console(origin: str) -> None:
+                nonlocal show_storage
                 write_record(ready, {"origin": origin, "pid": os.getpid()})
-                if os.environ.get("DIGITAL_LIFE_PORTABLE_NO_BROWSER") != "1":
-                    webbrowser.open(login_url(origin, console, storage_page=storage_page))
+                write_record(
+                    console / "open-window.json",
+                    {"url": login_url(origin, console, storage_page=show_storage)},
+                )
+                show_storage = False
+
+            def open_browser(origin: str) -> None:
+                try:
+                    webbrowser.open(login_url(origin, console))
+                except (OSError, webbrowser.Error):
+                    print("Could not open the browser.", file=sys.stderr, flush=True)
 
             start(
                 info,
                 headless=False,
                 channel_config=None,
                 console_ready=open_console,
+                open_browser=open_browser,
                 stop_requested=storage.pending,
             )
     finally:
@@ -297,10 +318,7 @@ def main() -> None:
     sys.path.insert(0, str(ROOT))
     from digital_life.portable_storage import PortableStorage, StorageError
 
-    home = Path(
-        os.environ.get("DIGITAL_LIFE_PORTABLE_HOME")
-        or (Path(os.environ["LOCALAPPDATA"]) / "DigitalLife")
-    ).resolve()
+    home = Path(os.environ.get("DL_PORTABLE_HOME") or ROOT.parent.parent).resolve()
     default = home / "data"
     storage = PortableStorage(home)
     log_path = home / "startup.log"

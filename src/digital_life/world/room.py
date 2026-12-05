@@ -555,6 +555,10 @@ class Room:
         if kind in products:
             item, summary = products[kind]
             self.change_inventory({item: 1}, activity)
+            if kind == "prepare_noodles":
+                self.record_operation(
+                    activity, "completed", {"object": "noodle_bowl", "result": "drained"}
+                )
             return summary
         if kind == "draft":
             checks = self.project["checkpoints"]
@@ -570,6 +574,13 @@ class Room:
         if kind in ("eat_noodles", "eat_meal"):
             self.body["hunger"] = max(0, self.body["hunger"] - 55)
             self.objects["meal_day"] = day
+            if kind == "eat_noodles":
+                self.record_operation(
+                    activity,
+                    "completed",
+                    {"object": "noodle_wrapper", "result": "discarded", "destination": "trash_bin"},
+                )
+                return "已吃完泡面，包装已丢入垃圾桶"
             return "已用餐，饥饿下降"
         if kind == "drink_water":
             self.objects["last_water_day"] = day

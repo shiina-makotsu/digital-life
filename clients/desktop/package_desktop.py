@@ -10,7 +10,9 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parent
 ENTRY_FILES = (
+    "entry.js",
     "main.js",
+    "console-window.js",
     "preload.cjs",
     "session.js",
     "chat-session.js",

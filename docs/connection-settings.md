@@ -25,7 +25,7 @@
 
 启动 [渠道连接器](channel-connectors.md) 后进入「会话存档」，选中平台账号，然后保存会话范围。连接器默认使用自动目录，可在配置为具体账号时将 `discover_conversations` 设为 `false` 沿用部署方明确指定的既有路由。
 
-首次实测按 Telegram 与 OneBot 的双渠道验收执行。测试群和私聊的权限各自保存，先验收直接回复，再打开各自的主动发言开关。 [首轮实测清单](telegram-onebot-acceptance.md)
+Telegram 与 OneBot 分别登记私聊和群聊权限。确认直接回复可用后，可以单独打开已授权会话的主动发言。 [连接器部署](channel-connectors.md#telegram-与-onebot-部署)
 
 | 选项 | 保存后的效果 |
 | --- | --- |

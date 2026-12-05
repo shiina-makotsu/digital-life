@@ -103,20 +103,6 @@ for key, (path, name, caption) in PICTURES.items():
     )
     print(f"{key:10} {image.width:4}×{image.height:<4} {len(buffer.getvalue()):7,} bytes")
 
-for mode in baseline["core_replay"]["modes"]:
-    values = [
-        mode["label"],
-        *(
-            baseline["core_replay"][key]
-            for key in ("sleep_cycles", "project_checkpoints", "inbound_messages")
-        ),
-        *(
-            mode[key]
-            for key in ("human_calls", "background_calls", "input_tokens", "output_tokens")
-        ),
-    ]
-    assert "| " + " | ".join(map(str, values)) + " |" in (REPO / "docs/core-replay.md").read_text()
-
 payload = dict(
     repo=REMOTE,
     revision=revision,

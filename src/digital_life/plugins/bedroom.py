@@ -10,12 +10,13 @@ BRIGHTEST = BASELINE["scene_plugin"]["bedroom"]["brightest_minutes"]
 BEDROOM_ANCHORS = {
     "center": {"x": 51, "y": 81},
     "desk": {"x": 28, "y": 64},
-    "counter": {"x": 44, "y": 77},
+    "counter": {"x": 25, "y": 65},
     "rest": {"x": 76, "y": 53},
 }
 BEDROOM_SCALE = 23
-COMPUTER_ACTIVITIES = {"use_computer", "game", "draft", "maintain_server"}
+COMPUTER_ACTIVITIES = {"use_computer", "game", "maintain_server"}
 DESK_ACTIVITIES = COMPUTER_ACTIVITIES | {
+    "draft",
     "read",
     "craft",
     "assemble_model",
@@ -68,6 +69,8 @@ def bedroom_view(life: dict, activity: dict) -> dict:
         anchor, camera = "desk", "desk"
     elif kind in COUNTER_ACTIVITIES:
         anchor = "counter"
+        if kind == "prepare_noodles":
+            camera = "desk"
 
     return {
         "period": period,

@@ -1,6 +1,6 @@
 # W5 自主发言与续聊
 
-项目基线修订 6 的 `social-agenda-v1` 使用本地规则。在同一个生活时钟上挑选发言时机，通过现有渠道递送并记录回执。调度和发言模板增加的远程模型调用为零。 [机器可读规则](../schemas/project-baseline.v1.json) · [核心验收](core-readiness.md)
+项目基线修订 6 的 `social-agenda-v1` 使用本地规则。在同一个生活时钟上挑选发言时机，通过现有渠道递送并记录回执。调度和发言模板增加的远程模型调用为零。 [机器可读规则](../schemas/project-baseline.v1.json)
 
 ## 开口的依据
 
@@ -55,4 +55,4 @@ flowchart TD
 | [延后、取消与动态变化](../tests/integration/test_social_agenda.py) | 旧租约无法继续发送。撤回记忆依据、同时间戳的新来信、权限关闭后重开、跨入安静时段，均能拦截未获许可的递送。 |
 | [分享活动和熟人问候](../tests/integration/test_social_agenda.py) | 群中可分享确实完成的活动，私聊沿多日往来延后问候。结果未知时保留待核实状态，计划不再重复投递。 |
 
-使用本地 PostgreSQL 16 和合成账号进程回放。真实账号及正式模型联调沿用 W5–W7 的验收安排。 [核心验收清单](core-readiness.md)
+聊天平台由独立连接器提供，角色的实际递送结果以对应渠道回执为准。 [连接器配置](channel-connectors.md)

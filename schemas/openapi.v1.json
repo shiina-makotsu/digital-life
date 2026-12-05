@@ -10837,6 +10837,15 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "noodle_timeline": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "starts_at": {"type": "string", "format": "date-time"},
+              "ends_at": {"type": "string", "format": "date-time"}
+            },
+            "required": ["starts_at", "ends_at"]
+          },
           "game": {
             "$ref": "#/components/schemas/RoomGameState"
           },
