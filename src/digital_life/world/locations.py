@@ -15,6 +15,7 @@ REQUIREMENTS = {
     "eat_noodles": ({"table"},),
     "brew_tea": ({"kettle"},),
     "drink_tea": ({"table"}, {"chair"}),
+    "drink_water": ({"water_cup", "desk"}, {"water_cup", "table"}),
     "read": ({"books"},),
     "clean": ({"desk"}, {"table"}),
     "craft": ({"desk"},),
@@ -49,6 +50,8 @@ class Locations:
         stock = self.inventories.get(location_id)
         if stock is None:
             return False
+        if "gaming_chair" in stock:
+            stock = stock | {"chair"}
         requirements = REQUIREMENTS.get(kind)
         return requirements is None or any(items <= stock for items in requirements)
 

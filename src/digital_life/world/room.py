@@ -206,7 +206,7 @@ class Room:
 
     def allows(self, kind: str) -> bool:
         return (
-            kind not in COFFEE_ACTIVITIES
+            kind not in COFFEE_ACTIVITIES and kind != "drink_water"
             if self.locations is None
             else self.activity_location(kind) is not None
         )
@@ -571,6 +571,10 @@ class Room:
             self.body["hunger"] = max(0, self.body["hunger"] - 55)
             self.objects["meal_day"] = day
             return "已用餐，饥饿下降"
+        if kind == "drink_water":
+            self.objects["last_water_day"] = day
+            self.record_operation(activity, "completed", {"object": "water_cup", "result": "drank"})
+            return "在桌边喝了水"
         if kind in COFFEE_ACTIVITIES:
             stage, summary = {
                 "grind_coffee": ("grounds", "咖啡豆已磨好"),

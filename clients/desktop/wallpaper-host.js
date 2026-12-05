@@ -12,7 +12,8 @@ export function wallpaperScene(snapshot) {
   return JSON.stringify([snapshot.character_id, snapshot.runtime_status, snapshot.sleep_phase,
     snapshot.world_period, snapshot.environment, activity.id, activity.kind, activity.status,
     snapshot.background?.includes('boil_water') || false, snapshot.scene === null ? 'off' : snapshot.scene?.scene_id,
-    snapshot.scene?.asset?.digest, snapshot.scene?.anchors, snapshot.scene?.sprite_scale])
+    snapshot.scene?.asset?.digest, snapshot.scene?.anchors, snapshot.scene?.sprite_scale,
+    snapshot.scene?.bedroom])
 }
 
 export class WallpaperHost {

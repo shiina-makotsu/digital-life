@@ -89,6 +89,7 @@ export async function loadScenes(session, {request, act, notice, disabledPage}) 
     const scene = sceneProjection({
       scene_id: selected, name: fields.scene_name.value.trim() || '新场景', revision: config.revision,
       asset, anchors: edited, sprite_scale: fields.scale.valueAsNumber,
+      bedroom: selected === 'room' && asset === null ? snapshot.scene?.bedroom : undefined,
     });
     el('scene-scale-value').textContent = fields.scale.value + '%';
     el('scene-preview-title').textContent = scene.name;
@@ -148,7 +149,7 @@ export async function loadScenes(session, {request, act, notice, disabledPage}) 
     }
     el('scene-file-status').textContent = item?.asset
       ? '已保存背景 · ' + item.asset.width + ' × ' + item.asset.height
-      : 'PNG、JPEG 或 WebP，最大 8 MiB。';
+      : selected === 'room' ? '内置卧室 · 按作息切换窗景与灯光' : 'PNG、JPEG 或 WebP，最大 8 MiB。';
     reset.hidden = !item?.asset;
     reset.textContent = id === 'room' || id === 'corridor' ? '恢复内置' : '删除场景';
     save.disabled = !item?.asset;

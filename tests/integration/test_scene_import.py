@@ -2,17 +2,18 @@
 
 import base64
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from hashlib import sha256
 from io import BytesIO
 
 from conftest import START, TOKENS, fixture_header, start_http
 from PIL import Image, features
+from sqlalchemy import text
 
 from digital_life.config import FIXTURE_CHARACTER
 from digital_life.contracts import accepts_schema
 from digital_life.entrypoints.seed import seed_fixture
-from digital_life.plugins.scenes import SCENES
+from digital_life.plugins.scenes import SCENES, read_locations
 from digital_life.runtime.store import RuntimeTransaction
 from digital_life.runtime.worker import RuntimeWorker
 from digital_life.world.room import Room, advance_room
@@ -37,6 +38,120 @@ def login(client):
         json={"character_id": FIXTURE_CHARACTER, "token": TOKENS[0][1].decode()},
     )
     assert response.status_code == 200
+
+
+def test_builtin_bedroom_shared_light_power_camera_and_activity(database):
+    _, engine, _, baseline = database
+    settings = replace(
+        baseline,
+        life_enabled=True,
+        tokens=(*baseline.tokens, ("presentation-wallpaper", b"w" * 32)),
+    )
+    now = datetime.fromisoformat("2026-12-03T05:30:00+08:00")
+    with engine.begin() as connection:
+        seed_fixture(connection, presentation_subjects=("presentation-wallpaper",))
+        connection.execute(
+            text("""
+            UPDATE characters SET runtime_status='running', runtime_owner='bedroom-replay',
+              runtime_lease_until=:until, world_anchor=:anchor, sleep_since=:anchor, last_state_at=:anchor
+            """),
+            {"until": now + timedelta(days=2), "anchor": now},
+        )
+
+    def configure(time, phase="awake", kind=None):
+        nonlocal now
+        now = datetime.fromisoformat(time + "+08:00")
+        with engine.begin() as connection:
+            tx = RuntimeTransaction(connection, FIXTURE_CHARACTER, now)
+            room = Room.load(tx)
+            room.locations = read_locations(connection, FIXTURE_CHARACTER)
+            for active in room.activities("primary"):
+                room.pause(active)
+            tx.sleep(phase, "manual" if phase == "forced_sleep" else None)
+            if kind is not None:
+                room.inventory.update(ready_meals=1)
+                assert room.start(kind, f"bedroom:{kind}")
+            room.save()
+
+    with start_http(settings, clock=lambda: now) as client:
+        login(client)
+        client.put(
+            ROOT + "/presentation-plugins/builtin.life-wallpaper",
+            headers=OWNER,
+            json={"enabled": True, "if_revision": 1},
+        ).raise_for_status()
+
+        def inspect():
+            login(client)  # 回放跨过多个会话有效期，重新取得当前虚拟时间下的会话。
+            web = client.get("/console/api/snapshot").json()["life"]
+            wall = client.get(ROOT + "/life", headers=WALLPAPER).json()
+            assert accepts_schema("LifeProjection", wall), wall
+            assert wall["scene"] == web["scene"]
+            assert wall["body"]["posture"] == web["body"]["posture"]
+            assert wall["scene"]["name"] == "Makotsu 的卧室"
+            return wall["scene"]["bedroom"], web
+
+        ids = {
+            "bed",
+            "desk",
+            "computer",
+            "gaming_chair",
+            "keyboard",
+            "mouse",
+            "water_cup",
+            "wardrobe",
+            "nightstand",
+            "pillow",
+            "bedside_lamp",
+        }
+        props = client.get(ROOT + "/scenes", headers=OWNER).json()["slots"]["room"]["objects"]
+        assert ids <= set(props)
+        configure("2026-12-03T05:30:00")
+        dawn, _ = inspect()
+        assert dawn["period"] == "dawn" and not dawn["lamp_on"] and dawn["camera"] == "full"
+        configure("2026-12-03T08:00:00")
+        morning, _ = inspect()
+        assert morning["period"] == "day" and not morning["lamp_on"]
+        configure("2026-12-03T12:00:00", kind="use_computer")
+        noon, _ = inspect()
+        assert noon["period"] == "day" and noon["brightness"] > morning["brightness"]
+        assert noon["camera"] == noon["anchor"] == "desk" and noon["computer_on"]
+        assert not noon["lamp_on"]
+        configure("2026-12-03T13:00:00", kind="short_rest")
+        nap, _ = inspect()
+        assert nap["period"] == "day" and nap["pose"] == "bed_sleep" and nap["camera"] == "bed"
+        assert not nap["lamp_on"] and not nap["computer_on"]
+        configure("2026-12-03T15:00:00", kind="drink_water")
+        water, _ = inspect()
+        assert water["camera"] == water["anchor"] == "desk" and not water["computer_on"]
+        configure("2026-12-03T17:00:00", kind="eat_meal")
+        dusk, _ = inspect()
+        assert dusk["period"] == "dusk" and dusk["camera"] == "desk" and not dusk["lamp_on"]
+        configure("2026-12-03T20:00:00", kind="use_phone")
+        evening, web = inspect()
+        assert evening["period"] == "night" and evening["lamp_on"] and not evening["computer_on"]
+        assert evening["camera"] == "bed" and evening["pose"] == "bed_phone"
+        assert web["body"]["posture"] == "lying"
+        configure("2026-12-03T23:30:00", phase="sleeping")
+        bedtime, _ = inspect()
+        assert bedtime["period"] == "night" and bedtime["camera"] == "bed"
+        assert not bedtime["lamp_on"] and not bedtime["computer_on"]
+        assert bedtime["pose"] == "bed_sleep"
+        configure("2026-12-04T07:00:00", phase="forced_sleep")
+        forced, _ = inspect()
+        assert forced["period"] == "dawn" and forced["pose"] == "bed_sleep"
+        assert not forced["lamp_on"] and not forced["computer_on"]
+
+        for plate in ("dawn", "day", "dusk", "night-lamp", "night"):
+            asset = client.get("/console/scene/assets/bedroom/" + plate + ".webp")
+            assert asset.status_code == 200 and asset.headers["content-type"] == "image/webp"
+            with Image.open(BytesIO(asset.content)) as image:
+                assert image.size == (1672, 941)
+        for sprite, size in (("bedroom-poses", (1774, 887)), ("bedroom-desk", (1254, 1254))):
+            asset = client.get(f"/console/scene/assets/makotsu/{sprite}.webp")
+            assert asset.status_code == 200 and asset.headers["content-type"] == "image/webp"
+            with Image.open(BytesIO(asset.content)) as image:
+                assert image.size == size and image.mode == "RGBA"
 
 
 def test_import_preserves_activity_and_allows_more_compatible_scene_ids(database):

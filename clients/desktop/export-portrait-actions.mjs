@@ -7,6 +7,9 @@ const labels = {
   idle: '正面待机', walk: '走路', reading: '看书', writing: '写字', crafting: '做手工',
   computer: '用电脑', pouring: '倒茶', cooking: '做饭', drinking: '喝茶', eating: '吃东西',
   sleeping: '睡觉', phone: '玩手机', cleaning: '打扫', delivery: '拿外卖',
+  bed_sleep: '侧躺睡觉', bed_phone: '躺床玩手机',
+  bed_desk_computer: '卧室里用电脑', bed_desk_eating: '卧室里用餐',
+  bed_desk_drinking: '卧室里喝水', bed_desk_reading: '卧室里看书',
 }
 const data = runInNewContext(player + `
   JSON.stringify([...petClips].map(([id, clip]) => ({

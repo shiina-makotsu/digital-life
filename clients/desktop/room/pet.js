@@ -4,7 +4,7 @@ const activityClips = new Map([
   ['read', 'reading'], ['draft', 'writing'], ['craft', 'crafting'], ['use_computer', 'computer'],
   ['brew_tea', 'pouring'], ['boil_water', 'pouring'], ['cook', 'cooking'], ['prepare_noodles', 'cooking'],
   ['grind_coffee', 'cooking'], ['brew_coffee', 'pouring'], ['drink_coffee', 'drinking'],
-  ['drink_tea', 'drinking'], ['eat_noodles', 'eating'], ['eat_meal', 'eating'],
+  ['drink_tea', 'drinking'], ['drink_water', 'drinking'], ['eat_noodles', 'eating'], ['eat_meal', 'eating'],
   ['use_phone', 'phone'], ['clean', 'cleaning'], ['order_food', 'delivery'], ['bathroom', 'walk'], ['walk', 'walk'],
   ['assemble_model', 'crafting'], ['maintain_server', 'computer'], ['game', 'computer'],
   ['feed_cat', 'squat_down'], ['play_with_cat', 'crouched_rest'],
@@ -13,8 +13,16 @@ const activityClips = new Map([
 
 const atlasRows = {
   desk: ['reading', 'writing', 'crafting', 'computer'],
-  kitchen: ['pouring', 'cooking', 'drinking', 'eating'],
+  kitchen: ['pouring', 'cooking', 'drinking'],
   rest: ['sleeping', 'phone', 'cleaning', 'delivery'],
+}
+
+const bedroomDeskClips = {
+  use_computer: 'bed_desk_computer', game: 'bed_desk_computer',
+  draft: 'bed_desk_computer', maintain_server: 'bed_desk_computer',
+  eat_meal: 'bed_desk_eating', eat_noodles: 'bed_desk_eating',
+  drink_water: 'bed_desk_drinking', drink_tea: 'bed_desk_drinking', drink_coffee: 'bed_desk_drinking',
+  read: 'bed_desk_reading',
 }
 
 const petClips = new Map([
@@ -26,7 +34,24 @@ const petClips = new Map([
     asset: 'makotsu_walk.png', grid: [4, 3], first: 0, frames: 12,
     stepMs: 90, fill: 1, anchor: 210.5 / 256,
   }],
+  ['bed_sleep', {
+    asset: 'bedroom-poses.webp', grid: [4, 2], first: 0, frames: 4,
+    frameDurations: [1100, 850, 800, 1050], fill: 0.91, anchor: 0.804,
+  }],
+  ['bed_phone', {
+    asset: 'bedroom-poses.webp', grid: [4, 2], first: 4, frames: 4,
+    frameDurations: [1150, 620, 830, 870], fill: 0.91, anchor: 0.85,
+  }],
 ])
+// 朝左坐进场景已有的椅子。髋部对齐座面，手边的键鼠直接使用卧室背景。
+for (const [row, name] of ['computer', 'eating', 'drinking', 'reading'].entries()) {
+  petClips.set(`bed_desk_${name}`, {
+    asset: 'bedroom-desk.webp', grid: [4, 4], first: row * 4, frames: 4,
+    frameDurations: [980, 670, 420, 710], fill: 0.8, anchor: 0.67,
+  })
+}
+// 通用用餐和卧室用餐共用空手帧。各显示环境保留自己的落点和大小。
+petClips.set('eating', { ...petClips.get('bed_desk_eating'), fill: 0.69, anchor: 0.965 })
 for (const [sheet, names] of Object.entries(atlasRows)) {
   names.forEach((name, row) => petClips.set(name, {
     asset: `${sheet}.png`, grid: [4, 4], first: row * 4, frames: 4,
@@ -107,8 +132,14 @@ function everydayMotionAt(worldTimeMs) {
 }
 
 function petClipFor(snapshot) {
+  const bedroom = snapshot?.scene?.bedroom
+  if (['bed_sleep', 'bed_phone'].includes(bedroom?.pose)) return bedroom.pose
   if (['sleeping', 'forced_sleep'].includes(snapshot?.sleep_phase)) return 'sleeping'
-  if (snapshot?.activity?.status === 'running') return activityClips.get(snapshot.activity.kind) || 'idle'
+  if (snapshot?.activity?.status === 'running') {
+    const kind = snapshot.activity.kind
+    if (bedroom?.anchor === 'desk' && Object.hasOwn(bedroomDeskClips, kind)) return bedroomDeskClips[kind]
+    return activityClips.get(kind) || 'idle'
+  }
   return 'idle'
 }
 

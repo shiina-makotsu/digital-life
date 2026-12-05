@@ -27,6 +27,17 @@ test('active tasks select distinct animations, with sleep taking precedence', ()
   assert.equal(pet.petClipFor({ activity: { status: 'running', kind: 'future_action' } }), 'idle')
 })
 
+test('自定义场景和默认卧室共用同一行空手用餐帧', () => {
+  const meal = { sleep_phase: 'awake', activity: { status: 'running', kind: 'eat_meal' } }
+  const generic = pet.petClips.get(pet.petClipFor(meal))
+  const bedroom = pet.petClips.get(pet.petClipFor({ ...meal, scene: { bedroom: { anchor: 'desk' } } }))
+  assert.equal(generic.asset, 'bedroom-desk.webp')
+  assert.equal(bedroom.asset, generic.asset)
+  assert.equal(bedroom.first, generic.first)
+  assert.equal(bedroom.frames, 4)
+  assert.notEqual(bedroom.anchor, generic.anchor)
+})
+
 test('ambient poses preserve front idle and use a single deterministic sequence for both surfaces', () => {
   const windowStart = 26000 * 14
   assert.equal(pet.everydayMotionAt(windowStart).clip, 'idle')

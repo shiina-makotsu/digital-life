@@ -17,6 +17,7 @@ POSTURES = {
     "maintain_server": "seated",
     "eat_noodles": "seated",
     "eat_meal": "seated",
+    "drink_water": "seated",
     "feed_cat": "crouching",
     "play_with_cat": "crouching",
     "short_rest": "lying",

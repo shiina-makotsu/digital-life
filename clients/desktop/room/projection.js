@@ -8,6 +8,9 @@ const postures = new Set(['resting', 'standing', 'walking', 'seated', 'crouching
 const environments = new Set(['desktop', 'scenes', 'none'])
 const sceneId = /^[a-z0-9][a-z0-9-]{0,39}$/
 const positions = ['center', 'desk', 'counter', 'rest']
+const bedroomPeriods = new Set(['dawn', 'day', 'dusk', 'night'])
+const bedroomCameras = new Set(['full', 'bed', 'desk'])
+const bedroomPoses = new Set(['activity', 'bed_sleep', 'bed_phone'])
 const within = (value, min, max) => Number.isInteger(value) && value >= min && value <= max
 
 export function sceneProjection(scene) {
@@ -20,11 +23,23 @@ export function sceneProjection(scene) {
   const asset = scene.asset
   if (asset !== null && (!asset || typeof asset.digest !== 'string' || !/^[a-f0-9]{64}$/.test(asset.digest)
     || !within(asset.width, 1, 4096) || !within(asset.height, 1, 4096))) throw new Error('invalid_scene_asset')
-  return {
+  const projection = {
     scene_id: scene.scene_id, name: scene.name.slice(0, 80), revision: scene.revision, sprite_scale: scene.sprite_scale,
     anchors: Object.fromEntries(positions.map(key => [key, { x: scene.anchors[key].x, y: scene.anchors[key].y }])),
     asset: asset === null ? null : { digest: asset.digest, width: asset.width, height: asset.height },
   }
+  if (scene.bedroom !== undefined) {
+    const bedroom = scene.bedroom
+    if (!bedroom || scene.scene_id !== 'room' || asset !== null || !bedroomPeriods.has(bedroom.period)
+      || !within(bedroom.brightness, 70, 100) || !positions.includes(bedroom.anchor)
+      || !bedroomCameras.has(bedroom.camera) || !bedroomPoses.has(bedroom.pose)
+      || typeof bedroom.lamp_on !== 'boolean' || typeof bedroom.computer_on !== 'boolean') {
+      throw new Error('invalid_bedroom_projection')
+    }
+    const { period, brightness, lamp_on, computer_on, anchor, camera, pose } = bedroom
+    projection.bedroom = { period, brightness, lamp_on, computer_on, anchor, camera, pose }
+  }
+  return projection
 }
 
 export function projectState(raw, character) {

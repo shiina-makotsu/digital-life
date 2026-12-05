@@ -23,10 +23,21 @@
         <div class="room-counter"><div class="room-kettle"></div></div>
       </div>
       <div class="scene-corridor" aria-hidden="true"><i></i><i></i><i></i></div>
-      <img id="scene-image" alt="" hidden>
+      <div id="scene-viewport" aria-hidden="true" hidden>
+        <div id="scene-plane">
+          <img id="scene-image" alt="" hidden>
+          <div id="scene-monitors" class="scene-monitors" hidden><span></span><span></span></div>
+        </div>
+      </div>
       <div class="desktop-preview-dock" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <div class="resident" aria-hidden="true"><span class="expression"></span></div>
       <canvas id="pet-avatar" class="pet-avatar" width="256" height="256" role="img" aria-label="Makotsu" hidden></canvas>
+      <button type="button" id="scene-overview" class="scene-overview" aria-pressed="false" hidden>
+        <img id="scene-overview-image" alt="">
+        <span id="scene-overview-monitors" class="scene-monitors" aria-hidden="true" hidden><i></i><i></i></span>
+        <i id="scene-overview-marker" aria-hidden="true"></i>
+        <span id="scene-camera-label">全景</span>
+      </button>
       <span id="preview-label" role="status" hidden></span>
       <div class="activity">
         <p id="activity">等角色状态</p>

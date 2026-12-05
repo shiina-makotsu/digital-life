@@ -8131,6 +8131,14 @@
             "books",
             "desk",
             "chair",
+            "gaming_chair",
+            "keyboard",
+            "mouse",
+            "water_cup",
+            "wardrobe",
+            "nightstand",
+            "pillow",
+            "bedside_lamp",
             "table",
             "phone",
             "stove",
@@ -8142,7 +8150,7 @@
           ]
         },
         "uniqueItems": true,
-        "maxItems": 14
+        "maxItems": 23
       },
       "SceneSlot": {
         "type": "object",
@@ -8430,6 +8438,9 @@
               "budget",
               "failed"
             ]
+          },
+          "bedroom": {
+            "$ref": "#/components/schemas/BedroomProjection"
           }
         },
         "required": [
@@ -8476,6 +8487,14 @@
                 "books",
                 "desk",
                 "chair",
+                "gaming_chair",
+                "keyboard",
+                "mouse",
+                "water_cup",
+                "wardrobe",
+                "nightstand",
+                "pillow",
+                "bedside_lamp",
                 "table",
                 "phone",
                 "stove",
@@ -12882,6 +12901,62 @@
           "claim_id"
         ],
         "additionalProperties": false
+      },
+      "BedroomProjection": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "period": {
+            "enum": [
+              "dawn",
+              "day",
+              "dusk",
+              "night"
+            ]
+          },
+          "brightness": {
+            "type": "integer",
+            "minimum": 70,
+            "maximum": 100
+          },
+          "lamp_on": {
+            "type": "boolean"
+          },
+          "computer_on": {
+            "type": "boolean"
+          },
+          "anchor": {
+            "enum": [
+              "center",
+              "desk",
+              "counter",
+              "rest"
+            ]
+          },
+          "camera": {
+            "enum": [
+              "full",
+              "bed",
+              "desk"
+            ]
+          },
+          "pose": {
+            "enum": [
+              "activity",
+              "bed_sleep",
+              "bed_phone"
+            ]
+          }
+        },
+        "required": [
+          "period",
+          "brightness",
+          "lamp_on",
+          "computer_on",
+          "anchor",
+          "camera",
+          "pose"
+        ]
       }
     }
   },

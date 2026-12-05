@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 const sprites = new Set([
   'desk.png', 'fidgets.png', 'gestures.png', 'kitchen.png', 'makotsu_idle_front.png',
   'makotsu_walk.png', 'movement.png', 'postures.png', 'relaxed-postures.png', 'rest.png',
+  'bedroom-poses.webp', 'bedroom-desk.webp',
 ])
 
 export function startDesktopPet({ action, windows, roomPath, isLocked, isClickThrough }) {
@@ -12,7 +13,7 @@ export function startDesktopPet({ action, windows, roomPath, isLocked, isClickTh
     if (surface !== 'desktop' || typeof name !== 'string' || !sprites.has(name)) throw new Error('invalid_sprite')
     // 通过固定清单读取图集，供透明像素命中判断。
     const asset = await readFile(join(dirname(roomPath), 'assets', 'makotsu', name))
-    return `data:image/png;base64,${asset.toString('base64')}`
+    return `data:image/${name.endsWith('.webp') ? 'webp' : 'png'};base64,${asset.toString('base64')}`
   })
   action('room:hit-test', (hit, surface, window) => {
     if (surface === 'desktop') window.setIgnoreMouseEvents(isLocked() || isClickThrough() || hit !== true)

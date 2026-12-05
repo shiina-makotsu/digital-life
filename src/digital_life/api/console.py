@@ -65,6 +65,15 @@ SPRITES = {
     "relaxed-postures.png",
     "rest.png",
 }
+SCENE_IMAGES = {
+    **{f"assets/makotsu/{name}": "image/png" for name in SPRITES},
+    "assets/makotsu/bedroom-poses.webp": "image/webp",
+    "assets/makotsu/bedroom-desk.webp": "image/webp",
+    **{
+        f"assets/bedroom/{name}.webp": "image/webp"
+        for name in ("dawn", "day", "dusk", "night-lamp", "night")
+    },
+}
 TextTerm = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 
 
@@ -270,8 +279,12 @@ def mount_console(
     @app.get("/console/scene/{asset:path}", include_in_schema=False)
     def room_asset(asset: str) -> Response:
         root = scene_root()
-        if asset.startswith("assets/makotsu/") and asset.removeprefix("assets/makotsu/") in SPRITES:
-            return Response(root.joinpath(*asset.split("/")).read_bytes(), media_type="image/png")
+        if asset in SCENE_IMAGES:
+            return Response(
+                root.joinpath(*asset.split("/")).read_bytes(),
+                media_type=SCENE_IMAGES[asset],
+                headers={"X-Content-Type-Options": "nosniff"},
+            )
         if asset not in SCENE_FILES:
             raise ApplicationError(404, "not_found")
         headers = {

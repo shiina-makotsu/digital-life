@@ -50,13 +50,14 @@ function updateMotion(restart = false) {
   const keepStill = staticFrame || document.hidden || reducedMotion.matches
   const connected = projection?.connection === 'connected' && snapshot?.runtime_status === 'running'
   const paused = keepStill || (!desktopFileClip && !preferredClip && !connected)
-  let clip = desktopFileClip || preferredClip || petClipFor(snapshot)
+  const travelling = sceneIsWalking()
+  let clip = travelling ? 'walk' : desktopFileClip || preferredClip || petClipFor(snapshot)
   previewLabel.hidden = !preferredClip
   if (preferredClip) {
     const label = `预览 · ${everydayMotions.get(preferredClip)}`
     if (previewLabel.textContent !== label) previewLabel.textContent = label
   }
-  if (!desktopFileClip && !preferredClip && !paused && canUseEverydayMotion(snapshot)) {
+  if (!travelling && !desktopFileClip && !preferredClip && !paused && canUseEverydayMotion(snapshot)) {
     const now = performance.now()
     const startDelay = 2400 - (now - quietSince)
     if (startDelay > 0) {
@@ -125,7 +126,12 @@ function show(value) {
     ? `显示上次同步状态 · ${new Date(snapshot.observed_at).toLocaleTimeString('zh-CN')}`
     : '正在等待本机接入服务。'
   if (status === 'denied') notice.textContent = '请核对角色 ID 和访问令牌后，重新打开客户端。'
-  return Promise.all([drawScene(projection), updateMotion()]).then(([ready]) => ready)
+  const canAnimateScene = !staticFrame && !document.hidden && !reducedMotion.matches
+    && status === 'connected' && snapshot?.runtime_status === 'running'
+  return Promise.all([
+    drawScene(projection, { animate: canAnimateScene, onArrival: () => updateMotion(true) }),
+    updateMotion(),
+  ]).then(([ready]) => ready)
 }
 
 if (staticFrame) window.drawWallpaperFrame = async (value) => {

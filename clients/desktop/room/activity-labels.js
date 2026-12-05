@@ -2,7 +2,7 @@
 window.lifeActivities = new Map(Object.entries({
   draft: '写草稿', boil_water: '烧水', prepare_noodles: '煮泡面', eat_noodles: '吃泡面',
   grind_coffee: '磨咖啡豆', brew_coffee: '冲煮咖啡', drink_coffee: '喝咖啡',
-  brew_tea: '泡茶', drink_tea: '喝茶', read: '看书', clean: '收拾房间', craft: '做手工',
+  brew_tea: '泡茶', drink_tea: '喝茶', drink_water: '在桌边喝水', read: '看书', clean: '收拾房间', craft: '做手工',
   use_phone: '玩手机', use_computer: '用电脑', bathroom: '去洗手间', walk: '散步',
   wash_up: '洗漱', stretch: '拉伸', short_rest: '午间小憩',
   cook: '准备饭菜', order_food: '等外卖', eat_meal: '用餐', game: '玩内置游戏',

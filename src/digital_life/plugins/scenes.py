@@ -9,12 +9,13 @@ from sqlalchemy import text
 
 from digital_life.adapters.storage.presentation import environment_mode
 from digital_life.errors import ApplicationError
+from digital_life.plugins.bedroom import BEDROOM_ANCHORS, BEDROOM_SCALE, bedroom_view
 from digital_life.plugins.presentation import SCENES as SCENES
 from digital_life.plugins.scene_objects import BUILTIN_OBJECTS, OBJECTS
 from digital_life.world.locations import DESKTOP_LOCATION, Locations
 
 SCENE_ID_PATTERN = r"^[a-z0-9][a-z0-9-]{0,39}$"
-SCENE_NAMES = {"room": "Makotsu 的房间", "corridor": "走廊"}
+SCENE_NAMES = {"room": "Makotsu 的卧室", "corridor": "走廊"}
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_BASE64 = 4 * ((MAX_IMAGE_BYTES + 2) // 3)
 IMAGE_FORMATS = ("PNG", "JPEG", "WEBP")
@@ -59,14 +60,19 @@ def configuration(connection, character: str) -> dict:
     slots = {}
     for scene_id in dict.fromkeys([*SCENE_NAMES, *imported]):
         material = imported.get(scene_id)
+        bedroom = scene_id == "room" and material is None
         slots[scene_id] = {
             "scene_id": scene_id,
             "name": material["name"] if material is not None else SCENE_NAMES[scene_id],
             "asset": {key: material[key] for key in ("digest", "width", "height")}
             if material is not None
             else None,
-            "anchors": material["anchors"] if material is not None else DEFAULT_ANCHORS,
-            "sprite_scale": material["sprite_scale"] if material is not None else 34,
+            "anchors": material["anchors"]
+            if material is not None
+            else (BEDROOM_ANCHORS if bedroom else DEFAULT_ANCHORS),
+            "sprite_scale": material["sprite_scale"]
+            if material is not None
+            else (BEDROOM_SCALE if bedroom else 34),
             "objects": material["objects"] if material is not None else BUILTIN_OBJECTS[scene_id],
             "recognition": material["recognition"] if material is not None else "preset",
         }
@@ -158,6 +164,10 @@ def scene_view(connection, character: str, life: dict, *, enabled: bool = True) 
         selected = places.choose(activity["kind"])
     if selected is not None:
         view["scene"] = {"revision": config["revision"], **slots[selected]}
+        if selected == "room" and slots[selected]["asset"] is None:
+            view["scene"]["bedroom"] = bedroom_view(life, activity)
+            if view["scene"]["bedroom"]["pose"] in ("bed_sleep", "bed_phone") and life.get("body"):
+                view["body"] = {**life["body"], "posture": "lying"}
     return view
 
 

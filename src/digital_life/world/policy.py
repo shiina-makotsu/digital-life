@@ -30,6 +30,7 @@ ACTIVITIES = {
     "brew_coffee": ActivitySpec(3 * 60, ("coffee_machine", "hands")),
     "drink_coffee": ActivitySpec(4 * 60, ("hands",)),
     "drink_tea": ActivitySpec(4 * 60, ("table", "hands"), (("tea", 1),)),
+    "drink_water": ActivitySpec(2 * 60, ("desk", "hands")),
     "read": ActivitySpec(12 * 60, ("desk",)),
     "clean": ActivitySpec(6 * 60, ("hands",)),
     "craft": ActivitySpec(12 * 60, ("desk", "hands"), (("craft_kits", 1),)),
@@ -119,6 +120,7 @@ INITIAL_OBJECTS = {
     "virtual_server": None,
     "cat": None,
     "daily_routines": None,
+    "last_water_day": None,
 }
 
 
@@ -206,6 +208,8 @@ def choose_primary(
 
     if draft_due(room.project, day) and allows("draft"):
         return "draft"
+    if 15 <= local.hour < 17 and objects.get("last_water_day") != day and allows("drink_water"):
+        return "drink_water"
     if objects["clean_day"] != day and local.hour >= 14 and allows("clean"):
         return "clean"
     if (

@@ -185,12 +185,25 @@ def smoke(archive: Path, database_url: str, *, gui: bool) -> None:
                 origin + "/console/scene/assets/makotsu/makotsu_idle_front.png", timeout=4
             ) as response:
                 assert response.read(8) == b"\x89PNG\r\n\x1a\n"
+            for asset in (
+                "bedroom/day",
+                "bedroom/night",
+                "makotsu/bedroom-poses",
+                "makotsu/bedroom-desk",
+            ):
+                with opener.open(
+                    f"{origin}/console/scene/assets/{asset}.webp", timeout=6
+                ) as response:
+                    assert response.headers["Content-Type"] == "image/webp"
+                    header = response.read(12)
+                    assert header[:4] == b"RIFF" and header[8:] == b"WEBP"
             login = Request(
                 origin + "/console/api/session",
                 data=json.dumps({"character_id": "test-roommate", "token": owner}).encode(),
                 headers={"Content-Type": "application/json", "Origin": origin},
             )
-            with opener.open(login, timeout=3) as response:
+            # 冷启动的 Intel Mac 同时调度 Electron、数据库与登录。保留真实登录断言并留出等待。
+            with opener.open(login, timeout=10) as response:
                 cookie = response.headers["Set-Cookie"].split(";", 1)[0]
             with opener.open(origin + "/console/persona", timeout=3) as response:
                 assert b'id="persona-portrait"' in response.read()

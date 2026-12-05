@@ -44,6 +44,118 @@
     ]
   },
   {
+    "id": "bed_sleep",
+    "name": "侧躺睡觉",
+    "asset": "bedroom-poses.webp",
+    "grid": [
+      4,
+      2
+    ],
+    "first": 0,
+    "durations": [
+      1100,
+      850,
+      800,
+      1050
+    ]
+  },
+  {
+    "id": "bed_phone",
+    "name": "躺床玩手机",
+    "asset": "bedroom-poses.webp",
+    "grid": [
+      4,
+      2
+    ],
+    "first": 4,
+    "durations": [
+      1150,
+      620,
+      830,
+      870
+    ]
+  },
+  {
+    "id": "bed_desk_computer",
+    "name": "卧室里用电脑",
+    "asset": "bedroom-desk.webp",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 0,
+    "durations": [
+      980,
+      670,
+      420,
+      710
+    ]
+  },
+  {
+    "id": "bed_desk_eating",
+    "name": "卧室里用餐",
+    "asset": "bedroom-desk.webp",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 4,
+    "durations": [
+      980,
+      670,
+      420,
+      710
+    ]
+  },
+  {
+    "id": "bed_desk_drinking",
+    "name": "卧室里喝水",
+    "asset": "bedroom-desk.webp",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 8,
+    "durations": [
+      980,
+      670,
+      420,
+      710
+    ]
+  },
+  {
+    "id": "bed_desk_reading",
+    "name": "卧室里看书",
+    "asset": "bedroom-desk.webp",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 12,
+    "durations": [
+      980,
+      670,
+      420,
+      710
+    ]
+  },
+  {
+    "id": "eating",
+    "name": "吃东西",
+    "asset": "bedroom-desk.webp",
+    "grid": [
+      4,
+      4
+    ],
+    "first": 4,
+    "durations": [
+      980,
+      670,
+      420,
+      710
+    ]
+  },
+  {
     "id": "reading",
     "name": "看书",
     "asset": "desk.png",
@@ -148,22 +260,6 @@
       4
     ],
     "first": 8,
-    "durations": [
-      190,
-      190,
-      190,
-      190
-    ]
-  },
-  {
-    "id": "eating",
-    "name": "吃东西",
-    "asset": "kitchen.png",
-    "grid": [
-      4,
-      4
-    ],
-    "first": 12,
     "durations": [
       190,
       190,
