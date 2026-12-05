@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>数字生命</title>
+<style>
+  :root { color-scheme: light; font: 16px system-ui, sans-serif; color: #242038; background: #f2eefb; }
+  body { display: grid; place-items: center; margin: 0; min-height: 100vh; background: radial-gradient(ellipse at 50% 33%, #fcf9ff, transparent 56%); }
+  main { text-align: center; }
+  img { display: block; width: 52px; height: 52px; margin: 0 auto 20px; }
+  h1 { margin: 0 0 10px; font-size: 1.65rem; }
+  p { margin: 0; color: #5d526f; }
+  .progress { margin: 25px auto 0; width: 132px; height: 4px; background: #ddd3ec; border-radius: 8px; overflow: hidden; }
+  .progress i { display: block; width: 40%; height: 100%; background: #7354a5; animation: progress 1.6s ease-in-out infinite alternate; }
+  @keyframes progress { to { transform: translateX(150%); } }
+  @media (prefers-reduced-motion: reduce) { .progress i { animation: none; } }
+</style>
+<main>
+  <img src="digital-life.ico" alt="">
+  <h1>正在启动数字生命</h1>
+  <p id="startup-step" role="status">正在准备本地服务…</p>
+  <div class="progress" aria-hidden="true"><i></i></div>
+</main>
+</html>

@@ -8,6 +8,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import traceback
 import webbrowser
 from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdout
@@ -333,7 +334,7 @@ def start_application(directory: Path, storage, *, storage_page: bool) -> list[s
     os.environ["DL_PORTABLE_HOME"] = str(storage.home)
     os.environ["DL_PORTABLE_APP_DIR"] = str(ROOT)
 
-    from launcher import configure, start, verify_target
+    from launcher import DESKTOP_SYSTEM_ENV, configure, finish, spawn, start, verify_target
     from update_manager import boot_portable
     from update_records import write_record
 
@@ -342,10 +343,40 @@ def start_application(directory: Path, storage, *, storage_page: bool) -> list[s
     console = directory / "console"
     console.mkdir(exist_ok=True)
     ready = console / "ready.json"
+    started_at = time.monotonic()
     info = verify_target()
     candidate = boot_portable(directory / "updates", info)
     if candidate is not None:
         return [str(candidate), "/S"]
+    host = None
+    stop_file = console / "window.stop"
+
+    def startup_phase(phase: str) -> None:
+        elapsed_ms = round((time.monotonic() - started_at) * 1000)
+        write_record(console / "startup.json", {"pid": os.getpid(), "phase": phase})
+        print(f"Portable startup: {phase} at {elapsed_ms} ms", flush=True)
+
+    def ensure_console() -> None:
+        nonlocal host
+        if host is not None and host.poll() is None:
+            return
+        stop_file.unlink(missing_ok=True)
+        environment = {
+            key: value
+            for key, value in os.environ.items()
+            if key.upper() in DESKTOP_SYSTEM_ENV or key.startswith("LC_")
+        }
+        environment.update(
+            DL_DESKTOP_SURFACE="console",
+            DL_DESKTOP_SUPERVISOR_PID=str(os.getpid()),
+            DL_LOCAL_CONSOLE_DIR=str(console),
+            DL_PORTABLE_ENTRY_EXE=os.environ.get("DL_PORTABLE_ENTRY_EXE", ""),
+        )
+        host = spawn([str(ROOT / info["desktop"]["executable"])], environment)
+
+    def stop_requested() -> bool:
+        return (console / "exit").is_file() or storage.pending()
+
     try:
         ready.unlink(missing_ok=True)
         for name in (
@@ -353,9 +384,12 @@ def start_application(directory: Path, storage, *, storage_page: bool) -> list[s
             "open-browser",
             "open-window.json",
             "window-state.json",
+            "window-started.json",
             "window.stop",
         ):
             (console / name).unlink(missing_ok=True)
+        startup_phase("database")
+        ensure_console()
         sid = prepare_database_access(directory)
         with LocalDatabase(directory, sid) as database_url:
             if not (directory / ".env").exists():
@@ -370,6 +404,9 @@ def start_application(directory: Path, storage, *, storage_page: bool) -> list[s
 
             def open_console(origin: str) -> None:
                 nonlocal show_storage
+                ensure_console()
+                if not ready.exists():
+                    startup_phase("ready")
                 write_record(ready, {"origin": origin, "pid": os.getpid()})
                 write_record(
                     console / "open-window.json",
@@ -389,9 +426,12 @@ def start_application(directory: Path, storage, *, storage_page: bool) -> list[s
                 channel_config=None,
                 console_ready=open_console,
                 open_browser=open_browser,
-                stop_requested=storage.pending,
+                stop_requested=stop_requested,
+                startup_phase=startup_phase,
             )
     finally:
+        if host is not None:
+            finish(host, stop_file=stop_file)
         ready.unlink(missing_ok=True)
     # 先关停数据库，再启动新的进程重新读取资料路径和各模块的目录配置。
     if storage.pending():

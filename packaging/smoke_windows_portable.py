@@ -223,6 +223,8 @@ def main() -> None:
         local_app_data = profile / "isolated-local-app-data"
         environment = clean_environment(local_app_data)
         existing_drives = {drive.upper() for drive in os.listdrives()}
+        startup_times = {}
+        app_pages = {"/console", "/console/overview"}
 
         def ready_or_failed():
             if (data / "startup.failed").exists():
@@ -259,7 +261,8 @@ def main() -> None:
 
             return wait_for(is_open, "native console window did not show the expected page")
 
-        def start():
+        def start(case):
+            clicked_ms = time.time_ns() // 1_000_000
             double_click_entry()
 
             extracted = list(home.glob("app/*/payload.ready"))
@@ -275,10 +278,28 @@ def main() -> None:
             )
             assert check.returncode == 0, (check.returncode, check.stdout, check.stderr)
 
-            return wait_for(
+            live = wait_for(
                 ready_or_failed,
                 "portable EXE did not start",
             )
+
+            def startup_window():
+                opened = json.loads(
+                    (data / "console" / "window-started.json").read_text(encoding="utf-8")
+                )
+                return opened if opened["at_ms"] >= clicked_ms else None
+
+            startup = wait_for(startup_window, "portable window did not show its startup page")
+            window = native_window(app_pages)
+            assert startup["visible"] and startup["tray"] and startup["path"] == "/starting"
+            assert startup["pid"] == window["pid"] and startup["at_ms"] <= window["at_ms"]
+            timings = {
+                "window_and_tray_ms": startup["at_ms"] - clicked_ms,
+                "console_ms": window["at_ms"] - clicked_ms,
+            }
+            startup_times[case] = timings
+            print(f"Portable {case} launch timings: {json.dumps(timings)}", flush=True)
+            return live
 
         def unlock(origin):
             api = build_opener(ProxyHandler({}), HTTPCookieProcessor(http.cookiejar.CookieJar()))
@@ -302,11 +323,10 @@ def main() -> None:
             return request
 
         try:
-            live = start()
+            live = start("first")
             first_drive = postgres_drive()
             marker = next(home.glob("app/*/payload.ready"))
             extraction_time = marker.stat().st_mtime_ns
-            app_pages = {"/console", "/console/overview"}
             window = native_window(app_pages)
             assert (data / ".env").is_file()
             assert not (local_app_data / "DigitalLife").exists()
@@ -408,7 +428,7 @@ def main() -> None:
             repair_file = marker.parent / "desktop" / "resources" / "app" / "digital-life.ico"
             expected_icon = repair_file.read_bytes()
             repair_file.unlink()
-            request = unlock(start()["origin"])
+            request = unlock(start("repair")["origin"])
             restart_drive = postgres_drive()
             native_window(app_pages)
             assert repair_file.read_bytes() == expected_icon
@@ -426,7 +446,7 @@ def main() -> None:
                 "temporary PostgreSQL drive was not released after restart",
             )
             extraction_time = marker.stat().st_mtime_ns
-            request = unlock(start()["origin"])
+            request = unlock(start("warm")["origin"])
             assert marker.stat().st_mtime_ns == extraction_time
             assert request(persona_path)["fields"] == persona["fields"]
             request("/console/api/application/exit", {})
@@ -443,6 +463,7 @@ def main() -> None:
                         "skipped_extraction_when_complete": True,
                         "exe_relative_directories": True,
                         "native_window": True,
+                        "startup_times_ms": startup_times,
                         "single_instance": True,
                         "persisted_data": True,
                         "browser_login": True,

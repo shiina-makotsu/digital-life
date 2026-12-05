@@ -206,49 +206,6 @@ function rotateSleepingSprite(ctx, roll) {
   ctx.translate(-67, -166)
 }
 
-function drawQuilt(ctx, cursor, { roll, pull }) {
-  const edge = 105 - pull * 22 + roll * 4
-  const crest = 172 - pull * 15 + (cursor % 3) * 0.7
-  const hem = 219 + roll * 3
-  ctx.save()
-  ctx.lineJoin = 'round'
-  ctx.lineCap = 'round'
-  ctx.beginPath()
-  ctx.moveTo(edge, crest)
-  ctx.bezierCurveTo(127, crest - 16, 152, 171 - roll * 7, 169, 183 - roll * 5)
-  ctx.bezierCurveTo(188, 182, 223, 193, 237, 207 + roll * 2)
-  ctx.quadraticCurveTo(246, hem + 7, 214, hem + 10)
-  ctx.bezierCurveTo(172, hem + 13, 128, 225, edge + 8, crest + 42)
-  ctx.quadraticCurveTo(edge - 6, crest + 21, edge, crest)
-  const cloth = ctx.createLinearGradient(130, crest, 192, hem + 14)
-  cloth.addColorStop(0, '#a798bd')
-  cloth.addColorStop(0.36, '#8476a1')
-  cloth.addColorStop(1, '#4b415f')
-  ctx.fillStyle = cloth
-  ctx.fill()
-  ctx.strokeStyle = '#5e5272'
-  ctx.lineWidth = 2
-  ctx.stroke()
-  ctx.clip()
-  ctx.strokeStyle = '#d4c3de65'
-  ctx.lineWidth = 2.6
-  ctx.beginPath()
-  ctx.moveTo(edge + 4, crest - 2)
-  ctx.quadraticCurveTo(edge, crest + 18, edge + 13, crest + 44)
-  ctx.moveTo(edge + 14, crest + 9)
-  ctx.bezierCurveTo(139, crest + 3, 171, 194 - roll * 4, 188, hem + 12)
-  ctx.stroke()
-  ctx.strokeStyle = '#3e344e55'
-  ctx.lineWidth = 2
-  ctx.beginPath()
-  ctx.moveTo(148, crest + 5)
-  ctx.quadraticCurveTo(186, 186 - roll * 7, 210, hem + 10)
-  ctx.moveTo(173, crest + 10)
-  ctx.quadraticCurveTo(211, 192, 231, hem + 10)
-  ctx.stroke()
-  ctx.restore()
-}
-
 function canUseEverydayMotion(snapshot) {
   return snapshot?.sleep_phase === 'awake' && snapshot.activity?.status !== 'running'
 }

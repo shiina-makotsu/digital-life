@@ -78,6 +78,7 @@ function updateMotion(restart = false) {
   const sleepPose = clip === 'bed_sleep' && snapshot?.sleep_phase !== 'awake'
     ? sleepMotionAt(currentWorldTime() - snapshot.sleep_since, paused || snapshot.sleep_phase !== 'sleeping') : null
   if (sleepPose?.until) motionTimer = setTimeout(updateMotion, Math.ceil(sleepPose.until))
+  drawBedCover(sleepPose)
   root.dataset.sleepMotion = sleepPose?.name || ''
   root.dataset.nightAway = String(bedroom && snapshot.activity?.night_trip === true && !travelling)
   if (noodles) {
@@ -105,8 +106,7 @@ function updateMotion(restart = false) {
     cursor,
     bedroom,
     progress: paused ? 0.7 : Math.max(0.08, Math.min(1, (currentWorldTime() - noodles.since) / 1600)),
-  }) : sleepPose ? (ctx, cursor) => drawQuilt(ctx, cursor, sleepPose)
-    : clip === 'bed_desk_writing' ? drawDeskWriting : null,
+  }) : clip === 'bed_desk_writing' ? drawDeskWriting : null,
   sleepPose?.roll ? (ctx) => rotateSleepingSprite(ctx, sleepPose.roll) : null)
   const frame = pet.select(clip, { restart, still: staticFrame || Boolean(preferredClip && reducedMotion.matches) })
   root.dataset.paused = String(paused)

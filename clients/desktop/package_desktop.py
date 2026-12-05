@@ -13,6 +13,7 @@ ENTRY_FILES = (
     "entry.js",
     "main.js",
     "console-window.js",
+    "console-startup.html",
     "preload.cjs",
     "session.js",
     "chat-session.js",

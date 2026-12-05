@@ -399,7 +399,10 @@ def start(
     console_ready=None,
     open_browser=None,
     stop_requested=None,
+    startup_phase=None,
 ) -> None:
+    if stop_requested and stop_requested():
+        return
     environment = desktop_environment()
     # 运行器由 API 管理，角色停止或再次启动都只改变角色进程。
     environment.update(
@@ -429,7 +432,11 @@ def start(
             reuse_linux_sandbox()
         except OSError:
             print("Could not reuse the configured Linux sandbox.", file=sys.stderr, flush=True)
+    if startup_phase:
+        startup_phase("migrations")
     migrate(environment)
+    if stop_requested and stop_requested():
+        return
     seed_flags = (
         ("--desktop-defaults", "--start-local-life") if PORTABLE else ("--desktop-defaults",)
     )
@@ -447,12 +454,17 @@ def start(
     desktop_processes = {}
     desktop_revisions = {}
     updater = None
-    console_host = None
     local_console = environment.get("DL_LOCAL_CONSOLE_DIR") if PORTABLE else None
     try:
+        if stop_requested and stop_requested():
+            return
+        if startup_phase:
+            startup_phase("api")
         services["api"] = spawn(entrypoint("api"), environment)
         until = time.monotonic() + 30
         while True:
+            if stop_requested and stop_requested():
+                return
             status = services["api"].poll()
             if status is not None:
                 raise SystemExit(f"The API process exited during startup with code {status}.")
@@ -481,19 +493,6 @@ def start(
         )
         print(f"Digital Life console: {origin}/console", flush=True)
         if console_ready is not None and local_console:
-            console_env = {
-                key: value
-                for key, value in environment.items()
-                if key.upper() in DESKTOP_SYSTEM_ENV or key.startswith("LC_")
-            }
-            console_env.update(
-                DL_DESKTOP_SURFACE="console",
-                DL_DESKTOP_URL=origin,
-                DL_DESKTOP_SUPERVISOR_PID=str(os.getpid()),
-                DL_LOCAL_CONSOLE_DIR=local_console,
-                DL_PORTABLE_ENTRY_EXE=environment.get("DL_PORTABLE_ENTRY_EXE", ""),
-            )
-            console_host = spawn([str(ROOT / info["desktop"]["executable"])], console_env)
             console_ready(origin)
         elif not headless:
             try:
@@ -512,11 +511,6 @@ def start(
                     pass
                 else:
                     if console_ready is not None:
-                        if console_host is None or console_host.poll() is not None:
-                            (directory / "window.stop").unlink(missing_ok=True)
-                            console_host = spawn(
-                                [str(ROOT / info["desktop"]["executable"])], console_env
-                            )
                         console_ready(origin)
                 try:
                     (directory / "open-browser").unlink()
@@ -559,8 +553,6 @@ def start(
                         previous_error = str(error)
             time.sleep(1)
     finally:
-        if console_host is not None:
-            finish(console_host, stop_file=Path(local_console) / "window.stop")
         for surface, process in desktop_processes.items():
             finish(process, stop_file=DESKTOP_RUNTIME / f"{surface}.stop")
         children = [*services.values(), *([updater] if updater is not None else [])]
