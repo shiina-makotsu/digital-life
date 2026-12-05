@@ -3,6 +3,17 @@ SetCompressor /SOLID lzma
 SetCompressorDictSize 32
 RequestExecutionLevel user
 Name "数字生命"
+Caption "数字生命"
+Icon "digital-life.ico"
+VIProductVersion "${DL_VERSION}.0"
+VIFileVersion "${DL_VERSION}.0"
+VIAddVersionKey /LANG=1033 "ProductName" "数字生命"
+VIAddVersionKey /LANG=1033 "FileDescription" "数字生命便携版"
+VIAddVersionKey /LANG=1033 "CompanyName" "Digital Life"
+VIAddVersionKey /LANG=1033 "LegalCopyright" "Copyright (c) 2026 shiina-makotsu and Digital Life contributors"
+VIAddVersionKey /LANG=1033 "FileVersion" "${DL_VERSION}"
+VIAddVersionKey /LANG=1033 "ProductVersion" "${DL_VERSION}"
+VIAddVersionKey /LANG=1033 "OriginalFilename" "digital-life-${DL_VERSION}-windows-x86_64-portable.exe"
 OutFile "${DL_OUTPUT}"
 SilentInstall silent
 
@@ -31,17 +42,23 @@ Section
   StrCmp $7 -1 locked
   StrCpy $UnpackLock $7
   IfFileExists "$INSTDIR\payload.ready" 0 unpack
-  IfFileExists "$INSTDIR\runtime\python\pythonw.exe" 0 unpack
-  IfFileExists "$INSTDIR\desktop\Makotsu.exe" launch
+  !verbose push
+  !verbose 2
+  !include "${DL_FILE_CHECKS}"
+  !verbose pop
+  Goto launch
 unpack:
+  Delete "$INSTDIR\payload.ready"
+  IfFileExists "$INSTDIR\payload.ready" extractFailed
   SetOutPath "$INSTDIR"
   ClearErrors
-  File /r "${DL_STAGE}\*.*"
+  File /r "${DL_STAGE}\*"
   IfErrors extractFailed
   FileOpen $0 "$INSTDIR\payload.ready" w
   IfErrors extractFailed
   FileWrite $0 "${DL_VERSION}"
   FileClose $0
+  IfErrors extractFailed
 launch:
   SetOutPath "$INSTDIR"
   ClearErrors

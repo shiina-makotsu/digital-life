@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from smoke_windows_portable import clean_environment, print_startup_logs, wait_for
 
@@ -233,11 +233,22 @@ def verify_staged_startup(stage: Path, python: Path, postgres: Path) -> None:
                 raise
 
 
+def write_payload_checks(stage: Path, destination: Path) -> None:
+    files = sorted(path.relative_to(stage) for path in stage.rglob("*") if path.is_file())
+    with destination.open("w", encoding="utf-8-sig") as script:
+        for path in files:
+            name = str(PureWindowsPath(path)).replace("$", "$$")
+            script.write(f'  IfFileExists "$INSTDIR\\{name}" 0 unpack\n')
+
+
 def build(stage: Path, wheel: Path, output: Path, postgres: Path, makensis: Path) -> Path:
     runtime = stage / "runtime"
     copy_python(runtime / "python", stage, wheel)
     copy_postgres(postgres, runtime / "postgresql")
     shutil.copyfile(PACKAGING / "portable_windows.py", stage / "portable_windows.py")
+    shutil.copyfile(
+        PACKAGING / "digital-life.ico", stage / "desktop" / "resources" / "app" / "digital-life.ico"
+    )
     if not any(
         path.is_file() and path.name.lower().startswith(("copyright", "license"))
         for path in (runtime / "postgresql").iterdir()
@@ -257,16 +268,20 @@ def build(stage: Path, wheel: Path, output: Path, postgres: Path, makensis: Path
         if cache.is_dir():
             shutil.rmtree(cache)
     file = output / f"digital-life-{info['version']}-windows-x86_64-portable.exe"
-    subprocess.run(
-        [
-            str(makensis),
-            f"/DDL_STAGE={stage}",
-            f"/DDL_OUTPUT={file}",
-            f"/DDL_VERSION={info['version']}",
-            str(PACKAGING / "windows-portable.nsi"),
-        ],
-        check=True,
-    )
+    with tempfile.TemporaryDirectory(prefix="dl-payload-") as directory:
+        checks = Path(directory) / "payload-checks.nsh"
+        write_payload_checks(stage, checks)
+        subprocess.run(
+            [
+                str(makensis),
+                f"/DDL_STAGE={stage}",
+                f"/DDL_OUTPUT={file}",
+                f"/DDL_VERSION={info['version']}",
+                f"/DDL_FILE_CHECKS={checks}",
+                str(PACKAGING / "windows-portable.nsi"),
+            ],
+            check=True,
+        )
     with file.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
     file.with_suffix(".exe.sha256").write_text(f"{digest}  {file.name}\n", encoding="ascii")
