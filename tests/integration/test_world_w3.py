@@ -8,7 +8,7 @@ from digital_life.cognition.runtime import choose_room_activity
 from digital_life.config import FIXTURE_CHANNEL, FIXTURE_CHARACTER, FIXTURE_GROUP
 from digital_life.contracts import accepts_schema
 from digital_life.runtime.life import advance_life
-from digital_life.runtime.store import RuntimeTransaction
+from digital_life.runtime.store import RuntimeTransaction, read_alarm
 from digital_life.runtime.worker import RuntimeWorker
 from digital_life.world.game import progress_game
 from digital_life.world.locations import REQUIREMENTS, Locations
@@ -32,13 +32,13 @@ def seed_awake(engine):
         )
 
 
-def tick(engine, when, *, sleep=None, cause=None, advance=True, cat_enabled=False):
+def tick(engine, when, *, sleep=None, cause=None, advance=True, cat_enabled=False, locations=None):
     with engine.begin() as connection:
         tx = RuntimeTransaction(connection, FIXTURE_CHARACTER, when)
         if sleep:
             tx.sleep(sleep, cause)
         if advance:
-            advance_room(tx, cat_enabled=cat_enabled)
+            advance_room(tx, cat_enabled=cat_enabled, locations=locations)
         return tx.state
 
 
@@ -362,6 +362,71 @@ def test_w3_natural_sleep_wakes_and_forced_sleep_waits_for_control(database):
     tick(engine, morning, sleep="forced_sleep", cause="manual")
     assert tick(engine, morning + timedelta(hours=2))["sleep_phase"] == "forced_sleep"
     assert count(engine, "SELECT count(*) FROM sleep_settlements") == 1
+
+
+@pytest.mark.parametrize(
+    "scenario", ["large_glass", "ordinary_glass", "manual_sleep", "no_toilet", "alarm"]
+)
+def test_w3_night_bathroom_follows_bedtime_water_and_sleep_controls(database, scenario):
+    _, engine, _, _ = database
+    seed_awake(engine)
+    evening = datetime.fromisoformat("2026-12-03T14:32:00Z")
+    bedtime = evening.replace(hour=15, minute=0)
+    room_objects = {"bed", "desk", "water_cup"}
+    inventories = {"room": frozenset(room_objects)}
+    if scenario != "no_toilet":
+        inventories["washroom"] = frozenset({"toilet"})
+    locations = Locations("scenes", inventories)
+    with engine.begin() as connection:
+        room = Room.load(RuntimeTransaction(connection, FIXTURE_CHARACTER, evening))
+        room.objects.update(meal_day="2026-12-03", tea_day="2026-12-03")
+        room.body["bathroom_need"] = 44
+        if scenario == "ordinary_glass":
+            room.objects["drinks"] = [{"ml": 240, "at": (evening - timedelta(hours=2)).isoformat()}]
+        room.save()
+    assert tick(engine, evening, locations=locations)["activity"]["kind"] == "drink_water"
+    tick(engine, evening + timedelta(minutes=2), locations=locations)
+    volume = snapshot(engine)["objects"]["drinks"][-1]["ml"]
+    assert volume == (240 if scenario == "ordinary_glass" else 420)
+
+    forced = scenario == "manual_sleep"
+    asleep = "forced_sleep" if forced else "sleeping"
+    at_bedtime = tick(
+        engine,
+        bedtime,
+        sleep="forced_sleep" if forced else None,
+        cause="manual" if forced else None,
+        locations=locations,
+    )
+    assert at_bedtime["sleep_phase"] == asleep
+    assert (
+        tick(engine, bedtime + timedelta(minutes=39), locations=locations)["sleep_phase"] == asleep
+    )
+    wake = bedtime + timedelta(minutes=40)
+    night = tick(engine, wake, locations=locations)
+    if scenario in {"ordinary_glass", "manual_sleep", "no_toilet"}:
+        assert night["sleep_phase"] == asleep
+        assert tick(engine, wake + timedelta(hours=1), locations=locations)["sleep_phase"] == asleep
+        assert count(engine, "SELECT count(*) FROM room_activities WHERE kind='bathroom'") == 0
+        return
+    assert night["sleep_phase"] == "awake"
+    assert night["activity"]["kind"] == "bathroom"
+    assert night["activity"]["location_id"] == "washroom"
+    with engine.begin() as connection:
+        view = project_current_activity(connection, FIXTURE_CHARACTER, night["activity"])
+        assert view["night_trip"] and accepts_schema("LifeActivity", view)
+        if scenario == "alarm":
+            alarm_time = wake + timedelta(minutes=4)
+            tx = RuntimeTransaction(connection, FIXTURE_CHARACTER, alarm_time)
+            tx.set_alarm(alarm_time)
+            tx.resolve_alarm(read_alarm(connection, FIXTURE_CHARACTER), "fired")
+    assert tick(engine, wake + timedelta(minutes=4), locations=locations)["sleep_phase"] == "awake"
+    returned = tick(engine, wake + timedelta(minutes=5), locations=locations)
+    assert returned["activity"]["status"] == "completed"
+    assert returned["sleep_phase"] == ("awake" if scenario == "alarm" else "sleeping")
+    assert snapshot(engine)["body"]["bathroom_need"] == 0
+    tick(engine, wake + timedelta(minutes=55), locations=locations)
+    assert count(engine, "SELECT count(*) FROM room_activities WHERE kind='bathroom'") == 1
 
 
 def test_w3_room_policy_runs_through_owned_worker_lease(database):

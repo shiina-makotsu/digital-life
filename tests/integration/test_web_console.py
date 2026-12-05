@@ -160,6 +160,10 @@ def test_owner_login_and_projection_switch_match_wallpaper(database):
         wallpaper = client.get(CHARACTER + "/life", headers=WALLPAPER).json()
         response = client.get(BASE + "/snapshot").json()
         assert response["display"] == "room"
+        assert response["profile"] == {"name": "Makotsu", "revision": 0}
+        assert response["counts"] == {"activities": 0, "memories": 0}
+        assert response["wake"]["alarm_at"] is None
+        assert 'id="today-track"' in client.get("/console").text
         assert response["wellbeing"]["body"]["energy"] >= 0
         for key in (
             "state_revision",

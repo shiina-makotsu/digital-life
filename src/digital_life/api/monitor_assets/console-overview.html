@@ -1,35 +1,66 @@
 <header class="page-heading overview-heading">
-  <div><p class="overline">生活总览</p><h1>Makotsu<span class="heading-dot">.</span></h1></div>
-  <div class="heading-status">
-    <span id="snapshot-status" class="status-chip" data-tone="neutral">正在连接</span>
-    <span id="world-clock" class="world-clock" aria-label="世界时间">—</span>
+  <div>
+    <h1>生活总览</h1>
+    <p id="world-clock" class="world-clock">等待角色时间</p>
+  </div>
+  <div class="overview-controls">
+    <span id="snapshot-status" class="status-chip" data-tone="neutral" role="status">正在连接</span>
+    <button type="button" id="overview-wake" class="solid" hidden>唤醒</button>
+    <button type="button" id="overview-refresh">刷新</button>
   </div>
 </header>
 <div class="overview-grid">
-  <section class="surface-card">
+  <section class="section-card life-now" aria-labelledby="current-activity">
+    <div class="life-identity">
+      <a class="life-portrait" href="/console/persona" aria-label="打开人设管理">
+        <img id="overview-portrait" src="/console/assets/makotsu-portrait.webp" alt="">
+      </a>
+      <div class="life-current">
+        <a id="overview-name" href="/console/persona">Makotsu</a>
+        <h2 id="current-activity">等待同步</h2>
+        <p id="current-detail" class="life-detail"></p>
+        <div class="life-facts">
+          <span id="current-mood"></span>
+          <span id="current-mode"></span>
+          <span id="current-wake"></span>
+        </div>
+      </div>
+    </div>
+    <div class="life-track">
+      <div class="card-head"><h3>今日轨迹</h3><a href="#activity-log">查看运行记录 ↓</a></div>
+      <ol id="today-track"><li class="subtle">等待活动记录</li></ol>
+    </div>
+  </section>
+  <section class="surface-card life-scene" aria-labelledby="scene-heading">
     <div class="card-head surface-heading">
-      <div><h2 id="scene-heading">房间画面</h2><p id="scene-context" class="subtle">等待角色状态</p></div>
-      <span id="scene-revision" class="small-chip">—</span>
+      <div><h2 id="scene-heading">生活画面</h2><p id="scene-context" class="subtle">等待角色状态</p></div>
+      <a id="scene-settings-link" href="/console/scenes" hidden>场景设置</a>
     </div>
     <div class="scene-frame">
-      <iframe id="scene" src="/console/scene/index.html?embed=console" title="Makotsu 当前生活画面" sandbox="allow-scripts allow-same-origin"></iframe>
+      <iframe id="scene" src="/console/scene/index.html?embed=console" title="角色当前生活画面" sandbox="allow-scripts allow-same-origin"></iframe>
     </div>
-    <div class="scene-foot"><strong id="current-activity">等待同步</strong><span id="current-detail" class="subtle"></span><a id="scene-settings-link" href="/console/scenes" hidden>管理场景</a></div>
+  </section>
+</div>
+<dl class="life-summary" aria-label="生活数据">
+  <div><dt>今日已完成</dt><dd id="today-completed">—</dd></div>
+  <div><dt>长期记忆</dt><dd id="active-memories">—</dd></div>
+  <div><dt>当前作息</dt><dd id="sleep-phase">—</dd></div>
+  <div><dt>最近同步</dt><dd id="observed-at">—</dd></div>
+</dl>
+<div class="life-details-grid">
+  <section id="activity-log" class="section-card timeline-card">
+    <div class="card-head"><h2>运行记录</h2><a href="/console/server">服务器管理</a></div>
+    <ol id="life-events" class="timeline-list"><li class="subtle">等待活动记录</li></ol>
   </section>
   <div class="status-stack">
     <section class="section-card">
-      <div class="card-head"><h2>心情</h2><span class="small-chip" id="sleep-phase">—</span></div>
-      <p class="mood-reading" id="mood-reading">等待状态</p>
+      <div class="card-head"><h2>心情</h2><span class="small-chip" id="mood-reading">等待状态</span></div>
       <div id="mood-meters" class="meter-list"></div>
     </section>
     <section class="section-card">
-      <div class="card-head"><h2>身体状况</h2><span class="small-chip">模拟角色</span></div>
+      <div class="card-head"><h2>身体状况</h2></div>
       <p class="body-reading" id="body-health">等待状态</p>
       <div id="body-meters" class="meter-list"></div>
     </section>
   </div>
 </div>
-<section class="section-card timeline-card">
-  <div class="card-head"><h2>最近动态</h2><span id="observed-at" class="subtle"></span></div>
-  <ol id="life-events" class="timeline-list"><li class="subtle">等待活动记录。</li></ol>
-</section>

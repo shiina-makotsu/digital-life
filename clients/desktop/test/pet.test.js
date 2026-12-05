@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import vm from 'node:vm'
 
 const source = readFileSync(new URL('../room/pet.js', import.meta.url), 'utf8')
-const pet = vm.runInNewContext(`${source}\n;({ firstEditionPet, petClipFor, petClips, everydayMotions, everydayMotionAt, canUseEverydayMotion })`)
+const pet = vm.runInNewContext(`${source}\n;({ firstEditionPet, petClipFor, petClips, everydayMotions, everydayMotionAt, canUseEverydayMotion, sleepMotionAt })`)
 
 test('Makotsu defaults to the front-facing eight-frame idle', () => {
   assert.equal(pet.firstEditionPet, 'Makotsu')
@@ -53,4 +53,15 @@ test('ambient poses preserve front idle and use a single deterministic sequence 
   assert.equal(pet.everydayMotions.size, 22)
   assert.equal(pet.petClips.get('rise_from_squat').reverse, true)
   assert.ok(readFileSync(new URL('../room/assets/makotsu/postures.png', import.meta.url)).length > 8)
+})
+
+test('睡眠时先静卧，再翻身裹被子，辗转后重新躺稳', () => {
+  assert.equal(pet.sleepMotionAt(0).name, 'rest')
+  assert.equal(pet.sleepMotionAt(17300).name, 'turn')
+  assert.ok(pet.sleepMotionAt(17300).pull > 0)
+  assert.equal(pet.sleepMotionAt(19000).pull, 1)
+  assert.equal(pet.sleepMotionAt(71400).name, 'toss')
+  assert.notEqual(pet.sleepMotionAt(71400).roll, pet.sleepMotionAt(73600).roll)
+  assert.equal(pet.sleepMotionAt(75400).name, 'rest')
+  assert.equal(pet.sleepMotionAt(17300, true).roll, 0)
 })

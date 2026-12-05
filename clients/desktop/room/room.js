@@ -75,6 +75,11 @@ function updateMotion(restart = false) {
   const noodles = !travelling && !desktopFileClip && !preferredClip
     ? noodlePhase(snapshot, currentWorldTime()) : null
   const bedroom = Boolean(snapshot?.scene?.bedroom)
+  const sleepPose = clip === 'bed_sleep' && snapshot?.sleep_phase !== 'awake'
+    ? sleepMotionAt(currentWorldTime() - snapshot.sleep_since, paused || snapshot.sleep_phase !== 'sleeping') : null
+  if (sleepPose?.until) motionTimer = setTimeout(updateMotion, Math.ceil(sleepPose.until))
+  root.dataset.sleepMotion = sleepPose?.name || ''
+  root.dataset.nightAway = String(bedroom && snapshot.activity?.night_trip === true && !travelling)
   if (noodles) {
     clip = noodles.key === 'eat' ? petClipFor(snapshot)
       : bedroom && noodles.key !== 'discard' ? 'bed_desk_writing' : noodles.clip
@@ -100,7 +105,9 @@ function updateMotion(restart = false) {
     cursor,
     bedroom,
     progress: paused ? 0.7 : Math.max(0.08, Math.min(1, (currentWorldTime() - noodles.since) / 1600)),
-  }) : clip === 'bed_desk_writing' ? drawDeskWriting : null)
+  }) : sleepPose ? (ctx, cursor) => drawQuilt(ctx, cursor, sleepPose)
+    : clip === 'bed_desk_writing' ? drawDeskWriting : null,
+  sleepPose?.roll ? (ctx) => rotateSleepingSprite(ctx, sleepPose.roll) : null)
   const frame = pet.select(clip, { restart, still: staticFrame || Boolean(preferredClip && reducedMotion.matches) })
   root.dataset.paused = String(paused)
   pet.setPaused(Boolean(paused))
@@ -134,6 +141,7 @@ function show(value) {
   if (snapshot) {
     if (snapshot.sleep_phase === 'sleeping') activity = '在睡觉'
     else if (snapshot.sleep_phase === 'forced_sleep') activity = '强制休眠'
+    else if (snapshot.activity?.night_trip) activity = '夜起去洗手间'
     else if (snapshot.activity) {
       const label = activities.get(snapshot.activity.kind) || `活动 · ${snapshot.activity.kind}`
       activity = past[snapshot.activity.status] ? `${label} · ${past[snapshot.activity.status]}` : label

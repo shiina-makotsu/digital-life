@@ -79,6 +79,10 @@ export function lifeSnapshot(raw, character) {
   }
   const id = raw.primary_activity?.activity_id
   if (state.activity && typeof id === 'string' && id.length <= 128) state.activity.id = id
+  const sleepSince = Date.parse(raw.sleep_since)
+  if (Number.isFinite(sleepSince)) state.sleep_since = sleepSince
+  if (state.activity?.kind === 'bathroom' && state.activity.status === 'running'
+    && raw.primary_activity.night_trip === true) state.activity.night_trip = true
   const location = raw.primary_activity?.location_id
   if (state.activity && typeof location === 'string' && (sceneId.test(location) || location === '@desktop')) {
     state.activity.location_id = location

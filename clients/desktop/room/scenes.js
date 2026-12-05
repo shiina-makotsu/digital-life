@@ -20,6 +20,7 @@ const cameras = {
   desk: { x: 0.04, y: 0.24, size: 0.57 },
 }
 const bedroomPeriods = new Set(['dawn', 'day', 'dusk', 'night'])
+const bedroomDoor = { x: 6, y: 92 }
 let sceneLayout = null
 let sceneImageReady
 let requestedImage
@@ -56,6 +57,7 @@ function point(anchor, bounds) {
 }
 
 function avatarPoint(layout, bounds) {
+  if (layout.nightTrip) return point(bedroomDoor, bounds)
   const anchor = layout.anchors[layout.anchor] || layout.anchors.center
   // 打字时坐近桌面，让已有的键盘和双手对齐。
   return point(layout.bedroom?.computer_on ? { x: anchor.x - 0.2, y: anchor.y - 9.2 } : anchor, bounds)
@@ -129,7 +131,9 @@ function walkTo(previous, onArrival) {
   const destination = avatarPoint(sceneLayout, bounds)
   // 电脑桌和床之间先经过走道，靠近之后才切到动作视图。
   const path = [old]
-  if ([previous.anchor, sceneLayout.anchor].every(anchor => anchor === 'desk' || anchor === 'rest')) {
+  if (previous.nightTrip || sceneLayout.nightTrip) {
+    path.push(point({ x: 54, y: 86 }, bounds))
+  } else if ([previous.anchor, sceneLayout.anchor].every(anchor => anchor === 'desk' || anchor === 'rest')) {
     path.push(point({ x: 54, y: 77 }, bounds))
   }
   path.push(destination)
@@ -189,13 +193,16 @@ function drawScene(value, { animate = false, onArrival = () => {} } = {}) {
   sceneLayout = {
     ...scene, bedroom, dimensions: bedroom ? bedroomDimensions : scene.asset,
     anchor: bedroom?.anchor || sceneRoot.dataset.place || 'center',
+    nightTrip: Boolean(bedroom && snapshot.activity?.night_trip),
   }
   const sameBedroom = bedroom && previous?.bedroom && previous.revision === scene.revision
   if (!sameBedroom || !animate) {
     sceneMovement?.cancel()
     sceneMovement = undefined
   }
-  if (animate && sameBedroom && previous.anchor !== sceneLayout.anchor) walkTo(previous, onArrival)
+  if (animate && sameBedroom && (previous.anchor !== sceneLayout.anchor || previous.nightTrip !== sceneLayout.nightTrip)) {
+    walkTo(previous, onArrival)
+  }
   sceneViewport.hidden = false
   const brightness = bedroom ? bedroom.brightness / 100 : 1
   sceneView.style.setProperty('--scene-brightness', String(brightness))

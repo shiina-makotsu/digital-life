@@ -144,51 +144,104 @@ function drawTimeline(life) {
   timeline.replaceChildren(...(rows.length ? rows : [node('li', '暂无活动记录。', 'subtle')]));
 }
 
+function drawTodayTrack(life) {
+  const zone = life.world_timezone;
+  const dayStyle = {dateStyle: 'short'};
+  const today = formatTime(life.world_time, zone, dayStyle);
+  const rows = [];
+  const used = new Set();
+  for (const event of [...life.events].reverse()) {
+    const {type, data, occurred_at: at} = event;
+    if (formatTime(at, zone, dayStyle) !== today) continue;
+    let label;
+    if (type === 'sleep.changed') {
+      label = sleepLabels[data.phase];
+    } else if (type === 'activity.changed' && data.status === 'running' && !used.has(data.activity_id)) {
+      used.add(data.activity_id);
+      label = activityName(data.kind);
+    }
+    if (!label) continue;
+    const row = node('li');
+    const time = node('time', formatTime(at, zone, {hour: '2-digit', minute: '2-digit'}));
+    time.dateTime = at;
+    row.append(time, node('span', label));
+    rows.push(row);
+    if (rows.length === 6) break;
+  }
+  el('today-track').replaceChildren(...(rows.length ? rows : [node('li', '今天还没有活动记录。', 'subtle')]));
+}
+
 function drawOverview(data) {
-  const {life, display, wellbeing} = data;
+  const {life, display, wellbeing, profile, counts, wake} = data;
   const desktop = display === 'desktop';
   const running = life.runtime_status === 'running';
   const sleeping = life.sleep_phase === 'sleeping' || life.sleep_phase === 'forced_sleep';
   const mood = wellbeing.affect?.mood;
+  const moodLabel = !Number.isFinite(mood) ? '待记录' : mood > .12 ? '愉快' : mood < -.12 ? '略显低落' : '平静';
   const activity = life.primary_activity;
+  const active = activity?.status === 'running';
+  el('overview-name').textContent = profile.name;
+  const portrait = el('overview-portrait');
+  if (portrait.dataset.revision !== String(profile.revision)) {
+    portrait.dataset.revision = String(profile.revision);
+    if (profile.revision) portrait.src = characterPath + '/persona/portrait?thumbnail=true&revision=' + profile.revision;
+    else portrait.src = '/console/assets/makotsu-portrait.webp';
+  }
   el('snapshot-status').textContent = runtimeLabels[life.runtime_status] || '状态未知';
   el('snapshot-status').dataset.tone = running ? 'up' : 'neutral';
-  el('world-clock').textContent = formatTime(life.world_time, life.world_timezone, {hour: '2-digit', minute: '2-digit'});
-  el('world-clock').title = life.world_timezone;
+  el('world-clock').textContent = formatTime(life.world_time, life.world_timezone, {
+    month: 'long', day: 'numeric', weekday: 'long', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
+  });
+  el('overview-wake').hidden = !wake.available || (!sleeping && life.runtime_status !== 'offline');
   const scene = life.scene;
-  el('scene-heading').textContent = desktop ? '桌面画面' : scene?.scene_id === 'room' ? '房间画面'
-    : scene?.scene_id === 'corridor' ? '走廊画面' : scene ? '场景画面' : '角色活动';
-  el('scene-context').textContent = desktop ? '电脑 · 唯一场景' : scene ? scene.name : life.environment === 'scenes' ? '等待可用地点' : '场景插件已关闭';
+  el('scene-heading').textContent = desktop ? '桌面画面' : '生活画面';
+  el('scene-context').textContent = desktop ? '电脑' : scene ? scene.name
+    : life.environment === 'scenes' ? '等待可用地点' : '基础角色画面';
   el('scene-settings-link').hidden = document.body.dataset.presentation !== '1';
-  el('scene-revision').textContent = '状态 #' + life.state_revision;
-  el('current-activity').textContent = sleeping ? sleepLabels[life.sleep_phase] : activityName(activity?.kind);
+  const startedAt = sleeping ? life.sleep_since : active ? activity.started_at : null;
+  const elapsed = Math.max(0, Math.floor((Date.parse(life.world_time) - Date.parse(startedAt)) / 1000));
+  el('current-activity').textContent = sleeping ? sleepLabels[life.sleep_phase]
+    : active ? activity.night_trip ? '夜起去洗手间' : activityName(activity.kind) : '暂时空闲';
   const parallel = life.background_activities.map(item => activityName(item.kind));
-  el('current-detail').textContent = parallel.length ? '同时进行 · ' + parallel.join('、')
-    : activity && !sleeping ? (activityStatuses[activity.status] || '') : '';
+  const detail = [];
+  if (Number.isFinite(elapsed)) detail.push('已持续 ' + formatDuration(elapsed));
+  if (!sleeping && !active && activity) detail.push(activityName(activity.kind) + ' · ' + activityStatuses[activity.status]);
+  if (parallel.length) detail.push('同时进行 ' + parallel.join('、'));
+  el('current-detail').textContent = detail.join(' · ');
+  el('current-mood').textContent = '心情 · ' + moodLabel;
+  el('current-mode').textContent = (modes[data.mode] || '当前') + '模式';
+  const wakeAt = wake.alarm_at || wake.morning_at;
+  el('current-wake').hidden = !wakeAt;
+  if (wakeAt) {
+    el('current-wake').textContent = (wake.alarm_at ? '闹钟 ' : '预计起床 ')
+      + formatTime(wakeAt, life.world_timezone, {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+  }
+  const numbers = new Intl.NumberFormat('zh-CN');
+  el('today-completed').textContent = numbers.format(counts.activities) + ' 项';
+  el('active-memories').textContent = numbers.format(counts.memories) + ' 条';
   el('sleep-phase').textContent = sleepLabels[life.sleep_phase] || '未知';
-  el('mood-reading').textContent = !Number.isFinite(mood) ? '等待状态' : mood > .12 ? '心情不错' : mood < -.12 ? '略显低落' : '心情平静';
+  el('mood-reading').textContent = moodLabel;
   drawMeters('mood-meters', [['boredom', '无聊度'], ['pressure', '压力'], ['social_energy', '社交精力']], wellbeing.affect, 100);
   const health = {healthy: '健康', ill: '身体不适', fever: '发烧'};
   const postures = {standing: '站立', walking: '行走', seated: '坐着', crouching: '蹲下', lying: '躺卧', resting: '休息'};
   const body = wellbeing.body;
   el('body-health').textContent = body ? [health[body.health], body.temperature_c.toFixed(1) + ' °C', postures[body.posture]].filter(Boolean).join(' · ') : '等待状态';
   drawMeters('body-meters', [['energy', '体力'], ['hunger', '饥饿度'], ['bathroom_need', '如厕需求']], wellbeing.body, 1);
-  el('observed-at').textContent = '观测于 ' + formatTime(life.observed_at, life.world_timezone, {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+  el('observed-at').textContent = formatTime(life.observed_at, life.world_timezone, {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+  drawTodayTrack(life);
   drawTimeline(life);
 }
 
 function loadOverview(session) {
   const frame = el('scene');
   let packet;
-  let refreshing = false;
+  let pending;
   const publish = () => {
     if (packet) frame.contentWindow?.postMessage(packet, location.origin);
   };
   frame.addEventListener('load', publish);
   // 快照失败时保留同一版本的指标和画面，只标记连接状态。
-  async function refresh() {
-    if (document.hidden || refreshing) return;
-    refreshing = true;
+  async function readOverview() {
     try {
       const data = await request('/console/api/snapshot');
       const snapshot = lifeSnapshot(data.life, session.character_id);
@@ -199,10 +252,30 @@ function loadOverview(session) {
     } catch {
       el('snapshot-status').textContent = packet ? '连接中断 · 上次记录' : '暂时无法获取状态';
       el('snapshot-status').dataset.tone = 'neutral';
-    } finally {
-      refreshing = false;
+      el('overview-wake').hidden = true;
+      if (packet) {
+        packet.projection.connection = 'disconnected';
+        publish();
+      }
     }
   }
+  function refresh() {
+    if (document.hidden) return;
+    pending ??= readOverview().finally(() => { pending = undefined; });
+    return pending;
+  }
+  const portrait = el('overview-portrait');
+  portrait.addEventListener('error', () => {
+    const fallback = '/console/assets/makotsu-portrait.webp';
+    if (portrait.getAttribute('src') !== fallback) portrait.src = fallback;
+  });
+  el('overview-refresh').addEventListener('click', event => void act(refresh, event.currentTarget));
+  el('overview-wake').addEventListener('click', event => void act(async () => {
+    const revision = packet?.projection.snapshot.state_revision;
+    const applied = await submitRuntimeCommand('wake', {}, revision);
+    await refresh();
+    notice(applied ? '已唤醒角色。' : '唤醒指令已排队。');
+  }, event.currentTarget));
   document.addEventListener('visibilitychange', () => void refresh());
   setInterval(() => void refresh(), 3000);
   return refresh();
@@ -357,6 +430,20 @@ function formatDuration(seconds) {
   return (hours ? hours + ' 小时 ' : '') + minutes + ' 分钟';
 }
 
+async function submitRuntimeCommand(type, args, revision) {
+  const {status_url: path} = await request('/console/api/server/commands', {
+    method: 'POST', headers: {'Idempotency-Key': crypto.randomUUID()},
+    body: {type, args, ...(revision ? {if_revision: revision} : {})},
+  });
+  for (let index = 0; index < 20; index += 1) {
+    const result = await request(path);
+    if (result.status === 'failed') throw Error('角色指令失败（' + (result.code || result.error?.code || '请检查角色状态') + '）。');
+    if (result.status === 'succeeded') return true;
+    await new Promise(done => setTimeout(done, 450));
+  }
+  return false;
+}
+
 async function loadServer() {
   const limits = el('server-limits');
   const field = limits.elements.max_calls_per_round;
@@ -395,20 +482,9 @@ async function loadServer() {
   }
 
   async function command(type, args = {}) {
-    const {status_url: path} = await request('/console/api/server/commands', {
-      method: 'POST', headers: {'Idempotency-Key': crypto.randomUUID()}, body: {type, args},
-    });
-    for (let index = 0; index < 20; index += 1) {
-      const result = await request(path);
-      if (result.status === 'failed') throw Error('角色指令失败（' + (result.code || result.error?.code || '请检查角色状态') + '）。');
-      if (result.status === 'succeeded') {
-        await render();
-        return notice('角色指令已执行。');
-      }
-      await new Promise(done => setTimeout(done, 450));
-    }
+    const applied = await submitRuntimeCommand(type, args);
     await render();
-    notice('指令已排队，等待运行器处理。');
+    notice(applied ? '角色指令已执行。' : '指令已排队，等待运行器处理。');
   }
 
   limits.addEventListener('submit', event => {

@@ -361,6 +361,7 @@ button:focus-visible { outline: 2px solid #554299; outline-offset: 2px; }
   filter: drop-shadow(0 4px 8px #21173360);
 }
 [data-bedroom='true'][data-skin='image'] .pet-avatar { transform: translate(-50%, -82.23%); }
+[data-bedroom='true'][data-night-away='true'] .pet-avatar { visibility: hidden; }
 [data-bedroom='true'][data-noodle-phase='discard'] .pet-avatar { transform: translate(-58%, -57%); }
 .bedroom-noodle-wrapper {
   opacity: 0; left: 22%; top: 73.2%; width: 1.5%; height: 1.8%;

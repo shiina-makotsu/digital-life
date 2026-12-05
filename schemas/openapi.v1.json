@@ -10837,6 +10837,9 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "night_trip": {
+            "type": "boolean"
+          },
           "noodle_timeline": {
             "type": "object",
             "additionalProperties": false,
@@ -11132,6 +11135,10 @@
               "sleeping",
               "forced_sleep"
             ]
+          },
+          "sleep_since": {
+            "type": "string",
+            "format": "date-time"
           },
           "primary_activity": {
             "oneOf": [

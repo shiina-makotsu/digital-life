@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 
 @dataclass(frozen=True)
@@ -80,6 +80,8 @@ DAILY_ROUTINES = {
     "stretch": "已完成一组拉伸",
     "short_rest": "已结束午间小憩",
 }
+NIGHT_BATHROOM_PREFIX = "bathroom:night:"
+WAKE_HOUR = 7
 
 NOODLE_PRODUCTS = {
     product_id: {
@@ -144,6 +146,9 @@ INITIAL_OBJECTS = {
     "cat": None,
     "daily_routines": None,
     "last_water_day": None,
+    "last_bedtime_water_day": None,
+    "drinks": (),
+    "last_bathroom_at": None,
 }
 
 
@@ -152,7 +157,12 @@ def has_materials(inventory: dict, activity: str) -> bool:
 
 
 def sleep_period(local: datetime) -> bool:
-    return local.hour >= 23 or local.hour < 7
+    return local.hour >= 23 or local.hour < WAKE_HOUR
+
+
+def next_morning(local: datetime) -> datetime:
+    morning = local.replace(hour=WAKE_HOUR, minute=0, second=0, microsecond=0)
+    return morning if local < morning else morning + timedelta(days=1)
 
 
 def draft_due(project: dict, day: str) -> bool:
@@ -229,6 +239,13 @@ def choose_primary(
     ):
         return "stretch"
 
+    if (
+        hour == 22
+        and 20 <= local.minute < 56
+        and objects["last_bedtime_water_day"] != day
+        and allows("drink_water")
+    ):
+        return "drink_water"
     if draft_due(room.project, day) and allows("draft"):
         return "draft"
     if 15 <= local.hour < 17 and objects.get("last_water_day") != day and allows("drink_water"):
