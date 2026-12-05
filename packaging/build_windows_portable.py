@@ -274,6 +274,8 @@ def build(stage: Path, wheel: Path, output: Path, postgres: Path, makensis: Path
         subprocess.run(
             [
                 str(makensis),
+                "/INPUTCHARSET",
+                "UTF8",
                 f"/DDL_STAGE={stage}",
                 f"/DDL_OUTPUT={file}",
                 f"/DDL_VERSION={info['version']}",
