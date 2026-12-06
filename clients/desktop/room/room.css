@@ -329,6 +329,12 @@ button:focus-visible { outline: 2px solid #554299; outline-offset: 2px; }
   background: radial-gradient(ellipse, #1a1027ac, transparent 68%);
 }
 [data-camera='bed'] #bed-contact { left: 34%; top: 54.5%; width: 23%; height: 9%; transform: rotate(2deg); }
+#foot-contact {
+  position: absolute;
+  width: 5.8%; height: 2.1%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(ellipse, #1a10278a, transparent 68%);
+}
 #wash-water {
   position: absolute; left: 37.9%; top: 47.5%; width: .28%; height: 7.8%; border-radius: 50%;
   background: repeating-linear-gradient(178deg, #c0eaee8c 0 5px, #e9fbffe6 6px 9px);
@@ -421,14 +427,6 @@ button:focus-visible { outline: 2px solid #554299; outline-offset: 2px; }
 [data-bedroom='true'][data-scene-motion='walk'] .pet-avatar {
   transform: translate(-50%, -82.23%) scaleX(var(--walk-facing, 1));
 }
-[data-camera='washroom'][data-paused='false'][data-wash-phase] .pet-avatar {
-  transform-origin: 50% 82.23%;
-}
-[data-camera='washroom'][data-paused='false'][data-wash-phase='wash_brush'] .pet-avatar,
-[data-camera='washroom'][data-paused='false'][data-wash-phase='wash_face'] .pet-avatar {
-  animation: wash-lean 1.1s ease-in-out infinite alternate;
-}
-@keyframes wash-lean { to { transform: translate(-50%, -82.23%) rotate(-.8deg); } }
 [data-bedroom='true'][data-night-away='true'] .pet-avatar { visibility: hidden; }
 [data-bedroom='true'][data-noodle-phase='discard'] .pet-avatar { transform: translate(-58%, -57%); }
 .bedroom-noodle-wrapper {
@@ -482,7 +480,7 @@ button:focus-visible { outline: 2px solid #554299; outline-offset: 2px; }
 }
 @media (prefers-reduced-motion: reduce) {
   #scene-image, #scene-overview-image, #bed-cover { transition: none; }
-  #wash-water, [data-camera='washroom'] .pet-avatar { animation: none !important; }
+  #wash-water { animation: none !important; }
 }
 [data-surface='wallpaper'][data-skin='none'] .view, [data-surface='room'][data-skin='none'] .view,
 [data-surface='wallpaper'][data-skin='none'][data-world-period] .view {

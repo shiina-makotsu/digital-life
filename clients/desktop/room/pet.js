@@ -228,6 +228,7 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
   let paused = true
   let props
   let transform
+  let roomLayout = false
 
   function load(name) {
     if (!images.has(name)) {
@@ -242,7 +243,7 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
   }
 
   function draw() {
-    const { sprite, clip } = current
+    const { sprite, clip, name } = current
     const [columns, rows] = clip.grid
     const index = clip.first + (clip.reverse ? clip.frames - cursor - 1 : cursor)
     const column = index % columns
@@ -254,13 +255,22 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
     const scale = clip.fill * Math.min(canvas.width / width, canvas.height / height)
     const drawnW = width * scale
     const drawnH = height * scale
+    const left = (canvas.width - drawnW) / 2
+    const top = 210.5 - clip.anchor * drawnH
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.save()
+    if (roomLayout) {
+      const placement = roomPosePlacement(name, cursor, width, height, clip)
+      ctx.translate(placement.x, placement.y)
+      ctx.scale(placement.scale / scale, placement.scale / scale)
+      ctx.translate(-left, -top)
+    }
+    ctx.save()
     if (transform) transform(ctx)
-    ctx.drawImage(sprite, x, y, width, height,
-      (canvas.width - drawnW) / 2, 210.5 - clip.anchor * drawnH, drawnW, drawnH)
+    ctx.drawImage(sprite, x, y, width, height, left, top, drawnW, drawnH)
     ctx.restore()
     if (props) props(ctx, cursor)
+    ctx.restore()
     canvas.dataset.frame = String(cursor)
   }
 
@@ -270,7 +280,7 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
   }
 
   function schedule() {
-    if (paused || !current || timer !== undefined) return
+    if (paused || !current || current.controlled || timer !== undefined) return
     if (current.clip.once && cursor === current.clip.frames - 1) return
     timer = setTimeout(() => {
       timer = undefined
@@ -280,9 +290,20 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
     }, current.clip.frameDurations?.[cursor] ?? current.clip.stepMs)
   }
 
-  async function select(name, { restart = false, still = false } = {}) {
-    if (!ctx || (!restart && selected?.name === name && selected.still === still)) return
-    const selection = { name, still }
+  function setFrame(frame) {
+    if (!current?.controlled || cursor === frame || frame < 0 || frame >= current.clip.frames) return
+    cursor = frame
+    draw()
+  }
+
+  async function select(name, { restart = false, still = false, frame } = {}) {
+    if (!ctx) return
+    const controlled = Number.isInteger(frame)
+    if (!restart && selected?.name === name && selected.still === still && selected.controlled === controlled) {
+      if (controlled) setFrame(frame)
+      return
+    }
+    const selection = { name, still, controlled }
     selected = selection
     stop()
     let active = petClips.has(name) ? name : 'idle'
@@ -296,8 +317,8 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
     if (selected !== selection) return
     stop()
     if (!sprite) return
-    current = { sprite, clip }
-    cursor = still ? clip.stillFrame ?? 0 : 0
+    current = { sprite, clip, name: active, controlled: controlled && active === name }
+    cursor = current.controlled ? Math.min(frame, clip.frames - 1) : still ? clip.stillFrame ?? 0 : 0
     draw()
     canvas.dataset.clip = active
     canvas.hidden = false
@@ -318,9 +339,13 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
     if (current) draw()
   }
 
+  function setRoomLayout(value) {
+    roomLayout = value
+  }
+
   function preload(...names) {
     for (const name of names) void load(petClips.get(name).asset)
   }
 
-  return { select, setPaused, setProps, preload }
+  return { select, setFrame, setPaused, setProps, setRoomLayout, preload }
 }
