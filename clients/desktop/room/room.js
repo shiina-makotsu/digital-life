@@ -62,7 +62,7 @@ function updateMotion(restart = false) {
   if (!sceneClip && !desktopFileClip && !preferredClip && !paused && canUseEverydayMotion(snapshot)) {
     const now = performance.now()
     const startDelay = 2400 - (now - quietSince)
-    if (now - quietSince > 19_000 && now >= nextStrollAt && strollBedroom(() => updateMotion(true))) {
+    if (now - quietSince > 19_000 && now >= nextStrollAt && strollBedroom(() => updateMotion(true), pet.setFrame)) {
       nextStrollAt = now + 70_000
       clip = sceneClip = 'walk'
     } else if (startDelay > 0) {
@@ -114,13 +114,14 @@ function updateMotion(restart = false) {
   const activityLabel = element('activity')
   const label = sceneCaption() || wash?.label || noodles?.label || displayedActivity
   if (activityLabel.textContent !== label) activityLabel.textContent = label
+  pet.setRoomLayout(root.dataset.bedroom === 'true')
   pet.setProps(noodles ? (ctx, cursor) => drawNoodleProps(ctx, noodles, {
     cursor,
     bedroom,
     progress: paused ? 0.7 : Math.max(0.08, Math.min(1, (currentWorldTime() - noodles.since) / 1600)),
   }) : clip === 'bed_desk_writing' ? drawDeskWriting : null,
   sleepPose?.roll ? (ctx) => rotateSleepingSprite(ctx, sleepPose.roll) : null)
-  const frame = pet.select(clip, { restart, still: staticFrame || Boolean(preferredClip && reducedMotion.matches) })
+  const frame = pet.select(clip, { restart, frame: sceneWalkFrame(), still: staticFrame || Boolean(preferredClip && reducedMotion.matches) })
   root.dataset.paused = String(paused)
   pet.setPaused(Boolean(paused))
   return frame
@@ -185,7 +186,7 @@ function show(value) {
   const canAnimateScene = !staticFrame && !document.hidden && !reducedMotion.matches
     && status === 'connected' && snapshot?.runtime_status === 'running'
   return Promise.all([
-    drawScene(projection, { animate: canAnimateScene, onMotion: () => updateMotion(true) }),
+    drawScene(projection, { animate: canAnimateScene, onMotion: () => updateMotion(true), onWalkFrame: pet.setFrame }),
     updateMotion(),
   ]).then(([ready]) => ready)
 }
