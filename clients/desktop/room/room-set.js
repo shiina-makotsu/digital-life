@@ -280,7 +280,7 @@ function startRoomSet(canvas, avatar, label) {
         const fixture = objects[grip.name]
         propArgs = [grip.name, fixture, state.placed?.[grip.name] || fixture]
       }
-      arms.push({ name, joint, propArgs })
+      arms.push({ name, joint, propArgs, holdsTowel: Boolean(item && held.name === 'towel') })
     }
     return { state, pose, arms, objects }
   }
@@ -298,12 +298,12 @@ function startRoomSet(canvas, avatar, label) {
     paintRoomRig(ctx, body, pose, 'lower', reflected)
     ctx.restore()
 
-    const paintArm = ({ name, joint, propArgs }) => {
+    const paintArm = ({ name, joint, propArgs, holdsTowel }) => {
       const side = pose.profile || pose.facing > 0 ? name : name === 'left' ? 'right' : 'left'
-      if (propArgs) prop(...propArgs, state, at)
+      if (propArgs && !holdsTowel) prop(...propArgs, state, at)
       paintHand(joint, false)
       paintRoomSleeve(ctx, body, joint, scale, side)
-      if (!propArgs) return
+      if (!propArgs || holdsTowel) return
       if (propArgs[0] !== 'towel') {
         const { x, y } = joint.contact
         ctx.save()
@@ -315,12 +315,21 @@ function startRoomSet(canvas, avatar, label) {
       }
       paintHand(joint, true)
     }
+    const paintArmLayer = layer => {
+      for (const arm of layer) paintArm(arm)
+      const holding = layer.find(arm => arm.holdsTowel)
+      if (holding) {
+        // The cloth hangs in front of the cuffs, with the pinching fingers over its hem.
+        prop(...holding.propArgs, state, at)
+        paintHand(holding.joint, true)
+      }
+    }
 
     const behind = ({ name }) => pose.rear ? !reflected : pose.profile && name !== pose.nearArm
-    for (const arm of arms) if (behind(arm)) paintArm(arm)
+    paintArmLayer(arms.filter(behind))
     paintRoomRig(ctx, body, pose, 'torso', reflected)
     paintRoomRig(ctx, body, pose, 'front', reflected)
-    for (const arm of arms) if (!behind(arm)) paintArm(arm)
+    paintArmLayer(arms.filter(arm => !behind(arm)))
     if (layout.camera === 'desk' && pose.seat >= .52 && objects.chairArm) {
       const arm = objects.chairArm
       sprite(arm.art, arm.x + (state.chairShift || 0), arm.y, arm.w, arm.h)

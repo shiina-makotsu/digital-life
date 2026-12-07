@@ -150,3 +150,23 @@ test('小洗脸巾在手指处固定，随姿势弯曲且维持布长', () => {
     }
   }
 })
+
+test('捏起洗脸巾时拢起指间布边，下摆保留宽度，松手后布边复原', () => {
+  const { towel } = props.bathroomSet
+  const grip = props.objectGrip(towel)
+  const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
+  const hanging = props.roomWashclothMesh(towel, 0, 200).vertices
+  const restWidth = distance(hanging[1][0], grip)
+  const hemWidth = distance(hanging.at(-1)[0], hanging.at(-1).at(-1))
+  for (const angle of [0, .52, .94]) {
+    for (const at of [0, 200, 440]) {
+      const posed = props.objectAtAnchor({ ...towel, angle }, towel.grip, grip)
+      const pinched = props.roomWashclothMesh(posed, 1, at, 1).vertices
+      const relaxed = props.roomWashclothMesh(posed, 0, at, 1).vertices
+      assert.ok(distance(pinched[1][1], grip) < 1e-8)
+      assert.ok(distance(pinched[1][0], grip) < restWidth * .2)
+      assert.ok(distance(pinched.at(-1)[0], pinched.at(-1).at(-1)) > hemWidth * .95)
+      assert.ok(relaxed.every((row, i) => row.every((point, j) => distance(point, hanging[i][j]) < 1e-8)))
+    }
+  }
+})

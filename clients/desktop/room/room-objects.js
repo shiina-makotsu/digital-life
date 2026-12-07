@@ -153,8 +153,10 @@ function roomWashclothMesh(pose, motion, at, wet = 0) {
   const vertices = rows.map((row, i) => {
     const center = centers[i], angle = bend(row)
     const gather = 1 - .38 * motion * Math.max(0, 1 - Math.abs(row - v) * 1.5) ** 2
+    // Draw the hem into the pinch and let it open back out below the fingers.
+    const pinch = 1 - .84 * motion * (1 - objectEase((row - v) / (.69 - v)))
     return columns.map(column => {
-      const across = column - u
+      const across = (column - u) * (column < u ? pinch : 1)
       const fold = Math.sin(column * 12 - row * 4 + at / 260)
       const length = across * pose.w * gather
       return objectPoint(center.x + Math.cos(angle) * length,
