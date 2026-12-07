@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter
+from render_sleepwear import BRA_VIEWS, trim
 
 ART = Path(__file__).resolve().parent
 SOURCES = ART / "sources"
@@ -19,15 +20,6 @@ FRONT_BODY = [
     (423,688),(385,675),(352,656),(331,632),(328,605),(341,573),(356,545),
     (365,524),(353,483),(344,460),(341,430),(347,401),(349,377),(341,353),
     (350,340),(371,334),(389,330),(396,320),
-]
-FRONT_BRA = [
-    (364,333),(379,330),(383,345),(376,365),(373,383),(391,385),(404,399),
-    (421,419),(435,404),(451,392),(478,384),(472,359),(467,337),(482,332),
-    (488,352),(493,379),(508,405),(518,419),(514,438),(507,463),(492,463),
-    (480,502),(480,527),(491,549),(500,567),(507,588),(493,581),(475,568),
-    (458,552),(448,535),(438,503),(425,468),(411,488),(399,521),(383,548),
-    (365,567),(344,583),(332,591),(338,570),(352,549),(356,523),(356,500),
-    (350,467),(337,456),(332,424),(337,413),(349,397),(355,377),(360,348),
 ]
 FRONT_BRIEFS = [
     (333,572),(358,581),(399,587),(419,585),(450,588),(488,580),(506,575),
@@ -70,14 +62,6 @@ SIDE_BODY = [
     (486,539),(449,549),(412,547),(397,527),(389,505),(391,474),(403,447),
     (416,421),(425,392),(418,365),(411,342),(403,326),(398,299),(402,269),
     (409,244),(419,223),
-]
-SIDE_BRA = [
-    (414,236),(431,229),(447,231),(458,243),(469,261),(478,277),(504,280),
-    (522,299),(523,322),(508,344),(502,365),(494,394),(492,417),(499,440),
-    (493,450),(485,433),(476,443),(469,462),(460,442),(456,424),(443,414),
-    (431,405),(419,414),(422,392),(420,367),(411,340),(402,327),(404,312),
-    (418,331),(431,330),(444,317),(455,296),(454,278),(445,255),(434,241),
-    (421,243),(409,258),
 ]
 SIDE_BRIEFS = [
     (395,451),(413,451),(441,449),(470,450),(496,454),(508,462),(512,481),
@@ -259,6 +243,17 @@ def extract(source, contours, box):
     alpha = contour_mask(source.size, contours).crop(box)
     image.putalpha(ImageChops.multiply(alpha, image.getchannel("A")))
     return image
+
+
+def fit_short_bra(underwear, view, body_box, placement):
+    """Fit the approved straps, cups, short band and charm to the torso."""
+    torso_left, torso_top, torso_right, torso_bottom = body_box
+    left, top, right, bottom = placement
+    bra = trim(underwear, BRA_VIEWS[view], flip=view == 1)
+    bra = bra.crop(bra.getbbox()).resize((right - left, bottom - top), Image.Resampling.LANCZOS)
+    fitted = Image.new("RGBA", (torso_right - torso_left, torso_bottom - torso_top))
+    fitted.paste(bra, (left - torso_left, top - torso_top))
+    return fitted
 
 
 def resize_piece(atlas, name, image, box, plane, *, skirt=False):
@@ -657,6 +652,7 @@ def add_limbs(atlas, arms, legs):
 
 def main():
     front = rgba("makotsu-fitted-underwear.webp")
+    underwear = rgba("makotsu-intimates.webp")
     sleepdress = rgba("makotsu-fitted-sleepdress.webp")
     profile = rgba("makotsu-fitted-profile.webp")
     arms = clear_surrounding_alpha(rgba("makotsu-nightwear-arms.webp"))
@@ -707,28 +703,15 @@ def main():
         side_plane,
         side_partitions,
     )
-    pendant = [
-        (396, 336),
-        (402, 336),
-        (420, 375),
-        (430, 375),
-        (445, 335),
-        (450, 336),
-        (434, 377),
-        (440, 390),
-        (434, 407),
-        (417, 409),
-        (408, 399),
-        (409, 386),
-        (416, 379),
-    ]
-    bra = garment(
-        front,
-        [FRONT_BRA, pendant],
+    # The original bra band ends at the ribcage. The placement includes
+    # the tassel below the hem and shares the body's upright bind coordinates.
+    resize_piece(
+        atlas,
+        "frontBra",
+        fit_short_bra(underwear, 0, front_box, (330, 327, 520, 493)),
         front_box,
-        [[(409, 381), (434, 378), (441, 391), (433, 405), (413, 404), (407, 393)]],
+        front_plane,
     )
-    resize_piece(atlas, "frontBra", bra, front_box, front_plane)
     resize_piece(
         atlas,
         "frontBriefs",
@@ -741,7 +724,13 @@ def main():
         front_box,
         front_plane,
     )
-    resize_piece(atlas, "sideBra", garment(profile, [SIDE_BRA], side_box), side_box, side_plane)
+    resize_piece(
+        atlas,
+        "sideBra",
+        fit_short_bra(underwear, 1, side_box, (401, 229, 524, 376)),
+        side_box,
+        side_plane,
+    )
     resize_piece(
         atlas, "sideBriefs", garment(profile, [SIDE_BRIEFS], side_box), side_box, side_plane
     )
