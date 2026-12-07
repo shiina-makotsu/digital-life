@@ -4,7 +4,9 @@ import { test } from 'node:test'
 import vm from 'node:vm'
 
 const source = readFileSync(new URL('../room/pet.js', import.meta.url), 'utf8')
-const pet = vm.runInNewContext(`${source}\n;({ firstEditionPet, petClipFor, petClips, everydayMotions, everydayMotionAt, canUseEverydayMotion, sleepMotionAt })`)
+const smooth = readFileSync(new URL('../room/motion-frames.js', import.meta.url), 'utf8')
+const pet = vm.runInNewContext(`${smooth}\n${source}\n;({ firstEditionPet, petClipFor, petClips, smoothPetClips,
+  everydayMotions, everydayMotionAt, canUseEverydayMotion, sleepMotionAt, petFrameEnds, petFrameAt })`)
 
 test('Makotsu defaults to the front-facing eight-frame idle', () => {
   assert.equal(pet.firstEditionPet, 'Makotsu')
@@ -42,8 +44,8 @@ test('ambient poses preserve front idle and use a single deterministic sequence 
   const windowStart = 26000 * 14
   assert.equal(pet.everydayMotionAt(windowStart).clip, 'idle')
   assert.equal(pet.everydayMotionAt(windowStart + 10500).clip, 'sit_down')
-  assert.equal(pet.everydayMotionAt(windowStart + 11330).clip, 'chair_rest')
-  assert.equal(pet.everydayMotionAt(windowStart + 20730).clip, 'rise_from_chair')
+  assert.equal(pet.everydayMotionAt(windowStart + 11960).clip, 'chair_rest')
+  assert.equal(pet.everydayMotionAt(windowStart + 21360).clip, 'rise_from_chair')
   assert.equal(pet.everydayMotionAt(windowStart + 25800).clip, 'idle')
   assert.equal(pet.everydayMotionAt(windowStart + 26000 * 4 + 11000).clip, 'prone_rest')
   assert.equal(pet.canUseEverydayMotion({ sleep_phase: 'awake', activity: null }), true)
@@ -53,6 +55,30 @@ test('ambient poses preserve front idle and use a single deterministic sequence 
   assert.equal(pet.everydayMotions.size, 22)
   assert.equal(pet.petClips.get('rise_from_squat').reverse, true)
   assert.ok(readFileSync(new URL('../room/assets/makotsu/postures.png', import.meta.url)).length > 8)
+})
+
+test('每个动作使用自己的补帧节奏，显示刷新率不改变动作总时长', () => {
+  const { smoothPetClips, petFrameEnds, petFrameAt } = pet
+  for (const id of pet.petClips.keys()) {
+    const clip = smoothPetClips[id]
+    const original = pet.petClips.get(id)
+    if (id === 'walk') {
+      assert.equal(clip.asset,'makotsu_walk.png')
+      assert.deepEqual(Array.from(clip.poses),[0,1,2,3,4,5,6,7])
+      assert.equal(clip.frameDurations.length,original.frames)
+      assert.equal(petFrameEnds(clip.frameDurations).at(-1),880)
+    } else assert.ok(clip.frameDurations.length > original.frames,id)
+    assert.ok(clip.frameDurations.every(ms => ms >= 20), id)
+    assert.equal(clip.poses.length, clip.frameDurations.length, id)
+  }
+  assert.equal(smoothPetClips.bed_sleep.fps, 12)
+  assert.equal(smoothPetClips.bed_upright.fps, 24)
+  assert.equal(smoothPetClips.wash_brush.fps, 36)
+  const ends = petFrameEnds(smoothPetClips.wash_brush.frameDurations)
+  assert.equal(ends.at(-1), 500)
+  assert.equal(petFrameAt(ends, 500, false), 0)
+  assert.equal(petFrameAt(ends, 500, true), ends.length - 1)
+  assert.equal(petFrameAt(ends, 2040, false), 1)
 })
 
 test('睡眠时先静卧，再翻身裹被子，辗转后重新躺稳', () => {

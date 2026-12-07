@@ -6,10 +6,16 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
   <title>数字生命 · 房间</title>
   <link rel="stylesheet" href="room.css">
+  <script src="motion-frames.js" defer></script>
   <script src="pet.js" defer></script>
   <script src="noodles.js" defer></script>
   <script src="activity-labels.js" defer></script>
   <script src="room-motion.js" defer></script>
+  <script src="room-objects.js" defer></script>
+  <script src="room-arm.js" defer></script>
+  <script src="room-rig-parts.js" defer></script>
+  <script src="room-actor.js" defer></script>
+  <script src="room-set.js" defer></script>
   <script src="scenes.js" defer></script>
   <script src="room.js" defer></script>
 </head>
@@ -30,22 +36,16 @@
           <img id="scene-image" alt="" hidden>
           <div id="bed-contact" aria-hidden="true" hidden></div>
           <div id="foot-contact" aria-hidden="true" hidden></div>
-          <div id="wash-water" aria-hidden="true" hidden></div>
+          <canvas id="room-set" width="1672" height="941" aria-hidden="true" hidden></canvas>
           <div id="scene-monitors" class="scene-monitors" hidden>
             <span></span><span></span>
             <div id="scene-screen" class="scene-screen" hidden></div>
-          </div>
-          <div id="bedroom-fixtures" class="bedroom-fixtures" hidden>
-            <i class="bedroom-kettle"></i><i class="bedroom-bin"></i><i class="bedroom-noodle-wrapper"></i>
           </div>
         </div>
       </div>
       <div class="desktop-preview-dock" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <div class="resident" aria-hidden="true"><span class="expression"></span></div>
       <canvas id="pet-avatar" class="pet-avatar" width="256" height="256" role="img" aria-label="Makotsu" hidden></canvas>
-      <div id="bed-cover-viewport" aria-hidden="true" hidden>
-        <canvas id="bed-cover" width="341" height="174"></canvas>
-      </div>
       <button type="button" id="scene-overview" class="scene-overview" aria-pressed="false" hidden>
         <img id="scene-overview-image" alt="">
         <span id="scene-overview-monitors" class="scene-monitors" aria-hidden="true" hidden><i></i><i></i></span>
@@ -66,6 +66,8 @@
     <footer>
       <span id="runtime"></span>
       <button id="open-room" type="button">打开房间</button>
+      <button id="room-arrange" type="button" aria-pressed="false" hidden>摆放物品</button>
+      <button id="room-arrange-reset" type="button" hidden>恢复摆放</button>
       <div id="pet-controls"><button id="open-chat" type="button" hidden>聊天演练</button><button id="show-pet" type="button">显示桌宠</button><button id="hide-pet" type="button">隐藏桌宠</button></div>
     </footer>
     <p id="notice" hidden></p>

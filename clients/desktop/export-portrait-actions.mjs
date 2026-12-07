@@ -3,6 +3,7 @@ import {readFile, writeFile} from 'node:fs/promises'
 import {runInNewContext} from 'node:vm'
 
 const player = await readFile(new URL('room/pet.js', import.meta.url), 'utf8')
+const motion = await readFile(new URL('room/motion-frames.js', import.meta.url), 'utf8')
 const labels = {
   idle: '正面待机', walk: '走路', reading: '看书', writing: '写字', crafting: '做手工',
   computer: '用电脑', pouring: '倒茶', cooking: '做饭', drinking: '喝茶', eating: '吃东西',
@@ -13,12 +14,21 @@ const labels = {
   bed_desk_computer: '卧室里用电脑', bed_desk_eating: '卧室里用餐',
   bed_desk_drinking: '卧室里喝水', bed_desk_reading: '卧室里看书', bed_desk_writing: '卧室里写字',
 }
-const data = runInNewContext(player + `
-  JSON.stringify([...petClips].map(([id, clip]) => ({
-    id, name: everydayMotions.get(id) || labels[id], asset: clip.asset,
-    grid: clip.grid, first: clip.first, edges: clip.edges, reverse: clip.reverse,
-    durations: clip.frameDurations || Array(clip.frames).fill(clip.stepMs),
-  })), null, 2) + '\\n'
+const data = runInNewContext(motion + player + `
+  JSON.stringify([...petClips].map(([id]) => {
+    const clip = smoothPetClips[id]
+    let time = 0
+    let previous = 0
+    const durations = clip.frameDurations.map(ms => {
+      time += ms
+      const boundary = Math.round(time / 10) * 10
+      const delay = boundary - previous
+      previous = boundary
+      return delay
+    })
+    return {id, name: everydayMotions.get(id) || labels[id], asset: clip.asset, grid: clip.grid,
+      first: 0, durations}
+  }), null, 2) + '\\n'
 `, {labels})
 const output = new URL('../../src/digital_life/api/monitor_assets/makotsu-actions.json', import.meta.url)
 if (process.argv.includes('--check')) {

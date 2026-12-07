@@ -30,8 +30,8 @@ const petClips = new Map([
     frameDurations: [1600, 500, 500, 700, 65, 85, 70, 580], fill: 0.66, anchor: 0.977,
   }],
   ['walk', {
-    asset: 'makotsu_walk.png', grid: [4, 3], first: 0, frames: 12,
-    stepMs: 90, fill: 1, anchor: 210.5 / 256,
+    asset: 'makotsu_walk.png', grid: [4, 3], first: 0, frames: 8,
+    stepMs: 110, fill: 1, anchor: 210.5 / 256,
   }],
   ['bed_sleep', {
     asset: 'bedroom-poses.webp', grid: [4, 2], first: 0, frames: 4,
@@ -135,7 +135,8 @@ function everydayMotionAt(worldTimeMs) {
   offset -= quietStillTime
   for (const clip of quietMotions[motionIndex]) {
     const animation = petClips.get(clip)
-    const duration = animation.once ? animation.frameDurations.reduce((total, ms) => total + ms, 0) : 9400
+    const durations = smoothPetClips[clip]?.frameDurations || animation.frameDurations
+    const duration = animation.once ? durations.reduce((total, ms) => total + ms, 0) : 9400
     if (offset < duration) return { clip, until: duration - offset }
     offset -= duration
   }
@@ -203,7 +204,7 @@ function sleepMotionAt(elapsed, still = false) {
       name,
       roll: direction * roll,
       pull: name === 'rest' ? 0 : name === 'wrapped' ? 1 : name === 'turn' ? settled : 1 - settled,
-      until: moving ? Math.min(65, duration - offset) : duration - offset,
+      until: moving ? Math.min(1000 / 24, duration - offset) : duration - offset,
     }
   }
 }
@@ -218,6 +219,18 @@ function canUseEverydayMotion(snapshot) {
   return snapshot?.sleep_phase === 'awake' && snapshot.activity?.status !== 'running'
 }
 
+function petFrameEnds(durations) {
+  let elapsed = 0
+  return durations.map(duration => elapsed += duration)
+}
+
+function petFrameAt(ends, elapsed, once) {
+  const total = ends.at(-1)
+  const time = once ? elapsed : elapsed % total
+  const next = ends.findIndex(end => time < end)
+  return next === -1 ? ends.length - 1 : next
+}
+
 function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) {
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
   const images = new Map()
@@ -225,74 +238,111 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
   let current
   let cursor = 0
   let timer
+  let paint
+  let startedAt
+  let pausedAt
   let paused = true
   let props
   let transform
   let roomLayout = false
+  let walkFoot
 
   function load(name) {
-    if (!images.has(name)) {
-      images.set(name, (async () => {
+    let image = images.get(name)
+    if (image) images.delete(name)
+    else {
+      image = (async () => {
         const sprite = new Image()
         sprite.src = await spriteUrl(name)
         await sprite.decode()
         return sprite
-      })().catch(() => null))
+      })().catch(() => null)
     }
-    return images.get(name)
+    images.set(name, image)
+    if (images.size > 7) images.delete(images.keys().next().value)
+    return image
   }
 
   function draw() {
-    const { sprite, clip, name } = current
+    const { sprite, clip, name, base } = current
     const [columns, rows] = clip.grid
-    const index = clip.first + (clip.reverse ? clip.frames - cursor - 1 : cursor)
+    const frames = current.ends.length
+    const index = (clip.first || 0) + (clip.reverse ? frames - cursor - 1 : cursor)
     const column = index % columns
     const row = Math.floor(index / columns)
     const x = Math.round(column * sprite.naturalWidth / columns)
     const y = clip.edges?.[row] ?? Math.round(row * sprite.naturalHeight / rows)
     const width = Math.round((column + 1) * sprite.naturalWidth / columns) - x
     const height = (clip.edges?.[row + 1] ?? Math.round((row + 1) * sprite.naturalHeight / rows)) - y
-    const scale = clip.fill * Math.min(canvas.width / width, canvas.height / height)
-    const drawnW = width * scale
-    const drawnH = height * scale
+    if (clip === roomWalkClip && roomLayout) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      const foot = { x:128+(walkFoot?.x||0), y:210.5+(walkFoot?.y||0) }
+      paintRoomWalkFrame(ctx,sprite,roomWalkPlacement(cursor,foot,roomActorHeight/roomPoseRig.walk.stature))
+      canvas.dataset.frame = String(cursor)
+      return
+    }
+    const [keyWidth, keyHeight] = clip.originalSize || [width, height]
+    const scale = base.fill * Math.min(canvas.width / keyWidth, canvas.height / keyHeight)
+    const drawnW = keyWidth * scale
+    const drawnH = keyHeight * scale
     const left = (canvas.width - drawnW) / 2
-    const top = 210.5 - clip.anchor * drawnH
+    const top = 210.5 - base.anchor * drawnH
+    const pose = clip.poses?.[cursor] ?? cursor
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.save()
-    if (roomLayout) {
-      const placement = roomPosePlacement(name, cursor, width, height, clip)
+    if (roomLayout && !clip.roomPlacement) {
+      const placement = roomPosePlacement(clip.roomPose ?? name, pose, keyWidth, keyHeight, base)
       ctx.translate(placement.x, placement.y)
       ctx.scale(placement.scale / scale, placement.scale / scale)
       ctx.translate(-left, -top)
     }
     ctx.save()
     if (transform) transform(ctx)
-    ctx.drawImage(sprite, x, y, width, height, left, top, drawnW, drawnH)
+    if (clip.originalSize) {
+      ctx.drawImage(sprite, x, y, width, height, 0, 0, canvas.width, canvas.height)
+    } else {
+      ctx.drawImage(sprite, x, y, width, height, left, top, drawnW, drawnH)
+    }
     ctx.restore()
-    if (props) props(ctx, cursor)
+    if (props) props(ctx, pose)
     ctx.restore()
     canvas.dataset.frame = String(cursor)
   }
 
   function stop() {
     clearTimeout(timer)
+    cancelAnimationFrame(paint)
     timer = undefined
+    paint = undefined
   }
 
   function schedule() {
-    if (paused || !current || current.controlled || timer !== undefined) return
-    if (current.clip.once && cursor === current.clip.frames - 1) return
+    if (paused || !current || current.still || current.controlled || timer !== undefined || paint !== undefined) return
+    const { clip, ends } = current
+    if (clip.once && cursor === ends.length - 1) return
+    const elapsed = Math.max(0, performance.now() - startedAt)
+    const local = clip.once ? elapsed : elapsed % ends.at(-1)
+    const delay = Math.max(0, ends[cursor] - local - 12)
     timer = setTimeout(() => {
       timer = undefined
-      cursor = (cursor + 1) % current.clip.frames
-      draw()
-      schedule()
-    }, current.clip.frameDurations?.[cursor] ?? current.clip.stepMs)
+      paint = requestAnimationFrame(now => {
+        paint = undefined
+        const next = petFrameAt(ends, Math.max(0, now - startedAt), clip.once)
+        if (next !== cursor) {
+          cursor = next
+          draw()
+        }
+        schedule()
+      })
+    }, delay)
   }
 
-  function setFrame(frame) {
-    if (!current?.controlled || cursor === frame || frame < 0 || frame >= current.clip.frames) return
-    cursor = frame
+  function setFrame(frame, foot) {
+    if (!current?.controlled) return
+    const next = Math.min(frame, current.ends.length - 1)
+    if (next < 0 || (cursor === next && !foot)) return
+    cursor = next
+    walkFoot = foot
     draw()
   }
 
@@ -307,18 +357,28 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
     selected = selection
     stop()
     let active = petClips.has(name) ? name : 'idle'
-    let clip = petClips.get(active)
+    let base = active === 'walk' && roomLayout && controlled ? roomWalkClip : petClips.get(active)
+    let clip = base === roomWalkClip || still ? base : smoothPetClips[active] || base
     let sprite = await load(clip.asset)
+    if (!sprite && clip !== base) {
+      clip = base
+      sprite = await load(clip.asset)
+    }
     if (!sprite && active !== 'idle') {
       active = 'idle'
-      clip = petClips.get(active)
+      clip = base = petClips.get(active)
       sprite = await load(clip.asset)
     }
     if (selected !== selection) return
     stop()
     if (!sprite) return
-    current = { sprite, clip, name: active, controlled: controlled && active === name }
-    cursor = current.controlled ? Math.min(frame, clip.frames - 1) : still ? clip.stillFrame ?? 0 : 0
+    const durations = clip.frameDurations || Array(clip.frames).fill(clip.stepMs)
+    const ends = petFrameEnds(durations)
+    current = { sprite, clip, base, ends, still, name: active, controlled: controlled && active === name }
+    walkFoot = undefined
+    cursor = current.controlled ? Math.min(frame, ends.length - 1) : still ? clip.stillFrame ?? 0 : 0
+    startedAt = performance.now()
+    pausedAt = startedAt
     draw()
     canvas.dataset.clip = active
     canvas.hidden = false
@@ -329,8 +389,13 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
   function setPaused(value) {
     if (paused === value) return
     paused = value
-    if (paused) stop()
-    else schedule()
+    if (paused) {
+      pausedAt = performance.now()
+      stop()
+    } else {
+      startedAt += performance.now() - pausedAt
+      schedule()
+    }
   }
 
   function setProps(drawProps, spriteTransform) {
@@ -344,7 +409,7 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
   }
 
   function preload(...names) {
-    for (const name of names) void load(petClips.get(name).asset)
+    for (const name of names) void load((smoothPetClips[name] || petClips.get(name)).asset)
   }
 
   return { select, setFrame, setPaused, setProps, setRoomLayout, preload }

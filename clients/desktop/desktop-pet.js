@@ -10,7 +10,8 @@ const sprites = new Set([
 
 export function startDesktopPet({ action, windows, roomPath, isLocked, isClickThrough }) {
   action('room:read-sprite', async (name, surface) => {
-    if (surface !== 'desktop' || typeof name !== 'string' || !sprites.has(name)) throw new Error('invalid_sprite')
+    if (surface !== 'desktop' || typeof name !== 'string'
+      || (!sprites.has(name) && !/^motion-[a-z_]{1,32}\.webp$/.test(name))) throw new Error('invalid_sprite')
     // 通过固定清单读取图集，供透明像素命中判断。
     const asset = await readFile(join(dirname(roomPath), 'assets', 'makotsu', name))
     return `data:image/${name.endsWith('.webp') ? 'webp' : 'png'};base64,${asset.toString('base64')}`

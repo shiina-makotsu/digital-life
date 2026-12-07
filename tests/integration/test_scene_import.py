@@ -157,6 +157,8 @@ def test_builtin_bedroom_shared_light_power_camera_and_activity(database):
             ("bedroom-desk", (1254, 1254)),
             ("bed-rise", (1254, 1254)),
             ("washroom", (1254, 1254)),
+            ("room-walk", (1536, 768)),
+            ("motion-wash_brush", (2048, 768)),
         ):
             asset = client.get(f"/console/scene/assets/makotsu/{sprite}.webp")
             assert asset.status_code == 200 and asset.headers["content-type"] == "image/webp"

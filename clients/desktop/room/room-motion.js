@@ -2,16 +2,16 @@
 const bedroomFloor = {
   center: { x: 51, y: 81 },
   rest: { x: 68.5, y: 74.4 },
-  desk: { x: 41, y: 77.5 },
-  counter: { x: 33, y: 85.5 },
-  door: { x: 11, y: 96 },
+  desk: { x: 39, y: 85 },
+  counter: { x: 39, y: 85 },
+  door: { x: 24.7, y: 95.6 },
   window: { x: 54, y: 64 },
 }
 const bedroomAisles = {
   rest: [{ x: 60, y: 79 }],
-  desk: [{ x: 45, y: 80 }],
-  counter: [{ x: 41, y: 86 }],
-  door: [{ x: 39, y: 91 }, { x: 26, y: 96 }],
+  desk: [{ x: 44, y: 87 }],
+  counter: [{ x: 44, y: 87 }],
+  door: [{ x: 39, y: 93 }, { x: 31, y: 94.5 }],
 }
 
 function bedroomPath(from, to) {
@@ -24,13 +24,80 @@ function bedroomPath(from, to) {
 
 const roomActorHeight = 170
 const roomActorScreenHeight = 0.40
+// Match the standing height to the furniture and floor in each camera plate.
+const roomCameraProjection = {
+  full: { horizon: 339, floor: 866, stature: 555 },
+  bed: { horizon: 350, floor: 801, stature: 514 },
+  desk: { horizon: 369, floor: 880, stature: 636 },
+  washroom: { horizon: 565, floor: 851, stature: 447 },
+}
+
+function roomScaleAt(camera, floor, x = 705) {
+  const lens = roomCameraProjection[camera]
+  if (!lens) return 941 * roomActorScreenHeight / 570
+  const depth = Math.max(.55, Math.min(1.24, (floor - lens.horizon) / (lens.floor - lens.horizon)))
+  // The illustrated bathroom has two reference planes: the recessed vanity
+  // and the close door jamb. Blend their measured standing scales in between.
+  const doorApproach = camera === 'washroom' ? roomWalkEase((x - 705) / (1442 - 705)) : 0
+  return (lens.stature + 165 * doorApproach) * depth / 570
+}
+
+const bathDoorOpening = [[1533,59],[1618,0],[1672,0],[1672,941],[1546,868],[1533,833]]
+const bathDoorHinge = 1545
+
+function roomDoorPoint(x, y, open) {
+  const turn = open * 1.36, offset = x - bathDoorHinge
+  const depth = 760 / (760 + offset * Math.sin(turn) * 1.32)
+  const horizon = 515
+  return { x: bathDoorHinge + offset * Math.cos(turn) * depth, y:horizon + (y - horizon) * depth }
+}
+
+function roomDoorHandle(open, latch) {
+  return roomDoorLeverPoint(-28,2,open,latch)
+}
+
+function roomDoorLeverPoint(x,y,open,latch) {
+  const angle=-.32*latch, c=Math.cos(angle), s=Math.sin(angle)
+  return roomDoorPoint(1625+x*c-y*s,478+x*s+y*c,open)
+}
+const roomFloorDepth = .62
 const roomStepDuration = 440
+const roomWalkFramesPerStep = 4
+const roomWalkClip = {
+  asset: 'makotsu_walk.png', grid: [4, 3], first: 0, frames: roomWalkFramesPerStep * 2,
+  fill: 1, anchor: 210.5 / 256, roomPose: 'walk', stepMs: roomStepDuration / roomWalkFramesPerStep,
+}
+
+function blendRoomPoint(a, b, t) {
+  if (t===0) return a
+  if (t===1) return b
+  return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }
+}
+
+function roundRoomCorners(origin, waypoints) {
+  const route = [origin, ...waypoints].filter((point, i, all) => !i
+    || point.x !== all[i - 1].x || point.y !== all[i - 1].y)
+  const rounded = []
+  for (let i = 1; i < route.length - 1; i++) {
+    const corner = route[i]
+    const into = blendRoomPoint(corner, route[i - 1], 0.22)
+    const out = blendRoomPoint(corner, route[i + 1], 0.22)
+    for (let div = 0; div <= 6; div++) {
+      const t = div / 6
+      rounded.push(blendRoomPoint(blendRoomPoint(into, corner, t), blendRoomPoint(corner, out, t), t))
+    }
+  }
+  if (route.length > 1) rounded.push(route.at(-1))
+  return rounded
+}
 
 // 西服侧向图集前两行是一对交替步。坐标是每一帧实际承担重量的鞋底。
 const roomWalkContact = [
   [165, 210], [134.5, 211], [129, 211], [126.5, 211],
   [162, 206], [150.5, 210], [125.5, 210], [128.5, 210],
 ]
+// Head inclination traced from the two alternating steps in the source art.
+const roomWalkLeans = [.045, .026, .041, .067, .075, .054, .037, .044]
 const roomPoseRig = {
   idle: { stature: 424, contacts: [[222, 434], [222, 434], [222, 434], [222, 434],
     [222, 433], [222, 433], [222, 432], [222, 433]] },
@@ -48,8 +115,9 @@ const roomPoseRig = {
 }
 const roomDeskRig = { stature: 409, contact: [174, 212] }
 
-function roomAvatarWidth(height) {
-  return height * roomActorScreenHeight * 256 / roomActorHeight
+function roomAvatarWidth(height, camera, floor, x) {
+  const stature = roomScaleAt(camera, floor, x) * 570 * height / 941
+  return stature * 256 / roomActorHeight
 }
 
 function roomPosePlacement(name, frame, width, height, clip) {
@@ -59,14 +127,14 @@ function roomPosePlacement(name, frame, width, height, clip) {
   return { x: 128 - x * scale, y: 210.5 - y * scale, scale }
 }
 
-function planRoomWalk(origin, waypoints, ratio) {
+function planRoomWalk(origin, waypoints, ratio, camera) {
   const segments = []
   let current = origin
   let length = 0
-  for (const end of waypoints) {
+  for (const end of roundRoomCorners(origin, waypoints)) {
     const dx = end.x - current.x
     const dy = end.y - current.y
-    const distance = Math.hypot(dx, dy * ratio)
+    const distance = Math.hypot(dx, dy * ratio / roomFloorDepth)
     if (distance) segments.push({ start: current, dx, dy, begin: length, distance })
     length += distance
     current = end
@@ -74,46 +142,108 @@ function planRoomWalk(origin, waypoints, ratio) {
   // 每次换脚的距离来自图集的鞋底行程，再均分这段路程，避免抵达时补滑一截。
   const stance = ((roomWalkContact[0][0] - roomWalkContact[3][0])
     + (roomWalkContact[4][0] - roomWalkContact[7][0])) / 2
-  const stride = stance * roomActorScreenHeight * ratio * 100 / roomPoseRig.walk.stature
-  const steps = length ? Math.max(1, Math.round(length / stride)) : 0
-  return { segments, length, steps, end: current }
+  const midFloor = (origin.y + current.y) * 941 / 200
+  const stature = roomScaleAt(camera, midFloor, (origin.x + current.x) * 1672 / 200) * 570
+  const stride = .75 * stance * stature / 941 * ratio * 100 / roomPoseRig.walk.stature
+  const steps = length ? Math.max(2, Math.round(length / stride)) : 0
+  return { segments, length, steps, start:origin, end:current, ratio, camera }
 }
 
-function sampleRoomWalk(plan, elapsed, direction, firstStep) {
-  const step = Math.floor(elapsed / roomStepDuration)
-  if (step >= plan.steps) return null
-  const phase = Math.min(3, Math.floor((elapsed % roomStepDuration) * 4 / roomStepDuration))
-  const frame = ((firstStep + step) % 2) * 4 + phase
-  // 跨步帧的前脚在身体前方，落点取这一脚的前段，避免起步时身体先后退。
-  const distance = plan.length * (step + 0.82) / plan.steps
-  const segment = plan.segments.find(({ begin, distance: span }) => distance < begin + span)
-  const progress = (distance - segment.begin) / segment.distance
+function roomPointAlong(plan, fraction) {
+  const distance = plan.length * fraction
+  const segment = plan.segments.find(({ begin, distance: span }) => distance < begin + span) || plan.segments.at(-1)
+  const endpoint={x:segment.start.x+segment.dx,y:segment.start.y+segment.dy}
   return {
-    frame,
-    step,
-    direction: Math.abs(segment.dx) > 0.2 ? Math.sign(segment.dx) : direction,
-    point: { x: segment.start.x + segment.dx * progress, y: segment.start.y + segment.dy * progress },
+    point:fraction>=1 ? plan.end : blendRoomPoint(segment.start,endpoint,(distance-segment.begin)/segment.distance),
+    dx: segment.dx, dy: segment.dy,
+    distance: segment.distance,
   }
 }
 
-const bedExitFrames = [
-  {
-    clip: 'bed_raise', label: '撑起上身', hold: 530, cover: { roll: 0, pull: 0.2, lift: 0.55 },
-    bed: { x: 44, y: 65 }, full: { x: 74.1, y: 52.7 },
-  },
-  {
-    clip: 'bed_sitting', label: '坐到床沿', hold: 610,
-    bed: { x: 44, y: 83.3 }, full: bedroomFloor.rest,
-  },
-  {
-    clip: 'bed_pushing', label: '双脚落地', hold: 430,
-    bed: { x: 47.2, y: 85.1 }, full: bedroomFloor.rest,
-  },
-  {
-    clip: 'bed_upright', label: '站起身', hold: 410,
-    bed: { x: 47.2, y: 85.1 }, full: bedroomFloor.rest,
-  },
-]
+function roomWalkEase(value) {
+  const t = Math.max(0,Math.min(1,value))
+  return t*t*t*(10+t*(-15+6*t))
+}
+
+function roomWalkHeadLean(cycle) {
+  const frames = roomWalkLeans.length
+  const index = Math.floor(cycle * roomWalkFramesPerStep)
+  const t = cycle * roomWalkFramesPerStep-index
+  const key = offset=>roomWalkLeans[(index+offset+frames)%frames]
+  const [p,a,b,n] = [-1,0,1,2].map(key)
+  const v=(b-p)/2, w=(n-a)/2
+  return a+t*(v+t*(3*(b-a)-2*v-w+t*(2*(a-b)+v+w)))
+}
+
+function roomWalkSoles(point, plan, facing) {
+  const scale=roomScaleAt(plan.camera,point.y*9.41,point.x*16.72)
+  return [-1,1].map(side=>({
+    x:point.x+side*facing*12*scale*plan.ratio/9.41,
+    y:point.y+side*10*scale/9.41,
+  }))
+}
+
+function roomWalkStepPoint(plan, index, foot, direction, ends) {
+  if (index < 0) return ends.start[foot]
+  if (index >= plan.steps-2) return ends.end[foot]
+  const track=roomPointAlong(plan,(index+1.21)/plan.steps)
+  const facing = Math.abs(track.dx/track.distance)>.25 ? Math.sign(track.dx) : direction
+  return roomWalkSoles(track.point,plan,facing)[foot]
+}
+
+function sampleRoomWalk(plan, elapsed, direction, firstStep=0, stops={}) {
+  if (!plan.steps || elapsed > plan.steps * roomStepDuration) return null
+  const time = Math.max(0,elapsed/(plan.steps*roomStepDuration))
+  const ramp = Math.min(0.12, 0.48 / plan.steps)
+  const area = t => t < ramp ? t * t / (2 * ramp) : t - ramp / 2
+  const progress = (time < 1 - ramp ? area(time) : 1 - ramp - area(1 - time)) / (1 - ramp)
+  const cycle = progress * plan.steps
+  const step = Math.min(plan.steps-1,Math.floor(cycle))
+  const phase = cycle - step
+  const moving = (firstStep+step)%2
+  const authoredCycle = (firstStep%2+cycle)%2
+  const frame = Math.floor(authoredCycle * roomWalkFramesPerStep)
+  const travel = roomPointAlong(plan, progress)
+  const stance = roomPointAlong(plan, (step + .57) / plan.steps)
+  const facing = Math.abs(stance.dx/stance.distance)>.25 ? Math.sign(stance.dx) : direction
+  const endTrack=roomPointAlong(plan,1)
+  const facingAtEnd = stops.facing || (Math.abs(endTrack.dx/endTrack.distance)>.25 ? Math.sign(endTrack.dx) : direction)
+  const ends={start:stops.start||roomWalkSoles(plan.start,plan,direction),end:stops.end||roomWalkSoles(plan.end,plan,facingAtEnd)}
+  const swing=Math.max(0,Math.min(1,(phase-.09)/.82))
+  const fly=swing*swing*(3-2*swing)
+  const strength=roomWalkEase(cycle/.42)*roomWalkEase((plan.steps-cycle)/.56)
+  const lift=Math.sin(Math.PI*fly)**2 * strength
+  const feet=[0,1].map(foot=>{
+    if (foot!==moving) return {ground:roomWalkStepPoint(plan,step-1,foot,direction,ends),lift:0,pitch:0}
+    const from=roomWalkStepPoint(plan,step-2,foot,direction,ends)
+    const to=roomWalkStepPoint(plan,step,foot,direction,ends)
+    const distance=Math.hypot((to.x-from.x)/plan.ratio,(to.y-from.y)/roomFloorDepth)
+    return {ground:blendRoomPoint(from,to,fly),lift:Math.min(39,distance*4.3)*lift,
+      pitch:facing*.20*Math.sin(fly*2*Math.PI)*strength}
+  })
+  return {
+    frame, step, phase, strength, authoredCycle, feet, support:feet[1-moving].ground, point:travel.point,
+    finishing:1-roomWalkEase((plan.steps-cycle)/.60),
+    direction:facing,
+    heading:{x:travel.dx/travel.distance,z:travel.dy*plan.ratio/(travel.distance*roomFloorDepth)},
+  }
+}
+
+function roomWalkPlacement(frame, foot, scale, facing = 1) {
+  const [x, y] = roomWalkContact[frame]
+  return { frame, scale, facing, x: foot.x - x * scale * facing, y: foot.y - y * scale }
+}
+
+function paintRoomWalkFrame(ctx, sprite, pose) {
+  const [columns, rows] = roomWalkClip.grid
+  const w = sprite.naturalWidth / columns, h = sprite.naturalHeight / rows
+  ctx.save()
+  ctx.translate(pose.x, pose.y)
+  ctx.scale(pose.facing * pose.scale, pose.scale)
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(sprite, (pose.frame % columns) * w, Math.floor(pose.frame / columns) * h, w, h, 0, 0, w, h)
+  ctx.restore()
+}
 
 const washStages = [
   { clip: 'wash_brush', label: '刷牙', until: 120_000 },

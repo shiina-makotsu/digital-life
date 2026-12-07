@@ -70,9 +70,7 @@ def bedroom_view(life: dict, activity: dict) -> dict:
     elif kind in DESK_ACTIVITIES:
         anchor, camera = "desk", "desk"
     elif kind in COUNTER_ACTIVITIES:
-        anchor = "counter"
-        if kind == "prepare_noodles":
-            camera = "desk"
+        anchor, camera = "counter", "desk"
 
     return {
         "period": period,

@@ -33,7 +33,7 @@ test('汤面保留汤底，干捞面沥水后拌料，两种沿用原包装', ()
   assert.deepEqual(view.activity.noodle_timeline.product, soup)
   for (const [product, expected] of [
     [soup, ['bowl', 'tear', 'cake', 'season', 'water', 'cover', 'uncover']],
-    [dry, ['bowl', 'tear', 'cake', 'water', 'cover', 'uncover', 'drain', 'season']],
+    [dry, ['bowl', 'tear', 'cake', 'water', 'cover', 'vent', 'drain', 'uncover', 'season']],
   ]) {
     time = start
     const keys = []
@@ -73,7 +73,8 @@ test('合味道使用预置配料，飞碟炒面从沥水孔倒水后揭盖拌�
     [{ id: 'nissin-cup-seafood', package: 'cup', drain: false, sachet: false }, 0.22, '露出面饼和预置配料'],
     [{ id: 'nissin-ufo-beef', package: 'tray', drain: true, sachet: true }, 0.82, '撕开沥水孔封膜'],
     [{ id: 'nissin-ufo-beef', package: 'tray', drain: true, sachet: true }, 0.9, '从沥水孔倒水'],
-    [{ id: 'nissin-ufo-beef', package: 'tray', drain: true, sachet: true }, 0.95, '揭盖，倒入酱料拌匀'],
+    [{ id: 'nissin-ufo-beef', package: 'tray', drain: true, sachet: true }, 0.92, '沥完水，揭开碗盖'],
+    [{ id: 'nissin-ufo-beef', package: 'tray', drain: true, sachet: true }, 0.95, '倒入酱料拌匀'],
   ]) {
     snapshot.activity.noodle_timeline.product = product
     assert.equal(noodlePhase(snapshot, start + (end - start) * time).label, expected)
