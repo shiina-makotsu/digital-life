@@ -203,7 +203,8 @@ try {
   await once(fixture, 'listening')
   const packaged = process.argv.includes('--packaged')
   const electron = packaged ? (await readFile('dist/desktop-binary.txt', 'utf-8')).trim() : createRequire(import.meta.url)('electron')
-  const launchFlags = process.platform === 'linux' ? ['--disable-gpu'] : []
+  const softwareRenderer = process.platform === 'linux' || (process.platform === 'darwin' && process.arch === 'x64')
+  const launchFlags = softwareRenderer ? ['--disable-gpu'] : []
   child = spawn(electron, [...launchFlags, '--remote-debugging-port=0', '--user-data-dir=' + temporary, ...(packaged ? [] : ['.'])], {
     env: {
       ...process.env, DL_DESKTOP_URL: `http://127.0.0.1:${fixture.address().port}`,
