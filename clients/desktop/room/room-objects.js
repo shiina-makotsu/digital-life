@@ -435,8 +435,11 @@ function bathroomDoorAction(foot, opening, age, feet) {
     door:{open,latch,active:true},grips:{right:gripHand('door',latch,stage)}}
 }
 
-// The seat point is on the top of the seat pan in the chair texture.
-const deskSeat = { anchor:[.51,.558], feet:[objectPoint(945,862),objectPoint(971,887)], hipPad:33 }
+// Register the hip and foot contacts to the cushion and the floor in front of it.
+const deskSeat = {
+  anchor:[.355,.596], hipPad:27, floor:854,
+  feet:[objectPoint(875,831),objectPoint(909,880)], shinDepth:[30,70],
+}
 const deskWalkDuration = 2850
 const deskSitDuration = 2010
 const deskApproachDuration = deskWalkDuration + deskSitDuration
@@ -462,11 +465,13 @@ function deskSeatPose(objects, amount = 1, loadAge = amount === 1 ? Infinity : 0
   const offset = point => objectPoint(point.x + dx, point.y + dy)
   const soles = deskSeat.feet.map(offset)
   const feetFloor = soles[1].y
-  // The pelvis moves away from the camera while the shoes stay in the clear
-  // floor gap in front of the casters.
-  const floorY = feetFloor - 33 * amount
+  const floorY = feetFloor + (deskSeat.floor + dy - feetFloor) * amount
   const scale = roomScaleAt('desk',floorY)
   const standing = objectPoint(soles[1].x - 10, feetFloor - 271 * roomScaleAt('desk',feetFloor))
+  const soleDepth = soles.map((foot,i) => {
+    const standingDepth = (foot.y - feetFloor) * .72 / (roomFloorDepth * scale)
+    return standingDepth * (1 - amount) + deskSeat.shinDepth[i] * amount
+  })
   const chairLoad = deskChairLoad(loadAge)
   const seat = deskChairPoint(objects.chair,...deskSeat.anchor,chairLoad)
   const hip = objectPoint(seat.x,seat.y - deskSeat.hipPad * scale)
@@ -475,7 +480,7 @@ function deskSeatPose(objects, amount = 1, loadAge = amount === 1 ? Infinity : 0
     standing.y + (hip.y - standing.y)*amount)
   const lean = objectEase(amount / .36) * (1 - objectEase(loadAge / 280))
   const fromWalk = 1 - objectEase(amount / .38)
-  return { point, soles, floorY, seat:amount, chairLoad, profile:true, facing:-1, camera:'desk',
+  return { point, soles, soleDepth, floorY, seat:amount, chairLoad, profile:true, facing:-1, camera:'desk',
     posture:{ hip:.09 + .22*lean + .17*fromWalk, spine:.045 + .15*lean + .07*fromWalk,
       head:-.12*lean - .17*fromWalk },
     left:objectPoint(point.x - 66 - 23*amount, point.y + (57 - 24*amount)*scale),

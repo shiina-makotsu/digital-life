@@ -8,6 +8,10 @@ from scipy import ndimage
 
 SOURCES = Path(__file__).with_name("sources")
 LANCZOS = Image.Resampling.LANCZOS
+PROFILE_COAT_OPENING = 198
+PROFILE_COAT_OVERLAP = 17
+PROFILE_COAT_SEAM = ((0, 177), (198, 181), (230, 179), (270, 175),
+                     (320, 169), (370, 164), (410, 160))
 
 
 def source(name):
@@ -64,6 +68,20 @@ def coat_parts():
             y, x = np.indices((size[1], size[0]), dtype=float)
             top = np.interp(y, (0, 12, 44, 72, 410), (-12, 0, 37, 72, 410))
             coat = samples(coat, x, top)
+            # The pale near piping stays on the outer panel. The fabric past
+            # this seam hangs behind the trousers and has its own painted edge.
+            rows, columns = zip(*PROFILE_COAT_SEAM)
+            edge = np.interp(y, rows, columns)
+            opening = np.clip((y - PROFILE_COAT_OPENING) / PROFILE_COAT_OVERLAP, 0, 1)
+            outside = np.clip(x - edge + .5, 0, 1)
+            rgba = np.array(coat)
+            lining = rgba.copy()
+            underlap = np.clip((y - PROFILE_COAT_OPENING) / 3, 0, 1)
+            lining[:, :, 3] = np.rint(rgba[:, :, 3] * underlap * np.clip(x - edge + 1.5, 0, 1))
+            rgba[:, :, 3] = np.rint(rgba[:, :, 3] * (1 - opening * outside))
+            yield "walk_coat_outer", Image.fromarray(rgba), anchor
+            yield "walk_coat_lining", Image.fromarray(lining), anchor
+            continue
         yield f"{view}_coat_outer", coat, anchor
         liner = Image.new("RGBA", size)
         ImageDraw.Draw(liner).polygon([(size[0] * .33, 156), (size[0] * .67, 156),
