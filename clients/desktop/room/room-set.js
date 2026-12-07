@@ -441,8 +441,8 @@ function startRoomSet(canvas) {
       }
     }
     const tailBehindChair = layout.camera==='desk' && objects.chair
-    const tailOnCoat = pose.rear && !reflected
-    if (!tailBehindChair && !tailOnCoat) paintRoomRig(ctx,body,pose,'tail',reflected)
+    const tailOnBack = pose.rear && !reflected
+    if (!tailBehindChair && !tailOnBack) paintRoomRig(ctx,body,pose,'tail',reflected)
     paintRoomRig(ctx, body, pose, 'back', reflected)
     ctx.save()
     if (layout.camera === 'desk' && pose.seat > .34) {
@@ -496,7 +496,8 @@ function startRoomSet(canvas) {
     const behind = ({ name }) => pose.rear ? !reflected : pose.profile && name !== pose.nearArm
     paintArmLayer(arms.filter(behind))
     paintRoomRig(ctx, body, pose, 'torso', reflected,sleepwear)
-    if (tailOnCoat) paintRoomRig(ctx,body,pose,'tail')
+    if (tailOnBack) paintRoomRig(ctx,body,pose,'tail')
+    if (tailOnBack && sleepwear) paintRoomRig(ctx,body,pose,'wing-roots')
     paintRoomRig(ctx, body, pose, 'front', reflected)
     paintArmLayer(arms.filter(arm => !behind(arm)))
     if (layout.camera === 'desk' && pose.seat >= .25 && objects.chairArm) {
@@ -559,8 +560,16 @@ function startRoomSet(canvas) {
     const coat = kind === 'coat'
     const image = available(coat ? 'rig-actor-parts' : 'rig-sleepwear')
     if (!image) return
-    const [x,y,,,w,h] = coat ? roomRigParts.stand_coat_outer : roomSleepwear[kind]
-    ctx.drawImage(image,x,y,w,h,point.x-width/2,point.y-height/2,width,height)
+    const draw = ([x,y,,,w,h],cx,cy,dw,dh) => ctx.drawImage(image,x,y,w,h,cx-dw/2,cy-dh/2,dw,dh)
+    if (coat) draw(roomRigParts.stand_coat_outer,point.x,point.y,width,height)
+    else if (kind === 'pajamas') {
+      const h = Math.min(height,width*2.25)
+      draw(roomNightwearRegion('dress','front'),point.x,point.y,h/2.25,h)
+    } else {
+      const w = Math.min(width,height*.78)
+      draw(roomNightwearRegion('bra','front'),point.x,point.y-w*.24,w,w*.85)
+      draw(roomNightwearRegion('briefs','front'),point.x,point.y+w*.46,w*.89,w*.47)
+    }
   }
 
   function paintWardrobe(open, outfit) {

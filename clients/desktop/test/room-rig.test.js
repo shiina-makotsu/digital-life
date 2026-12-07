@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import vm from 'node:vm'
 
-const source = ['room-motion.js', 'room-objects.js', 'room-arm.js', 'room-rig-parts.js', 'room-actor.js'].map(name =>
+const source = ['room-motion.js', 'room-objects.js', 'room-arm.js', 'room-rig-parts.js', 'room-sleepwear.js', 'room-actor.js'].map(name =>
   readFileSync(new URL('../room/' + name, import.meta.url), 'utf8')).join('\n')
 const rig = vm.runInNewContext(source +
   '\n;({roomActorPose, solveRoomKnee, deskApproach, deskSet, deskWalkDuration,' +
@@ -11,11 +11,51 @@ const rig = vm.runInNewContext(source +
   'bathroomDoorAction,roomDoorHandle,solveRoomArm,bathroomAction,roomPitchedHeadPoint,roomWipeFace,roomWipeRear,' +
   'paintRoomRig,roomRigParts,roomSleeveMesh,roomArmSize,roomWalkArmSwing,roomSwingArm,' +
   'roomProfileNeckPoint,roomHeadPoint,roomScaleAt,deskActivity,deskChairPoint,deskSeatContactAt,' +
-  'roomProfileCoatMesh,roomTrouserFront})')
+  'roomProfileCoatMesh,roomTrouserFront,roomNightwearView,roomNightwearRegion,roomNightwearMesh,' +
+  'bedExitAction,dressingAction})')
 
 function length(a, b) {
   return Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0))
 }
+
+test('睡裙的左右侧各用独立布面，内裤和睡裙的背面尾孔对齐实际尾根', () => {
+  const wardrobe = rig.dressingAction(3220, 'coat', 'pajamas')
+  const left = rig.roomActorPose({ ...wardrobe, facing: -1 }, 3220)
+  const right = rig.roomActorPose({ ...wardrobe, facing: 1 }, 3220)
+  assert.equal(rig.roomNightwearView(left), 'left')
+  assert.equal(rig.roomNightwearView(right), 'right')
+  assert.notEqual(rig.roomNightwearRegion('dress', 'left')[0], rig.roomNightwearRegion('dress', 'right')[0])
+  for (const hip of [-.22, .06, .25]) {
+    const back = rig.roomActorPose({ ...wardrobe, profile: false, rear: true, posture: { hip } }, 3220)
+    const view = rig.roomNightwearView(back)
+    assert.equal(view, 'back')
+    assert.equal(rig.roomNightwearView(back, true), 'front')
+    const { root } = rig.roomTailMesh(back)
+    for (const [piece, opening] of [['dress', .458], ['briefs', .306]]) {
+      const region = rig.roomNightwearRegion(piece, view)
+      const { vertices, rows, columns } = rig.roomNightwearMesh(back, view, piece, region)
+      const row = rows.findIndex(sample => Math.abs(sample - opening * region[5]) < 1e-6)
+      assert.ok(row >= 0)
+      assert.ok(length(vertices[row][Math.floor(columns.length / 2)], root) < 1)
+    }
+  }
+})
+
+test('掀被、坐起和站稳时睡裙网格不翻折', () => {
+  const cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+  for (let age = 0; age <= 4520; age += 24) {
+    const pose = rig.roomActorPose(rig.bedExitAction(age, 'pajamas'), age)
+    const view = rig.roomNightwearView(pose)
+    const { vertices } = rig.roomNightwearMesh(pose, view, 'dress', rig.roomNightwearRegion('dress', view))
+    for (let row = 1; row < vertices.length; row++) {
+      for (let col = 1; col < vertices[row].length; col++) {
+        const [a, b] = vertices[row - 1].slice(col - 1, col + 1)
+        const [c, d] = vertices[row].slice(col - 1, col + 1)
+        assert.ok(cross(a, b, c) > 0 && cross(d, c, b) > 0, `frame ${age}, row ${row}, column ${col}`)
+      }
+    }
+  }
+})
 
 test('擦脸时从颈部俯转，眼眶、耳位和下颌沿各自深度移动', () => {
   let count = 0
