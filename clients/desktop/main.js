@@ -102,7 +102,10 @@ function stopReader(surface) {
 }
 
 function hidePlugin(surface) {
-  if (surface === 'desktop') fileInteractions?.cancel()
+  if (surface === 'desktop') {
+    fileInteractions?.cancel()
+    windows.get('chat')?.hide()
+  }
   if (surface !== 'wallpaper' || !systemWallpaper?.active || locked) stopReader(surface)
   windows.get(surface)?.hide()
 }
@@ -147,10 +150,24 @@ function petOrigin(width, height) {
   return { x: work.x + Math.max(0, work.width - width - 24), y: work.y + Math.max(0, work.height - height - 24) }
 }
 
+function placeChatBesidePet(chat) {
+  const pet = windows.get('desktop')
+  if (!chat || !pet?.isVisible()) return
+  const bounds = pet.getBounds()
+  const area = screen.getDisplayMatching(bounds).workArea
+  const {width, height} = chat.getBounds()
+  const right = bounds.x + bounds.width + 8
+  const x = right + width <= area.x + area.width ? right : bounds.x - width - 8
+  const y = bounds.y + Math.round((bounds.height - height) / 2)
+  chat.setPosition(Math.max(area.x, Math.min(x, area.x + area.width - width)),
+    Math.max(area.y, Math.min(y, area.y + area.height - height)))
+}
+
 function showSurface(surface) {
-  if (surface === 'chat' && !fixtureChat) return
+  if (surface === 'chat' && (!fixtureChat || locked)) return
   const existing = windows.get(surface)
   if (existing) {
+    if (surface === 'chat') placeChatBesidePet(existing)
     if (surface === 'pet' || surface === 'desktop') existing.showInactive()
     else existing.show()
     return
@@ -158,25 +175,31 @@ function showSurface(surface) {
   const pet = surface === 'pet' || surface === 'desktop'
   const desktop = surface === 'desktop'
   const chat = surface === 'chat'
-  const width = chat ? 450 : desktop ? 240 : pet ? 260 : 730
-  const height = chat ? 560 : desktop ? 240 : pet ? 209 : 552
+  const compactChat = chat && !legacy
+  const width = chat ? (compactChat ? 320 : 450) : desktop ? 240 : pet ? 260 : 730
+  const height = chat ? (compactChat ? 300 : 560) : desktop ? 240 : pet ? 209 : 552
   const window = new BrowserWindow({
     width,
     height,
-    ...(pet ? petOrigin(width, height) : { minWidth: 370, minHeight: 460 }),
-    title: chat ? 'Makotsu · 聊天演练' : pet ? 'Makotsu · 桌宠' : surface === 'wallpaper' ? 'Makotsu · 生活壁纸预览' : '数字生命 · 房间',
-    show: chat,
-    frame: !pet,
+    ...(pet || compactChat ? petOrigin(width, height) : { minWidth: 370, minHeight: 460 }),
+    title: chat ? '和 Makotsu 对话' : pet ? 'Makotsu · 桌宠' : surface === 'wallpaper' ? 'Makotsu · 生活壁纸预览' : '数字生命 · 房间',
+    show: false,
+    frame: !pet && !compactChat,
     transparent: pet,
     focusable: !desktop,
     backgroundColor: pet ? '#00000000' : '#f2eefb',
-    skipTaskbar: pet,
-    alwaysOnTop: pet,
-    resizable: !pet,
+    skipTaskbar: pet || compactChat,
+    alwaysOnTop: pet || compactChat,
+    resizable: !pet && !compactChat,
     webPreferences: { preload: chat ? chatPreload : preload, sandbox: true, contextIsolation: true, nodeIntegration: false },
   })
   windows.set(surface, window)
   if (pet) window.setIgnoreMouseEvents(desktop || clickThrough)
+  if (compactChat) placeChatBesidePet(window)
+  if (desktop) window.on('move', () => {
+    const chat = windows.get('chat')
+    if (chat?.isVisible()) placeChatBesidePet(chat)
+  })
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', (event) => event.preventDefault())
   window.webContents.on('will-attach-webview', (event) => event.preventDefault())
@@ -190,7 +213,7 @@ function showSurface(surface) {
   window.once('ready-to-show', () => {
     if (plugins.get(surface)?.projection?.connection === 'denied' || locked) return
     if (pet) window.showInactive()
-    else if (!chat) window.show()
+    else window.show()
   })
   void window.loadFile(chat ? chatPath : roomPath, { query: { surface } }).catch(() => {
     if (!window.isDestroyed()) window.close()
@@ -387,6 +410,7 @@ if (!app.requestSingleInstanceLock()) {
       chatAction('chat:send', fixtureChat.send)
       chatAction('chat:receive', fixtureChat.receive)
       chatAction('chat:acknowledge', fixtureChat.acknowledge)
+      action('chat:close', (_, surface, window) => { if (surface === 'chat') window.hide() }, true)
     }
     screen.on('display-removed', () => {
       const pet = windows.get(legacy ? 'pet' : 'desktop')
@@ -415,9 +439,19 @@ if (!app.requestSingleInstanceLock()) {
             return !locked && projection.connection === 'connected' && projection.snapshot?.environment === 'desktop'
           },
         })
-        action('room:open-file-panel', (_, surface) => { if (surface === 'desktop') fileInteractions.show() })
         pointerTimer = startDesktopPet({ action, windows, roomPath,
-          isLocked: () => locked || fileInteractions.busy(), isClickThrough: () => clickThrough })
+          isLocked: () => locked || fileInteractions.busy(), isClickThrough: () => clickThrough,
+          menuItems: () => [
+            {label: '打招呼', click: () => windows.get('desktop')?.webContents.send('room:pet-greeting')},
+            ...(fixtureChat ? [{label: '聊天…', click: () => showSurface('chat')}] : []),
+            {type: 'separator'},
+            {label: '看看附近的桌面物件', click: () => void fileInteractions.lookNearby()},
+            {label: '桌面物件…', click: () => fileInteractions.show()},
+            {label: '鼠标操作…', click: () => fileInteractions.show('mouse')},
+            {type: 'separator'},
+            {label: '隐藏桌宠', click: () => hidePlugin('desktop')},
+          ],
+        })
       }
       const restore = new Set()
       const pauses = new Set()

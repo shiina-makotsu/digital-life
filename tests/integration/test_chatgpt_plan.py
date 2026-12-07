@@ -2,6 +2,7 @@ import base64
 import json
 from dataclasses import replace
 from io import BytesIO
+from pathlib import Path
 from time import time
 from urllib.parse import parse_qs, urlsplit
 
@@ -11,8 +12,10 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from digital_life.adapters.models import chatgpt_oauth as oauth
+from digital_life.adapters.models import chatgpt_portable
 from digital_life.adapters.models.chatgpt_plan import ChatGPTPlan
-from digital_life.config import FIXTURE_CHARACTER
+from digital_life.adapters.models.chatgpt_portable import OWNER_SCOPE, ChatGPTStores
+from digital_life.config import FIXTURE_CHARACTER, Settings
 from digital_life.entrypoints.seed import seed_fixture
 from digital_life.errors import ApplicationError
 
@@ -52,6 +55,50 @@ def test_portable_session_import_preserves_scope_and_explicit_disconnect(tmp_pat
     assert reinstalled.disconnect("owner", CLIENT)
     assert not current.import_legacy("owner", previous)
     assert not current.status("owner")["connected"]
+
+
+def test_portable_boot_automatically_recovers_a_nearby_install(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "profile")
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    monkeypatch.setattr(chatgpt_portable, "uses_windows_vault", lambda _: True)
+    vault_key = Fernet.generate_key()
+    monkeypatch.setattr(chatgpt_portable, "portable_key", lambda _: vault_key)
+    monkeypatch.setattr(oauth, "revoke", lambda _: None)
+
+    homes = tmp_path / "installs"
+    older = homes / "旧版"
+    program = older / "app" / "0.12.9"
+    program.mkdir(parents=True)
+    (program / "payload.ready").write_text("0.12.9", encoding="ascii")
+    (program / "portable_windows.py").touch()
+    legacy_key = Fernet.generate_key()
+    directory = older / "data"
+    (directory / "postgres16").mkdir(parents=True)
+    (directory / "postgres16" / "PG_VERSION").touch()
+    (directory / "postgres-password").touch()
+    (directory / ".env").write_bytes(b"DL_CURSOR_KEY=" + legacy_key + b"\n")
+    old_plan = ChatGPTPlan(None, legacy_key)
+    old_plan.activate(
+        OWNER_SCOPE,
+        {"client_id": CLIENT, "subject": "owner", "model": "fixture", "access_token": "saved"},
+    )
+
+    home = homes / "新版"
+    (home / "data" / "console").mkdir(parents=True)
+    settings = Settings(
+        "postgresql+psycopg://unused/db",
+        Fernet.generate_key(),
+        TOKENS,
+        local_console_dir=home / "data" / "console",
+        portable_home=home,
+    )
+    stores = ChatGPTStores(settings)
+    stores.recover_on_start()
+    assert stores.active.status(OWNER_SCOPE)["model"] == "fixture"
+    assert stores.active.disconnect(OWNER_SCOPE, CLIENT)
+    relaunched = ChatGPTStores(settings)
+    relaunched.recover_on_start()
+    assert not relaunched.active.status(OWNER_SCOPE)["connected"]
 
 
 class SimulatedChatGPT:

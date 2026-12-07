@@ -6,7 +6,53 @@ import vm from 'node:vm'
 const source = readFileSync(new URL('../room/pet.js', import.meta.url), 'utf8')
 const smooth = readFileSync(new URL('../room/motion-frames.js', import.meta.url), 'utf8')
 const pet = vm.runInNewContext(`${smooth}\n${source}\n;({ firstEditionPet, petClipFor, petClips, smoothPetClips,
-  everydayMotions, everydayMotionAt, canUseEverydayMotion, sleepMotionAt, petFrameEnds, petFrameAt })`)
+  everydayMotions, everydayMotionAt, canUseEverydayMotion, sleepMotionAt, petFrameEnds, petFrameAt,
+  desktopNightTransition, desktopNightClip })`)
+
+test('桌宠夜间使用天气选中的服装，起床后才换回日常帧', () => {
+  const awake = {environment:'desktop', sleep_phase:'awake'}
+  const sleeping = {environment:'desktop', sleep_phase:'sleeping', sleep_outfit:'underwear'}
+  const night = pet.desktopNightTransition(null, awake, sleeping, 100)
+  assert.equal(pet.desktopNightClip(night, 100, false).clip, 'underwear_idle')
+  assert.equal(pet.desktopNightClip(night, 1500, false).clip, 'underwear_lie_down')
+  assert.equal(pet.desktopNightClip(night, 8000, false).clip, 'underwear_rest')
+  const wake = pet.desktopNightTransition(night, sleeping, awake, 8100)
+  assert.equal(pet.desktopNightClip(wake, 8300, false).clip, 'underwear_rise')
+  assert.equal(pet.desktopNightClip(wake, 15000, false), null)
+  const cold = pet.desktopNightTransition(null, null, {...sleeping, sleep_outfit:'pajamas'}, 0)
+  assert.equal(pet.desktopNightClip(cold, 0, true).clip, 'pajamas_rest')
+})
+
+test('桌宠拖出窗口后继续跟随全局光标，跨屏松手保留位置', () => {
+  const handlers = new Map()
+  let cursor = {x:150,y:200}
+  let position = [100, 170]
+  let ignored
+  let poll
+  const window = {isVisible:()=>true, getPosition:()=>position,
+    setPosition:(x,y)=>{position=[x,y]}, setIgnoreMouseEvents:value=>{ignored=value},
+    getBounds:()=>({x:position[0],y:position[1],width:240,height:240})}
+  const desktop = readFileSync(new URL('../desktop-pet.js', import.meta.url), 'utf8')
+    .replace(/^import .+\n/gm, '').replace('export function', 'function')
+  const start = vm.runInNewContext(`${desktop}\nstartDesktopPet`, {
+    screen:{getCursorScreenPoint:()=>cursor,
+      getDisplayNearestPoint:()=>({workArea:{x:-1200,y:0,width:1200,height:900}})},
+    setInterval:tick=>{poll=tick},
+  })
+  start({action:(key,fn)=>handlers.set(key,fn), windows:new Map([['desktop',window]]),
+    isLocked:()=>false, isClickThrough:()=>false})
+  const send = (name,input) => handlers.get('room:'+name)(input,'desktop',window)
+  assert.equal(send('begin-pet-drag'), true)
+  cursor = {x:-600,y:415}
+  send('hit-test',false)
+  assert.equal(ignored, false)
+  poll()
+  assert.deepEqual(position, [-650,385])
+  assert.equal(send('end-pet-drag',true), true)
+  assert.deepEqual(position, [-650,385])
+  assert.equal(send('begin-pet-drag'), true)
+  assert.equal(send('end-pet-drag',true), false)
+})
 
 test('Makotsu defaults to the front-facing eight-frame idle', () => {
   assert.equal(pet.firstEditionPet, 'Makotsu')

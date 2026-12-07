@@ -1,5 +1,48 @@
 const firstEditionPet = 'Makotsu'
 
+const desktopNightFrames = 64
+const desktopNightStep = 80
+const desktopFrameClips = new Map([
+  ['desktop_walk', {asset:'pet-walk.webp', grid:[8, 3], frames:22, stepMs:40, originalSize:[256, 256]}],
+])
+for (const outfit of ['pajamas', 'underwear']) {
+  const base = {asset:`pet-nightwear-${outfit}.webp`, grid:[8, 10], originalSize:[256, 256]}
+  desktopFrameClips.set(`${outfit}_idle`, {...base, first:0, frames:4, frameDurations:[1300, 120, 120, 600]})
+  desktopFrameClips.set(`${outfit}_rest`, {...base, first:4, frames:12, stepMs:320})
+  const rise = {...base, first:16, frames:desktopNightFrames, stepMs:desktopNightStep, once:true}
+  desktopFrameClips.set(`${outfit}_rise`, rise)
+  desktopFrameClips.set(`${outfit}_lie_down`, {...rise, reverse:true})
+}
+
+function desktopNightTransition(night, previous, current, now) {
+  if (current?.environment !== 'desktop') return null
+  const sleeping = ['sleeping', 'forced_sleep'].includes(current.sleep_phase)
+  const wasSleeping = previous?.environment === 'desktop' && ['sleeping', 'forced_sleep'].includes(previous.sleep_phase)
+  if (sleeping) {
+    if (wasSleeping && night && night.phase !== 'rise') return night
+    const outfit = current.sleep_outfit === 'underwear' ? 'underwear' : 'pajamas'
+    return {outfit, phase:previous?.sleep_phase === 'awake' ? 'lie_down' : 'rest', at:now}
+  }
+  if (wasSleeping && current.sleep_phase === 'awake' && night) return {...night, phase:'rise', at:now}
+  return night?.phase === 'rise' ? night : null
+}
+
+function desktopNightClip(night, now, still) {
+  if (!night) return null
+  const { outfit, phase } = night
+  const age = now - night.at
+  const movement = desktopNightFrames * desktopNightStep
+  const hold = 1300
+  if (phase === 'rise') {
+    if (still || age >= movement + hold) return null
+    return age < movement ? {clip:`${outfit}_rise`, wait:movement-age}
+      : {clip:`${outfit}_idle`, wait:movement+hold-age}
+  }
+  if (phase === 'rest' || still || age >= hold + movement) return {clip:`${outfit}_rest`}
+  return age < hold ? {clip:`${outfit}_idle`, wait:hold-age}
+    : {clip:`${outfit}_lie_down`, wait:hold+movement-age}
+}
+
 const activityClips = new Map([
   ['read', 'reading'], ['draft', 'writing'], ['craft', 'crafting'], ['use_computer', 'computer'],
   ['brew_tea', 'pouring'], ['boil_water', 'pouring'], ['cook', 'cooking'], ['prepare_noodles', 'cooking'],
@@ -282,11 +325,11 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
       return
     }
     const [keyWidth, keyHeight] = clip.originalSize || [width, height]
-    const scale = base.fill * Math.min(canvas.width / keyWidth, canvas.height / keyHeight)
+    const scale = (base.fill ?? 1) * Math.min(canvas.width / keyWidth, canvas.height / keyHeight)
     const drawnW = keyWidth * scale
     const drawnH = keyHeight * scale
     const left = (canvas.width - drawnW) / 2
-    const top = 210.5 - base.anchor * drawnH
+    const top = 210.5 - (base.anchor ?? 210.5 / 256) * drawnH
     const pose = clip.poses?.[cursor] ?? cursor
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.save()
@@ -356,8 +399,9 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
     const selection = { name, still, controlled }
     selected = selection
     stop()
-    let active = petClips.has(name) ? name : 'idle'
-    let base = active === 'walk' && roomLayout && controlled ? roomWalkClip : petClips.get(active)
+    let active = petClips.has(name) || desktopFrameClips.has(name) ? name : 'idle'
+    let base = active === 'walk' && roomLayout && controlled ? roomWalkClip
+      : petClips.get(active) || desktopFrameClips.get(active)
     let clip = base === roomWalkClip || still ? base : smoothPetClips[active] || base
     let sprite = await load(clip.asset)
     if (!sprite && clip !== base) {

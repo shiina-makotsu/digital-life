@@ -13,6 +13,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import Field, StringConstraints
 from sqlalchemy import text
 
+from digital_life.adapters.models.chatgpt_portable import ChatGPTStores
 from digital_life.adapters.storage.personas import read_persona
 from digital_life.adapters.storage.presentation import read_setting, set_setting
 from digital_life.adapters.storage.repository import utc_text
@@ -135,7 +136,13 @@ def settings_tabs(*, models: bool, storage_active: bool) -> str:
 
 
 def mount_console(
-    app: FastAPI, sessions: ConsoleSessions, codec, *, updates: bool, managed=None
+    app: FastAPI,
+    sessions: ConsoleSessions,
+    codec,
+    *,
+    updates: bool,
+    chatgpt: ChatGPTStores | None,
+    managed=None,
 ) -> None:
     repository, settings, clock = sessions.repository, sessions.settings, sessions.clock
     local_launcher = settings.local_console_dir is not None and settings.console_origin is None
@@ -165,7 +172,8 @@ def mount_console(
         mount_room_weather(app, repository, clock, require_session)
     if settings.integrations_enabled:
         mount_channel_accounts(app, require_session, repository, settings, managed)
-        mount_chatgpt_plan(app, sessions, require_session)
+    if chatgpt is not None:
+        mount_chatgpt_plan(app, sessions, require_session, chatgpt)
 
     @app.get("/", include_in_schema=False)
     def root() -> Response:

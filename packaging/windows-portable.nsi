@@ -1,5 +1,6 @@
 Unicode true
 !include WinMessages.nsh
+!include FileFunc.nsh
 SetCompressor lzma
 SetCompressorDictSize 32
 RequestExecutionLevel user
@@ -30,6 +31,8 @@ Var AppHome
 Var UnpackLock
 Var UnpackTotal
 Var UnpackDone
+Var ReusedFiles
+Var ExtractedFiles
 Var Marked
 Var MarkerTime
 Var PreviousPayload
@@ -64,11 +67,14 @@ Var ProgressText
   Pop $0
   StrCmp $0 1 0 payload_extract_${index}
   System::Call 'kernel32::CopyFileW(w "$PreviousPayload\${name}", w "$INSTDIR\${name}", i 0) i.r0'
-  StrCmp $0 1 payload_prepared_${index}
+  StrCmp $0 0 payload_extract_${index}
+  IntOp $ReusedFiles $ReusedFiles + 1
+  Goto payload_prepared_${index}
 payload_extract_${index}:
   ClearErrors
   File "${DL_STAGE}\${name}"
   IfErrors extractFailed
+  IntOp $ExtractedFiles $ExtractedFiles + 1
 payload_prepared_${index}:
   IntOp $UnpackDone $UnpackDone + 1
   Call ShowProgress
@@ -79,7 +85,7 @@ Function .onInit
   ; 已校验的内置更新会从缓存启动，并继承原来的应用目录。
   ReadEnvStr $AppHome "DL_PORTABLE_HOME"
   StrCmp $AppHome "" 0 resolved
-  StrCpy $AppHome "$EXEDIR"
+  Call ResolveAppHome
   System::Call 'kernel32::SetEnvironmentVariableW(w "DL_PORTABLE_ENTRY_EXE", w "$EXEPATH") i'
 resolved:
   StrCpy $INSTDIR "$AppHome\app\${DL_VERSION}"
@@ -94,6 +100,8 @@ resolved:
   StrCpy $UnpackLock $7
   StrCpy $UnpackTotal 0
   StrCpy $UnpackDone 0
+  StrCpy $ReusedFiles 0
+  StrCpy $ExtractedFiles 0
   StrCpy $Marked 0
   System::Call 'kernel32::CreateFileW(w "$INSTDIR\payload.ready", i 0x80, i 7, p 0, i 3, i 0, p 0) p.r4'
   StrCmp $4 -1 markerChecked
@@ -125,7 +133,26 @@ failed:
   Call PrepareFailed
 FunctionEnd
 
+Function ResolveAppHome
+  StrCpy $AppHome "$EXEDIR"
+checkParent:
+  ${GetParent} "$AppHome" $0
+  ${GetFileName} "$0" $1
+  StrCmp $1 "app" 0 done
+  IfFileExists "$AppHome\payload.ready" 0 done
+  IfFileExists "$AppHome\portable_windows.py" 0 done
+  ; EXE 也可以放在旧版解包目录内。向上找到原程序与资料共用的目录。
+  StrCmp $PreviousPayload "" 0 +2
+  StrCpy $PreviousPayload "$AppHome"
+  ${GetParent} "$0" $AppHome
+  Goto checkParent
+done:
+FunctionEnd
+
 Function FindPreviousPayload
+  StrCmp $PreviousPayload "$INSTDIR" 0 +2
+  StrCpy $PreviousPayload ""
+  StrCmp $PreviousPayload "" 0 done
   FindFirst $4 $5 "$AppHome\app\*"
   IfErrors done
 next:
@@ -195,6 +222,7 @@ done:
 FunctionEnd
 
 Function UnpackWindow
+  System::Call 'user32::SetWindowTextW(p $HWNDPARENT, w "数字生命 · 正在准备运行文件") i'
   GetDlgItem $0 $HWNDPARENT 1
   ShowWindow $0 ${SW_HIDE}
   GetDlgItem $0 $HWNDPARENT 2
@@ -216,6 +244,7 @@ Function UnpackWindow
   Pop $ProgressBar
   IntOp $4 $4 + $6
   IntOp $4 $4 + 8
+  IntOp $6 $6 * 2
   System::Call 'user32::CreateWindowExW(i 0, w "STATIC", p 0, i 0x50000000, i r3, i r4, i r5, i r6, p r0, p 1211, p 0, p 0) p.s'
   Pop $ProgressText
   System::Free $1
@@ -229,7 +258,7 @@ Function ShowProgress
   IntOp $0 $UnpackDone * 100
   IntOp $0 $0 / $UnpackTotal
   SendMessage $ProgressBar 0x402 $0 0
-  System::Call 'user32::SetWindowTextW(p $ProgressText, w "$0% · $UnpackDone / $UnpackTotal") i'
+  System::Call 'user32::SetWindowTextW(p $ProgressText, w "$0% · $UnpackDone / $UnpackTotal$\r$\n复用旧版 $ReusedFiles 个 · 解包 $ExtractedFiles 个") i'
 FunctionEnd
 
 Function PrepareFailed

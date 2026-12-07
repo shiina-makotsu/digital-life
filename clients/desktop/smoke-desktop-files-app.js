@@ -99,10 +99,14 @@ void app.whenReady().then(async () => {
   const pointerTimer = startDesktopPet({
     action:(name, handler) => ipcMain.handle(name, (_, input) => handler(input, 'desktop', window)),
     windows:new Map([['desktop', window]]), roomPath, isLocked:() => interactions.busy(), isClickThrough:() => false,
+    menuItems:() => [{label:'桌面物件…', click:() => interactions.show()}],
   })
   stop.signal.addEventListener('abort', () => clearInterval(pointerTimer), {once:true})
   await window.loadFile(roomPath, {query:{surface:'desktop'}})
   window.show()
+  window.webContents.send('room:pet-greeting')
+  await waitFor(() => window.webContents.executeJavaScript(
+    'document.getElementById("desktop-bubble").textContent === "你好呀。"'), 'desktop greeting')
   interactions.observe(initial)
   interactions.show()
   const panel = await waitFor(() => BrowserWindow.getAllWindows().find(candidate =>

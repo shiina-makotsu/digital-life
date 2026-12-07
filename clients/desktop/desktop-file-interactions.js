@@ -159,6 +159,27 @@ export async function startDesktopFileInteractions({roomPath, petWindow, availab
     await delay(motionDuration(clip), undefined, {signal: sign})
   }
 
+  async function lookNearby() {
+    if (!available() || pane?.isVisible() || busy) return
+    const seen = await exclusive(async sign => {
+      const pet = assertReady(sign)
+      const bounds = pet.getBounds()
+      await catalog.list()
+      const match = catalog.nearest({x:bounds.x+bounds.width/2, y:bounds.y+bounds.height*.82})
+      if (!match) return false
+      const item = await catalog.item(match.id)
+      const position = await catalog.position(item)
+      if (!position) return false
+      await toPoint(position, `走向「${match.name}」`, sign)
+      assertReady(sign)
+      publish('look_around', `我看到「${match.name}」。`)
+      await delay(1100, undefined, {signal:sign})
+      publish(null, `我看到「${match.name}」。`)
+      return true
+    }).catch(() => false)
+    if (!seen && available()) show()
+  }
+
   async function perform(request, sign, automatic = false) {
     assertReady(sign)
     if (!Object.hasOwn(motionNames, request.kind)) throw new Error('desktop_action_unsupported')
@@ -429,5 +450,5 @@ export async function startDesktopFileInteractions({roomPath, petWindow, availab
     clearInterval(monitor)
     if (pane && !pane.isDestroyed()) pane.destroy()
   }, {once: true})
-  return {show, observe, cancel, busy: () => busy}
+  return {show, lookNearby, observe, cancel, busy: () => busy}
 }

@@ -152,6 +152,9 @@ def scene_view(connection, character: str, life: dict, *, enabled: bool = True) 
             item for item in life["background_activities"] if current_location(item)
         ],
     }
+    if mode == "desktop" and life["sleep_phase"] in ("sleeping", "forced_sleep"):
+        observed = datetime.fromisoformat(life.get("observed_at", life["world_time"]))
+        view["sleep_outfit"] = sleep_outfit(connection, character, observed)
     if mode != "scenes":
         return view
 

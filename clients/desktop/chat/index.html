@@ -4,19 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>Makotsu · 聊天演练</title>
+  <title>和 Makotsu 对话</title>
   <link rel="stylesheet" href="../room/room.css">
   <link rel="stylesheet" href="chat.css">
   <script src="chat.js" defer></script>
 </head>
 <body>
   <main class="chat" aria-labelledby="chat-title">
-    <header><h1 id="chat-title">Makotsu</h1><span>本机合成会话</span></header>
+    <header><h1 id="chat-title">Makotsu</h1><button type="button" id="close" aria-label="关闭对话">×</button></header>
     <section id="messages" role="log" aria-label="聊天记录" tabindex="0"></section>
-    <p id="chat-status" role="status">消息进入收件箱后，Makotsu 会按当前状态决定是否回复。</p>
+    <p id="chat-status" role="status"></p>
     <form id="composer">
-      <label for="draft">消息</label>
-      <textarea id="draft" maxlength="1000" rows="2" placeholder="写条消息给 Makotsu" required></textarea>
+      <textarea id="draft" aria-label="消息" maxlength="1000" rows="2" placeholder="说点什么…" required autofocus></textarea>
       <button id="submit" type="submit">发送</button>
     </form>
   </main>

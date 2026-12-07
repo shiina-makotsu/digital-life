@@ -91,6 +91,9 @@ export function lifeSnapshot(raw, character) {
     state.activity.location_id = location
   }
   if (environments.has(raw.environment)) state.environment = raw.environment
+  if (state.environment === 'desktop' && ['pajamas', 'underwear'].includes(raw.sleep_outfit)) {
+    state.sleep_outfit = raw.sleep_outfit
+  }
   const visibleLocation = state.environment === 'desktop' ? '@desktop' : raw.scene?.scene_id
   if (Array.isArray(raw.background_activities)) {
     state.background = raw.background_activities.slice(0, 16)

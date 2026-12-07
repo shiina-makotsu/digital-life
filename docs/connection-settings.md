@@ -19,7 +19,7 @@
 
 这条授权用于角色所有者主动触发的本机操作。Telegram、OneBot、Discord 的来信处理及无人值守的生活任务沿用已配置的普通供应商或本地规则。公开 HTTPS 控制台可继续使用 API Key 接入。 [授权使用条款](https://openai.com/policies/sign-in-with-chatgpt-terms/)
 
-授权会话按本机安装及角色所有者隔离，默认加密保存于当前系统用户的 `~/.digital-life/chatgpt-plan`，并与 PostgreSQL 备份独立。可通过 `DL_CHATGPT_PLAN_DIR` 指定用户控制的本机目录。保留相同的 `DL_CURSOR_KEY` 可在重启后续用授权。选择已保存的账号可重新登录，解除授权会清除本机令牌并尝试撤销 OpenAI 会话。 [官方会话与令牌说明](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)
+授权会话默认加密保存在当前系统用户的 `~/.digital-life/chatgpt-plan`，与 PostgreSQL 备份独立。Windows 便携版使用当前 Windows 用户的保管库，启动时会沿用已有授权，也会尝试从可识别的旧版资料自动恢复。其他部署可通过 `DL_CHATGPT_PLAN_DIR` 指定本机目录，并保留 `DL_CURSOR_KEY` 续用授权。选择已保存的账号可重新登录。解除授权会清除本机令牌并尝试撤销 OpenAI 会话。 [官方会话与令牌说明](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)
 
 ## 会话开放和存档
 

@@ -207,10 +207,17 @@ def unpack_progress_reader(process_id: int):
                 ctypes.byref(received),
             )
             if read_position and read_label:
-                match = re.fullmatch(r"(\d+)% · (\d+) / (\d+)", label.value)
+                match = re.fullmatch(
+                    r"(\d+)% · (\d+) / (\d+)\r?\n复用旧版 (\d+) 个 · 解包 (\d+) 个",
+                    label.value,
+                )
                 if match:
-                    percent, done, total = map(int, match.groups())
-                    if total and position.value == percent == done * 100 // total:
+                    percent, done, total, reused, extracted = map(int, match.groups())
+                    if (
+                        total
+                        and position.value == percent == done * 100 // total
+                        and (reused + extracted == done)
+                    ):
                         result = position.value
         return result
 
@@ -324,14 +331,12 @@ def main() -> None:
             assert drive not in existing_drives, drive
             return drive
 
-        def double_click_entry(*, expect_unpack=False):
+        def double_click_entry(*, entry=program, expect_unpack=False):
             # 不给启动参数，工作目录故意与 EXE 所在目录不同。
             if not expect_unpack:
-                subprocess.run(
-                    [str(program)], cwd=profile, env=environment, check=True, timeout=180
-                )
+                subprocess.run([str(entry)], cwd=profile, env=environment, check=True, timeout=180)
                 return None
-            with subprocess.Popen([str(program)], cwd=profile, env=environment) as process:
+            with subprocess.Popen([str(entry)], cwd=profile, env=environment) as process:
                 read_progress = unpack_progress_reader(process.pid)
                 positions = set()
                 first_visible = None
@@ -367,17 +372,20 @@ def main() -> None:
 
             return wait_for(is_open, "native console window did not show the expected page")
 
-        def start(case):
+        def start(case, *, entry=program):
             clicked_ms = time.time_ns() // 1_000_000
-            unpack_visible = double_click_entry(expect_unpack=case == "first")
+            unpack_visible = double_click_entry(entry=entry, expect_unpack=case == "first")
 
-            extracted = list(home.glob("app/*/payload.ready"))
-            assert len(extracted) == 1, f"Unexpected extraction state: {extracted}"
-            python = extracted[0].parent / "runtime" / "python" / "python.exe"
+            version = artifact.name.removeprefix("digital-life-").removesuffix(
+                "-windows-x86_64-portable.exe"
+            )
+            payload = home / "app" / version
+            assert (payload / "payload.ready").is_file(), payload
+            python = payload / "runtime" / "python" / "python.exe"
             check = subprocess.run(
                 [str(python), "-c", "import ctypes, digital_life.local_console, psycopg"],
                 env=environment,
-                cwd=extracted[0].parent,
+                cwd=payload,
                 capture_output=True,
                 text=True,
                 timeout=15,
@@ -565,6 +573,27 @@ def main() -> None:
             assert request(persona_path)["fields"] == persona["fields"]
             request("/console/api/application/exit", {})
             wait_for(stopped, "the final application did not stop")
+
+            # 模拟把新版 EXE 放进旧版解包目录，而旧数据已迁移到另一处。
+            previous = marker.parent.parent / "0.0.1"
+            previous.mkdir()
+            (previous / "payload.ready").write_text(previous.name, encoding="ascii")
+            shutil.copy2(marker.parent / "portable_windows.py", previous)
+            previous_icon = previous / repair_file.relative_to(marker.parent)
+            previous_icon.parent.mkdir(parents=True)
+            shutil.copy2(repair_file, previous_icon)
+            old_time = previous_icon.stat().st_mtime_ns - 3600 * 1_000_000_000
+            os.utime(previous_icon, ns=(old_time, old_time))
+            repair_file.unlink()
+            entry = previous / program.name
+            shutil.copyfile(program, entry)
+            request = unlock(start("upgrade_from_unpacked_folder", entry=entry)["origin"])
+            assert not (previous / "app").exists()
+            assert repair_file.read_bytes() == expected_icon
+            assert repair_file.stat().st_mtime_ns == previous_icon.stat().st_mtime_ns
+            assert request("/console/api/projects")["documents"] == [persisted]
+            request("/console/api/application/exit", {})
+            wait_for(stopped, "the upgraded application did not stop")
             (acceptance / "result.json").write_text(
                 json.dumps(
                     {
@@ -576,6 +605,7 @@ def main() -> None:
                         "repaired_missing_payload": True,
                         "preserved_matching_payload_files": True,
                         "skipped_extraction_when_complete": True,
+                        "reused_payload_and_data_from_unpacked_folder": True,
                         "exe_relative_directories": True,
                         "native_window": True,
                         "visible_extraction_progress": True,
