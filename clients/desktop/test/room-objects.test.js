@@ -11,7 +11,9 @@ const props = vm.runInNewContext(room +
   'roomWashclothMesh,objectAnchor,objectAtAnchor,solveRoomArm,deskMeal,bedExitAction,' +
   'bedExitDuration,bedQuiltPoint,bedQuiltCorner,writingTip,deskApproach,deskSeat,deskSeatContactAt,deskSitDuration,' +
   'deskApproachDuration,deskChairPoint,solveRoomKnee,roomBowlLid,bedRestAction,bedsideSet,phoneCardAnchor,' +
-  'dressingAction,wardrobeDuration})')
+  'dressingAction,wardrobeDuration,bedHeadContact,roomHeadPoint,roomNightArmSize,shirtDuration,' +
+  'shirtDetachTime,shirtButtonTime,shirtButtonsStart,shirtLeftSleeveStart,shirtRightSleeveStart,' +
+  'shirtShoulders,roomShirtPanelPoint,roomShirtSleeveJoints})')
 
 function sequence(at, duration) {
   const steps = new Map()
@@ -102,25 +104,38 @@ test('先屈膝再加载坐垫，髋部和坐垫同动，脚底和椅轮保持�
   }
 })
 
-test('掀被时手和布边共用落点，脚落地后保持原位直到站直', () => {
-  for(let age=650;age<=1780;age+=30) {
+test('入睡贴枕，掀被时手与布边同动，撑床与双脚落地后保持原位', () => {
+  for (const roll of [0,-1,1]) {
+    const rest=props.bedRestAction(200,props.bedsideSet,false,{roll},true,'underwear')
+    const pose=props.roomActorPose(rest,200)
+    const head=pose.place(props.roomHeadPoint(pose.head,props.bedHeadContact))
+    assert.equal(rest.eyesClosed,1)
+    assert.ok(Math.hypot(head.x-rest.bedSupport.pillow.x,head.y-rest.bedSupport.pillow.y)<.01)
+  }
+  for(let age=790;age<=1720;age+=30) {
     const state=props.bedExitAction(age), pose=props.roomActorPose(state,age)
     const grip=props.bedQuiltPoint(...props.bedQuiltCorner,state.quiltOpen)
-    const joint=props.solveRoomArm(pose.shoulder(0),state.left,-1,pose.scale,state.grips.left)
+    const joint=props.solveRoomArm(pose.shoulder(0),state.left,-1,pose.scale,state.grips.left,
+      0,0,props.roomNightArmSize,state.bedSupport.armPoles[0])
     assert.ok(Math.hypot(joint.contact.x-grip.x,joint.contact.y-grip.y)<1)
   }
-  const sitting=props.bedExitAction(3200), standing=props.bedExitAction(props.bedExitDuration)
+  const sitting=props.bedExitAction(3510), standing=props.bedExitAction(props.bedExitDuration)
   assert.deepEqual(sitting.soles,standing.soles)
   assert.equal(sitting.seat,1)
   assert.equal(standing.seat,0)
   assert.ok(standing.point.y < sitting.point.y - 25)
-  const palm = props.bedExitAction(930).right;
-  for (const age of [1050, 1570, 2110, 2750]) {
-    const state = props.bedExitAction(age);
-    const pose = props.roomActorPose(state,age);
-    assert.deepEqual(state.right,palm);
-    const support = props.solveRoomArm(pose.shoulder(1),state.right,1,pose.scale).contact;
-    assert.ok(Math.hypot(support.x-palm.x,support.y-palm.y)<1);
+  assert.deepEqual(Array.from(sitting.bedSupport.feet),[true,true])
+  const palm = props.bedExitAction(1410).right
+  for (let age=1410;age<=3900;age+=20) {
+    const state = props.bedExitAction(age)
+    const pose = props.roomActorPose(state,age)
+    assert.deepEqual(state.right,palm)
+    const support = props.solveRoomArm(pose.shoulder(1),state.right,1,pose.scale,null,0,0,
+      props.roomNightArmSize,state.bedSupport.armPoles[1]).contact
+    assert.ok(Math.hypot(support.x-palm.x,support.y-palm.y)<1, `palm at ${age}`)
+    for (const [index,landed] of state.bedSupport.feet.entries()) {
+      if (landed) assert.deepEqual(state.soles[index],sitting.soles[index])
+    }
   }
 })
 
@@ -135,31 +150,100 @@ test('睡眠闭眼，降温时经过内搭换睡衣', () => {
   assert.deepEqual(outfits('pajamas','coat'),['pajamas','underwear','coat']);
 });
 
-test('衣柜分层脱下外套、上衣和两只丝袜，再穿睡裙，热天在内衣阶段结束', () => {
+test('脱完两只鞋才脱丝袜，晨起穿好两只丝袜才穿鞋', () => {
   const {dressingAction,wardrobeDuration} = props
-  const takeOff = ['wardrobe-take-off-coat','wardrobe-take-off-shirt','wardrobe-take-off-stockings']
+  const takeOff = ['wardrobe-take-off-coat','wardrobe-take-off-shirt',
+    'wardrobe-take-off-shoes','wardrobe-take-off-stockings']
   const steps = (from,to) => [...sequence(ms=>dressingAction(ms,from,to),wardrobeDuration(from,to)).keys()]
   assert.deepEqual(steps('coat','pajamas'),['wardrobe-door',...takeOff,'wardrobe-put-on-dress'])
   assert.deepEqual(steps('coat','underwear'),['wardrobe-door',...takeOff])
   assert.deepEqual(steps('pajamas','coat'),['wardrobe-door','wardrobe-take-off-dress',
-    'wardrobe-put-on-stockings','wardrobe-put-on-shirt','wardrobe-put-on-coat'])
+    'wardrobe-put-on-stockings','wardrobe-put-on-shoes','wardrobe-put-on-shirt','wardrobe-put-on-coat'])
+  assert.deepEqual(steps('underwear','coat'),['wardrobe-door',
+    'wardrobe-put-on-stockings','wardrobe-put-on-shoes','wardrobe-put-on-shirt','wardrobe-put-on-coat'])
 
   const removeCoat = dressingAction(620+2300*.48,'coat','pajamas').wardrobeLayers
   assert.ok(removeCoat.coat>0 && removeCoat.coat<1 && removeCoat.shirt===1)
-  const removeShirt = dressingAction(620+2300+2180*.5,'coat','pajamas').wardrobeLayers
+  const removeShirt = dressingAction(620+2300+props.shirtDuration*.5,'coat','pajamas').wardrobeLayers
   assert.equal(removeShirt.coat,0)
-  assert.ok(removeShirt.shirt>0 && removeShirt.shirt<1)
-  const stockingsStart = 620+2300+2180, oneStocking = 4880/2
+  assert.equal(removeShirt.shirt,1)
+  const shoesStart = 620+2300+props.shirtDuration, oneShoe = 3640/2
+  const boot = dressingAction(shoesStart+oneShoe*.59,'coat','pajamas')
+  assert.equal(boot.garment.kind,'boot')
+  assert.deepEqual(Array.from(boot.wardrobeLayers.boots),[true,false])
+  const stockingsStart = shoesStart+3640, oneStocking = 4120/2
   const right = dressingAction(stockingsStart+oneStocking*.51,'coat','pajamas')
   const left = dressingAction(stockingsStart+oneStocking*1.51,'coat','pajamas')
-  assert.equal(right.stockingSide,'right')
-  assert.equal(left.stockingSide,'left')
+  assert.equal(right.footwearSide,'right')
+  assert.equal(left.footwearSide,'left')
   assert.ok(right.wardrobeLayers.stockings[1]>.1 && right.wardrobeLayers.stockings[1]<.9)
   assert.equal(right.wardrobeLayers.stockings[0],0)
   assert.ok(left.wardrobeLayers.stockings[0]>.1 && left.wardrobeLayers.stockings[0]<.9)
   assert.equal(left.wardrobeLayers.stockings[1],1)
-  assert.deepEqual(Array.from(left.wardrobeLayers.boots),[false,false])
+  for (const [from,to] of [['coat','pajamas'],['underwear','coat']]) {
+    for (let age=0;age<wardrobeDuration(from,to);age+=30) {
+      const state=dressingAction(age,from,to)
+      if (state.id.endsWith('-stockings')) assert.ok(state.wardrobeLayers.boots.every(boot=>!boot))
+      if (state.id.endsWith('-shoes')) assert.ok(state.wardrobeLayers.stockings.every(edge=>edge===0))
+    }
+  }
   assert.equal(dressingAction(wardrobeDuration('coat','underwear'),'coat','underwear').outfit,'underwear')
+})
+
+test('上衣逐颗解扣，先抽出左袖再抽出右袖，离身后才拿起整件上衣', () => {
+  const {
+    dressingAction,roomActorPose,solveRoomArm,roomNightArmSize,shirtDuration,shirtDetachTime,
+    shirtButtonTime,shirtButtonsStart,shirtLeftSleeveStart,shirtRightSleeveStart,wardrobeDuration,
+  } = props
+  const takeOff = age=>dressingAction(620+2300+age,'coat','pajamas')
+  const putOn = age=>dressingAction(wardrobeDuration('underwear','coat')-620-2300-shirtDuration+age,'underwear','coat')
+  for (let button=0; button<5; button++) {
+    const age=shirtButtonsStart+button*shirtButtonTime
+    const held = takeOff(age+225), freed = takeOff(age+445)
+    assert.equal(held.shirtStage.index,button)
+    assert.ok(held.shirtWear.released.every((value,index)=>value===Number(index<button)))
+    assert.ok(freed.shirtWear.released.every((value,index)=>value===Number(index<=button)))
+    const pose = roomActorPose(held,age+225)
+    const hand = solveRoomArm(pose.shoulder(1),held.right,1,pose.scale,held.grips.right,0,0,roomNightArmSize)
+    assert.ok(Math.hypot(hand.contact.x-held.shirtStage.contact.x,hand.contact.y-held.shirtStage.contact.y)<.1)
+    assert.ok(putOn(shirtDuration-age-225).shirtWear.released.every((value,index)=>value===Number(index<button)))
+  }
+  const left = takeOff((shirtLeftSleeveStart+shirtRightSleeveStart)/2)
+  const right = takeOff((shirtRightSleeveStart+shirtDetachTime)/2)
+  assert.equal(left.shirtStage.side,'left')
+  assert.ok(left.shirtWear.sleeves.left>0 && left.shirtWear.sleeves.right===0)
+  assert.equal(right.shirtStage.side,'right')
+  assert.ok(right.shirtWear.sleeves.left===1 && right.shirtWear.sleeves.right>0)
+  for (let age=0;age<shirtDetachTime;age+=15) assert.equal(takeOff(age).garment??null,null)
+  const detached = takeOff(shirtDetachTime+150)
+  assert.equal(detached.wardrobeLayers.shirt,0)
+  assert.equal(detached.garment.kind,'shirt')
+  assert.equal(putOn(shirtDuration-shirtDetachTime-150).garment.kind,'shirt')
+})
+
+test('袖根牵着同侧肩缝和前襟，另一肩承托直到整件上衣离身', () => {
+  const {dressingAction,roomActorPose,solveRoomArm,roomNightArmSize,roomShirtPanelPoint,
+    roomShirtSleeveJoints,shirtShoulders,shirtLeftSleeveStart,shirtRightSleeveStart,shirtDetachTime}=props
+  const stateAt = age=>dressingAction(620+2300+age,'coat','pajamas')
+  const start = stateAt(shirtLeftSleeveStart), halfway = stateAt(shirtRightSleeveStart-40)
+  const shoulder = (state,index)=>{
+    const pose=roomActorPose(state,0)
+    return roomShirtPanelPoint(pose,state.shirtWear,index===0?-1:1,shirtShoulders[index],-148)
+  }
+  const a=shoulder(start,0), b=shoulder(halfway,0)
+  assert.ok(a.x-b.x>20 && b.y-a.y>52)
+  assert.deepEqual(shoulder(start,1),shoulder(halfway,1))
+  for (let age=shirtLeftSleeveStart;age<shirtDetachTime+800;age+=40) {
+    const state=stateAt(age), pose=roomActorPose(state,age)
+    for (const [index,name] of ['left','right'].entries()) {
+      const arm=solveRoomArm(pose.shoulder(index),state[name],index===0?-1:1,pose.scale,null,0,0,roomNightArmSize)
+      assert.deepEqual(roomShirtSleeveJoints(pose,state.shirtWear,index,arm).root,shoulder(state,index))
+    }
+    if (state.garment) {
+      const collar=pose.place(roomShirtPanelPoint(pose,state.shirtWear,-1,6,-166))
+      assert.ok(Math.hypot(collar.x-state.left.x,collar.y-state.left.y)<.01)
+    }
+  }
 })
 
 test('汤面和干捞面坐在同一椅面，干捞沥掉水但碗里留面', () => {

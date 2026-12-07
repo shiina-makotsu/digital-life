@@ -52,7 +52,8 @@ function roomPalmMatrix(u, v, angle, mirror, palm, twist) {
   return [fx * x - tx * y, fy * x - ty * y, fx * y + tx * x, fy * y + ty * x]
 }
 
-function solveRoomArm(shoulder, target, side, scale, grip, toolTurn = 0, facing = 0, size = roomArmSize) {
+function solveRoomArm(shoulder, target, side, scale, grip, toolTurn = 0, facing = 0, size = roomArmSize,
+    elbowPole) {
   const upper = size.upper * scale, fore = size.fore * scale
   const handScale = scale * roomGloveScale
   const gripFrame = roomGripFrame(grip)
@@ -69,10 +70,17 @@ function solveRoomArm(shoulder, target, side, scale, grip, toolTurn = 0, facing 
   const swing = 1 / (1 + u.z)
   const out = facing ? -.52 * facing : .40 * side
   const transverse = Math.hypot(1, out)
-  const v = {
+  let v = {
     x: (-u.x * u.y * swing + out * (1 - u.x ** 2 * swing)) / transverse,
     y: (1 - u.y ** 2 * swing - out * u.x * u.y * swing) / transverse,
     z: (-u.y - out * u.x) / transverse,
+  }
+  if (elbowPole) {
+    const x = elbowPole.x - shoulder.x, y = elbowPole.y - shoulder.y, z = 28*scale
+    const along = x*u.x+y*u.y+z*u.z
+    const across = {x:x-along*u.x,y:y-along*u.y,z:z-along*u.z}
+    const length = Math.hypot(across.x,across.y,across.z)
+    if (length>.001) v={x:across.x/length,y:across.y/length,z:across.z/length}
   }
   const project = (x, y) => ({
     x: shoulder.x + x * u.x + y * v.x,

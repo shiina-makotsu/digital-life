@@ -242,7 +242,7 @@ function roomActorPose(state, at) {
       origin.y + (pinned.y - state.point.y) / scale)
       : objectPoint(atRest.x + stagger, atRest.y)
     const rotation = state.solePitch?.[index] || 0
-    const pitch = (nightwear ? objectClamp(rotation,-.44,.68) : rotation) * facing
+    const pitch = (nightwear && !state.bedSupport ? objectClamp(rotation,-.44,.68) : rotation) * facing
     const freeAnkle = nightwear ? objectEase(state.walk
       ? (state.walk.feet?.[index]?.lift || 0)/12 : Math.abs(rotation)/.12) : 0
     const ankleOffset = rotateArmPoint(profile ? -5 : index === 0 ? 4 : -4, -roomLegSize.ankle, pitch)
@@ -254,9 +254,9 @@ function roomActorPose(state, at) {
     const ankle = { x:sole.x + ankleOffset.x, y:sole.y + ankleOffset.y - z*depth, z }
     const front = (index === 0 ? -.09 : .09) * (1 - seat) + (index ? .12 : -.12) * seat
     const headingWeight = state.walk?.rest ? 1 - state.walk.finishing : 1
-    const forward = state.walk ? { x:1 - (1 - Math.max(.36,Math.abs(state.walk.heading.x))) * headingWeight,
+    const forward = state.kneeAim ?? (state.walk ? { x:1 - (1 - Math.max(.36,Math.abs(state.walk.heading.x))) * headingWeight,
       z:state.walk.heading.z * headingWeight }
-      : profile ? { x: 1, z: 0 } : { x: front, z: Math.sqrt(1 - front ** 2) }
+      : profile ? { x: 1, z: 0 } : { x: front, z: Math.sqrt(1 - front ** 2) })
     return { name, hip, sole, pitch, ankle, forward, depth,
       upper: roomLegSize.thigh, lower: roomLegSize.shin, nightwear,freeAnkle }
   })
@@ -266,13 +266,14 @@ function roomActorPose(state, at) {
     const dx = leg.ankle.x - leg.hip.x
     return leg.ankle.y - leg.hip.y - Math.sqrt(Math.max(0, span ** 2 - dx ** 2 - leg.ankle.z ** 2))
   })
-  const drop = state.walk ? 2.5*Math.log(1+supportCorrection.reduce((sum,value)=>sum+Math.exp(value/2.5),0))
+  const drop = state.bedSupport ? 0
+    : state.walk ? 2.5*Math.log(1+supportCorrection.reduce((sum,value)=>sum+Math.exp(value/2.5),0))
     : state.soles ? (nightwear?Math.max(0,...supportCorrection):0) : Math.max(seat>.20?0:-Infinity,...supportCorrection)
   const pose = { scale, facing, origin, drop, bindPelvis, hipShift, hipTurn, spineTurn, headTurn, place,
     headPitch:state.headPitch||0, at, legs, seat, profile, rear, view, point:state.point,
     outfit:state.outfit || 'coat', eyesClosed:state.eyesClosed || 0,
     bed:state.camera==='bed', stride:state.walk?.strength||0, cycle:state.walk?.cycle||0,
-    wardrobeLayers:state.wardrobeLayers,nightwear }
+    wardrobeLayers:state.wardrobeLayers,shirtWear:state.shirtWear,nightwear,bedSupport:state.bedSupport }
   pose.nearArm = profile && facing < 0 ? 'left' : 'right'
   pose.spine = nightwear ? roomNightSpineAxis(pose) : roomSpineAxis(pose)
   pose.hem = roomHemAxis(pose)
@@ -300,8 +301,9 @@ function solveRoomKnee(leg, drop) {
   const along = (leg.upper ** 2 - leg.lower ** 2 + span ** 2) / (2 * span)
   const flex = Math.sqrt(Math.max(0, leg.upper ** 2 - along ** 2))
   const u = { x: dx / distance, y: dy / distance, z: dz / distance }
-  const dot = leg.forward.x * u.x + leg.forward.z * u.z
-  const v = { x: leg.forward.x - dot * u.x, y: -dot * u.y, z: leg.forward.z - dot * u.z }
+  const ahead = leg.forward.y || 0
+  const dot = leg.forward.x*u.x+ahead*u.y+leg.forward.z*u.z
+  const v = { x:leg.forward.x-dot*u.x, y:ahead-dot*u.y, z:leg.forward.z-dot*u.z }
   const amount = flex / Math.max(.001, Math.hypot(v.x, v.y, v.z))
   return { hip, knee: { x: hip.x + along * u.x + amount * v.x, y: hip.y + along * u.y + amount * v.y,
     z: along * u.z + amount * v.z } }
@@ -469,14 +471,18 @@ function paintRoomSleeve(ctx,atlas,arm,scale,side='left',outfit='coat',fitted,la
   const prefix=profile?'side':'front'
   const upper=roomNightwearSegment(arm.shoulder,arm.elbow,roomNightArmSize.upper)
   const mirror=side==='right'
+  const shirt = layers?.shirt || 0
+  const from = section==='distal'?20:-Infinity, to = section==='root'?21:Infinity
   // The shoulder cap sits below the straps. The lower arm may reach over
   // clothing and rotates on its own elbow axis.
-  paintNightwearSegment(ctx,fitted,prefix+'UpperArm',upper,scale,mirror,
-    section==='distal'?20:-Infinity,section==='root'?21:Infinity)
+  if (shirt<.98) paintNightwearSegment(ctx,fitted,prefix+'UpperArm',upper,scale,mirror,from,to)
+  const sleeveEdge = (1-shirt)*193-14
+  if (shirt>0) paintNightwearSegment(ctx,fitted,'shirtUpperArm',upper,scale,mirror,Math.max(from,sleeveEdge),to)
   if (section==='root') return
   const forearm=roomNightwearSegment(arm.elbow,arm.wrist,roomNightArmSize.fore)
-  paintNightwearSegment(ctx,fitted,prefix+'Forearm',forearm,scale,mirror)
-  if (layers?.shirt>.23) material(35,(1-layers.shirt)*.92)
+  if (shirt<.98) paintNightwearSegment(ctx,fitted,prefix+'Forearm',forearm,scale,mirror)
+  if (shirt>0) paintNightwearSegment(ctx,fitted,'shirtForearm',forearm,scale,mirror,
+    sleeveEdge-roomNightArmSize.upper)
   if (layers?.coat>.03) material(coat[4],1-layers.coat)
 }
 
@@ -678,7 +684,11 @@ function paintRoomWings(ctx, atlas, pose, rootsOnly = false) {
       ctx.clip()
     }
     ctx.translate(mount.joint.x,mount.joint.y)
-    ctx.rotate(i===0 ? turn : -turn)
+    const original = i===0 ? turn : -turn
+    const folded = pose.bedSupport?.fold || 0
+    const tucked = pose.hipTurn+pose.spineTurn+(i===0?.38:-.38)
+    ctx.rotate(original*(1-folded)+tucked*folded)
+    if (folded) ctx.scale(1-.50*folded,1-.36*folded)
     if (pose.profile) ctx.scale(1.32,1.04)
     ctx.translate(-mount.root.x,-mount.root.y)
     paintRoomPart(ctx, atlas, (pose.profile ? 'walk' : 'stand') + '_wing_' + side)
@@ -729,6 +739,17 @@ function paintRoomProfileHair(ctx,atlas,pose) {
   paintRoomGrid(ctx,atlas,region,vertices,rows,[0,w],.55)
 }
 
+function paintRoomDrapedHair(ctx, atlas, pose) {
+  // The full hair silhouette starts at the head and drapes over the back.
+  const region = roomRigParts.rear_hair
+  const [,,x,y,w,h] = region
+  const rows = roomSpineRows(pose.spine,y,h)
+  const place = point => objectBlend(roomHeadPoint(pose.head,point),roomAxisPoint(pose.spine,point,false),
+    objectEase((point.y-113)/141))
+  const vertices = rows.map(row=>[x,x+w].map(side=>place(objectPoint(side,y+row))))
+  paintRoomGrid(ctx,atlas,region,vertices,rows,[0,w],.48)
+}
+
 function roomProfileNeckPoint(pose, point) {
   const byHead = roomHeadPoint(pose.head, point)
   const byCollar = roomAxisPoint(pose.spine, point, false)
@@ -741,30 +762,6 @@ function paintRoomProfileNeck(ctx, atlas, pose) {
   const rows = [0, .25, .5, .75, 1].map(t => h*t)
   const vertices = rows.map(row => [x,x+w].map(side => roomProfileNeckPoint(pose, objectPoint(side,y+row))))
   paintRoomGrid(ctx,atlas,region,vertices,rows,[0,w],.60)
-}
-
-function paintSleepingLids(ctx, amount, fitted = false) {
-  ctx.save()
-  ctx.globalAlpha *= amount
-  const eyes = fitted ? [[249,97,23,16], [284,90,25,18]] : [[247,91,20,20], [276,83,25,22]]
-  for (const [x,y,w,h] of eyes) {
-    const skin = ctx.createLinearGradient(x,y,x+w,y+h)
-    skin.addColorStop(0,'#dcbeb0')
-    skin.addColorStop(.58,'#efd3c5')
-    skin.addColorStop(1,'#edcec0')
-    ctx.fillStyle = skin
-    ctx.beginPath()
-    ctx.ellipse(x+w*.50,y+h*.49,w*.51,h*.53,-.26,0,Math.PI*2)
-    ctx.fill()
-    ctx.beginPath()
-    ctx.moveTo(x+2,y+h*.54)
-    ctx.bezierCurveTo(x+w*.33,y+h*.74,x+w*.73,y+h*.69,x+w-2,y+h*.40)
-    ctx.strokeStyle = '#66505b'
-    ctx.lineWidth = 1.7
-    ctx.lineCap = 'round'
-    ctx.stroke()
-  }
-  ctx.restore()
 }
 
 function paintSleepHead(ctx, atlas) {
@@ -820,10 +817,16 @@ function paintRoomRig(ctx, atlas, pose, layer, reflected = false, sleepwear, fit
     paintRoomWings(ctx,atlas,pose,true)
   } else if (layer === 'back') {
     paintRoomWings(ctx,atlas,pose)
+    if (body && pose.shirtWear) {
+      paintRoomShirtBack(ctx,body,pose,1-objectEase((pose.shirtWear.gather-.43)/.54))
+    }
     if (profile) {
       paintRoomProfileHair(ctx,atlas,pose)
       if (!body) paintRoomProfileNeck(ctx,atlas,pose)
-    } else if (body && !showBack) paintRoomNightwearHair(ctx,body,pose)
+    } else if (body && !showBack) {
+      if (pose.bedSupport || pose.shirtWear) paintRoomDrapedHair(ctx,atlas,pose)
+      else paintRoomNightwearHair(ctx,body,pose)
+    }
   } else if (layer === 'lower' && body) {
     clipRoomLegsInDress(ctx,pose,reflected)
     for (let i=0;i<2;i++) paintSleepLeg(ctx,body,atlas,pose,i)
@@ -852,11 +855,13 @@ function paintRoomRig(ctx, atlas, pose, layer, reflected = false, sleepwear, fit
         paintRoomPitchedHead(ctx, atlas, 'stand_wipe_face', pose.head.pitch, roomWipeFace)
       }
     } else {
-      if (body && !showBack) paintFittedPart(ctx,body,profile?'sideHead':'frontHead')
+      if (body && !showBack) {
+        const name = profile ? 'sideHead' : pose.eyesClosed>.52 ? 'frontHeadClosed' : 'frontHead'
+        paintFittedPart(ctx,body,name)
+      }
       else if (outfit && !profile && !showBack) paintSleepHead(ctx,atlas)
       else paintRoomPart(ctx, atlas, showBack ? 'rear_hair' : view + '_head')
       if (!profile && !showBack) {
-        if (pose.eyesClosed) paintSleepingLids(ctx,pose.eyesClosed,Boolean(body))
         if (!body) for (const side of roomRigSides) paintRoomPart(ctx,atlas,view+'_hair_'+side)
       }
     }

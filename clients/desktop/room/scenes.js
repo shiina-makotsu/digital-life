@@ -403,15 +403,17 @@ async function travelBedroom(previous, onMotion, onActorFrame, origin) {
     if (sceneMovement !== motion) return
   }
   if (previous.bedPose && !sceneLayout.bedPose && !usesBathroom(previous)) {
+    const slept = previous.bedroom.pose !== 'bed_phone'
+    const bedding = quiltMotion
     motion.camera = 'bed'
     motion.clip = 'bed_raise'
-    motion.puppet = bedExitAction(0,motion.outfit,previous.bedroom.pose !== 'bed_phone')
+    motion.puppet = bedExitAction(0,motion.outfit,slept,bedding)
     await updateSceneCamera()
     if (sceneMovement !== motion) return
     await onMotion()
     if (sceneMovement !== motion) return
     await animateScene(motion, bedExitDuration, elapsed => {
-      motion.puppet = bedExitAction(elapsed,motion.outfit,previous.bedroom.pose !== 'bed_phone')
+      motion.puppet = bedExitAction(elapsed,motion.outfit,slept,bedding)
       publishRoomSet()
     })
     if (sceneMovement !== motion) return
@@ -450,16 +452,17 @@ async function travelBedroom(previous, onMotion, onActorFrame, origin) {
     await passRoomDoor(motion,true)
   }
   if (sceneMovement === motion && !previous.bedPose && sceneLayout.bedPose) {
+    const sleeping = sceneLayout.bedroom.pose === 'bed_sleep'
     motion.camera = 'bed'
     motion.clip = 'bed_lower'
     motion.actorFrame = undefined
-    motion.puppet = bedExitAction(bedExitDuration,motion.outfit,false)
+    motion.puppet = bedExitAction(bedExitDuration,motion.outfit,sleeping)
     await updateSceneCamera()
     if (sceneMovement !== motion) return
     await onMotion()
     if (sceneMovement !== motion) return
     await animateScene(motion,bedExitDuration,elapsed=>{
-      motion.puppet = bedExitAction(bedExitDuration-elapsed,motion.outfit,false)
+      motion.puppet = bedExitAction(bedExitDuration-elapsed,motion.outfit,sleeping)
       publishRoomSet()
     })
   }

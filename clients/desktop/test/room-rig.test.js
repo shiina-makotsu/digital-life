@@ -13,7 +13,7 @@ const rig = vm.runInNewContext(source +
   'paintRoomRig,roomRigParts,roomSleeveMesh,roomArmSize,roomWalkArmSwing,roomSwingArm,' +
   'roomProfileNeckPoint,roomHeadPoint,roomScaleAt,deskActivity,deskChairPoint,deskSeatContactAt,' +
   'roomProfileCoatMesh,roomTrouserFront,roomNightwearView,roomNightwearRegion,roomNightwearMesh,' +
-  'bedExitAction,dressingAction,wardrobeDuration,roomFittedNightwear,roomFittedSkirt,roomNightArmSize,' +
+  'bedExitAction,bedExitDuration,dressingAction,wardrobeDuration,roomFittedNightwear,roomFittedSkirt,roomNightArmSize,' +
   'roomNightwearSegment,paintNightwearSegment,roomNightwearFoot,rotateArmPoint})')
 
 function length(a, b) {
@@ -22,8 +22,8 @@ function length(a, b) {
 
 test('睡裙的左右侧各用独立布面，内裤和睡裙的背面尾孔对齐实际尾根', () => {
   const wardrobe = rig.dressingAction(3220, 'coat', 'pajamas')
-  const left = rig.roomActorPose({ ...wardrobe, facing: -1 }, 3220)
-  const right = rig.roomActorPose({ ...wardrobe, facing: 1 }, 3220)
+  const left = rig.roomActorPose({ ...wardrobe, profile: true, facing: -1 }, 3220)
+  const right = rig.roomActorPose({ ...wardrobe, profile: true, facing: 1 }, 3220)
   assert.equal(rig.roomNightwearView(left), 'left')
   assert.equal(rig.roomNightwearView(right), 'right')
   assert.notEqual(rig.roomNightwearRegion('dress', 'left')[0], rig.roomNightwearRegion('dress', 'right')[0])
@@ -45,7 +45,7 @@ test('睡裙的左右侧各用独立布面，内裤和睡裙的背面尾孔对�
 
 test('掀被、坐起和站稳时睡裙网格不翻折', () => {
   const cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
-  for (let age = 0; age <= 4520; age += 24) {
+  for (let age = 0; age <= rig.bedExitDuration; age += 24) {
     const pose = rig.roomActorPose(rig.bedExitAction(age, 'pajamas'), age)
     const view = rig.roomNightwearView(pose)
     const { vertices } = rig.roomFittedSkirt(pose,view)
@@ -88,7 +88,7 @@ test('夜间肢体与躯干各有部件，胸廓和骨盆保持刚性', () => {
 
 test('夜间起床和换装帧保持大腿与小腿长度，掀被期间手扣住被角', () => {
   const sequences = [
-    [4520, age=>rig.bedExitAction(age,'pajamas')],
+    ...[-1,0,1].map(roll=>[rig.bedExitDuration,age=>rig.bedExitAction(age,'pajamas',true,{roll})]),
     [rig.wardrobeDuration('coat','pajamas'),age=>rig.dressingAction(age,'coat','pajamas')],
   ]
   for (const [duration,stateAt] of sequences) {
@@ -113,7 +113,8 @@ test('夜间起床和换装帧保持大腿与小腿长度，掀被期间手扣�
         }
       }
       if (state.quiltGrip==='left') {
-        const hand=rig.solveRoomArm(pose.shoulder(0),state.left,-1,pose.scale,state.grips.left,0,0,rig.roomNightArmSize)
+        const hand=rig.solveRoomArm(pose.shoulder(0),state.left,-1,pose.scale,state.grips.left,0,0,
+          rig.roomNightArmSize,state.bedSupport.armPoles[0])
         assert.ok(Math.hypot(hand.contact.x-state.left.x,hand.contact.y-state.left.y)<.1,`grip at ${age}`)
       }
     }

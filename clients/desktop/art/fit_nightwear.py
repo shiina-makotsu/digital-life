@@ -323,6 +323,186 @@ def joint_fade(image, count, *, beginning=False):
     return image
 
 
+def closed_eyes(head):
+    # Coordinates are relative to the registered 124 x 135 front head.
+    # Paint only the eye sockets. The brows, bangs, blush and jaw are inherited.
+    sockets = [
+        (
+            [
+                (24, 84),
+                (27, 81),
+                (32, 78),
+                (41, 77),
+                (47, 78),
+                (49, 81),
+                (48, 88),
+                (45, 92),
+                (38, 94),
+                (31, 92),
+                (28, 89),
+                (24, 87),
+            ],
+            [(27, 85), (30, 87), (34, 88), (39, 88), (43, 86), (47, 83)],
+            (245, 225, 214),
+            (254, 231, 223),
+        ),
+        (
+            [
+                (63, 79),
+                (67, 75),
+                (72, 71),
+                (81, 71),
+                (87, 72),
+                (89, 75),
+                (87, 81),
+                (83, 86),
+                (78, 89),
+                (70, 88),
+                (66, 85),
+            ],
+            [(66, 79), (69, 81), (74, 82), (79, 81), (84, 78), (87, 75)],
+            (248, 228, 217),
+            (255, 230, 222),
+        ),
+    ]
+    size = (head.width * 4, head.height * 4)
+    painted = head.resize(size, Image.Resampling.BICUBIC)
+    for outline, lashes, top, bottom in sockets:
+        points = [(x * 4, y * 4) for x, y in outline]
+        mask = contour_mask(size, [points]).filter(ImageFilter.GaussianBlur(2.2))
+        bounds = mask.getbbox()
+        lid = Image.new("RGBA", size)
+        pen = ImageDraw.Draw(lid)
+        for y in range(bounds[1], bounds[3]):
+            t = (y - bounds[1]) / (bounds[3] - bounds[1])
+            color = tuple(round(a + (b - a) * t) for a, b in zip(top, bottom, strict=True))
+            pen.line((bounds[0], y, bounds[2], y), fill=(*color, 255))
+        pen.line(
+            [(x * 4, y * 4) for x, y in lashes], fill=(62, 43, 54, 255), width=6, joint="curve"
+        )
+        for x, y in (lashes[0], lashes[-1]):
+            pen.ellipse((x * 4 - 2, y * 4 - 2, x * 4 + 2, y * 4 + 2), fill=(62, 43, 54, 255))
+        painted = Image.composite(lid, painted, mask)
+    return painted.resize(head.size, Image.Resampling.LANCZOS)
+
+
+def add_inner_top(atlas):
+    top = clear_surrounding_alpha(rgba("makotsu-inner-top.webp"))
+    front = [
+        (435, 118),
+        (437, 52),
+        (587, 52),
+        (592, 125),
+        (622, 150),
+        (707, 170),
+        (695, 222),
+        (679, 300),
+        (659, 386),
+        (641, 471),
+        (632, 545),
+        (664, 628),
+        (703, 717),
+        (746, 851),
+        (705, 875),
+        (639, 893),
+        (480, 898),
+        (332, 879),
+        (276, 855),
+        (313, 717),
+        (353, 620),
+        (381, 540),
+        (371, 457),
+        (349, 364),
+        (327, 244),
+        (309, 172),
+        (406, 146),
+    ]
+    side = [
+        (1040, 48),
+        (1179, 62),
+        (1179, 151),
+        (1210, 153),
+        (1241, 259),
+        (1262, 294),
+        (1284, 372),
+        (1286, 449),
+        (1247, 458),
+        (1240, 542),
+        (1241, 617),
+        (1269, 722),
+        (1298, 876),
+        (1243, 899),
+        (1111, 898),
+        (1012, 880),
+        (973, 855),
+        (995, 751),
+        (1042, 626),
+        (1059, 540),
+        (1048, 455),
+        (1008, 338),
+        (995, 233),
+        (1010, 178),
+        (1031, 131),
+    ]
+    # The edge wraps around the skull clasp, then runs just beside the buttons.
+    # The clasp belongs to one panel and the four buttons to the other.
+    placket = [
+        (511, 50),
+        (518, 119),
+        (566, 153),
+        (568, 243),
+        (541, 266),
+        (542, 395),
+        (546, 520),
+        (549, 640),
+        (564, 790),
+        (574, 900),
+    ]
+    for name, outline, box, x, sx in [
+        ("frontShirt", front, (270, 50, 750, 900), 512, 0.222),
+        ("sideShirt", side, (971, 48, 1300, 901), 1114, 0.30),
+    ]:
+        plane = (x, 790, sx, 0.241, 0)
+        shell = extract(top, [outline], box)
+        resize_piece(atlas, name, shell, box, plane)
+        if name == "frontShirt":
+            for label, bound in [("Left", box[0]), ("Right", box[2])]:
+                part = shell.copy()
+                panel = [(bound, box[1]), *placket, (bound, box[3])]
+                alpha = contour_mask(top.size, [panel]).crop(box)
+                part.putalpha(ImageChops.multiply(part.getchannel("A"), alpha))
+                resize_piece(atlas, name + label, part, box, plane)
+
+    sleeve = [
+        (701, 168),
+        (722, 172),
+        (740, 209),
+        (752, 283),
+        (763, 380),
+        (782, 487),
+        (813, 604),
+        (840, 715),
+        (865, 836),
+        (888, 939),
+        (866, 956),
+        (809, 964),
+        (794, 913),
+        (772, 830),
+        (741, 704),
+        (715, 601),
+        (700, 533),
+        (687, 454),
+        (672, 382),
+        (676, 323),
+        (686, 241),
+    ]
+    source = extract(top, [sleeve], (650, 153, 894, 975))
+    upper = straighten(source, [(0, 63, 10), (14, 68, 92), (101, 94, 394), (109, 99, 425)], 55, 36)
+    fore = straighten(source, [(0, 97, 374), (7, 101, 405), (84, 194, 790), (90, 199, 813)], 56, 32)
+    atlas.add("shirtUpperArm", joint_fade(upper, 6), -18, -14)
+    atlas.add("shirtForearm", joint_fade(fore, 4, beginning=True), -16, -7)
+
+
 def add_limbs(atlas, arms, legs):
     # The image sheets already contain separate upper, lower and end pieces.
     # Register their joint centers before compressing the texture atlas.
@@ -620,6 +800,8 @@ def main():
         front_dress.crop((0, 25, front_dress.width, 340)), (front_box[0] - 250, 0)
     )
     atlas.add("looseDress", loose.resize((104, 254), Image.Resampling.LANCZOS))
+    atlas.add("frontHeadClosed", closed_eyes(front_head), 223, 18)
+    add_inner_top(atlas)
     atlas.save()
 
 
