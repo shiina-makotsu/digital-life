@@ -145,6 +145,7 @@ checkParent:
   StrCmp $PreviousPayload "" 0 +2
   StrCpy $PreviousPayload "$AppHome"
   ${GetParent} "$0" $AppHome
+  GetFullPathName $AppHome "$AppHome\."
   Goto checkParent
 done:
 FunctionEnd
