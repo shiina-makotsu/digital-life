@@ -70,6 +70,7 @@ SCENE_FILES = {
     "room-objects.js": "application/javascript",
     "room-arm.js": "application/javascript",
     "room-rig-parts.js": "application/javascript",
+    "room-nightwear-art.js": "application/javascript",
     "room-sleepwear.js": "application/javascript",
     "room-actor.js": "application/javascript",
     "room-set.js": "application/javascript",

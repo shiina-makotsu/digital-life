@@ -855,7 +855,7 @@ function wardrobeStockingAction(base, progress) {
   const lean = ease(.02,.26)*(1-ease(.73,.99))
   const lift = ease(.07,.27)*(1-ease(.67,.94))
   const {point,soles,scale} = base
-  const lifted = soles.map((sole,index)=>index===i ? objectPoint(sole.x+38*scale*lift,sole.y-104*scale*lift) : sole)
+  const lifted = soles.map((sole,index)=>index===i ? objectPoint(sole.x+42*scale*lift,sole.y-99*scale*lift) : sole)
   const layers = wardrobeLayers()
   const pull = ease(.34,.67)
   layers.stockings[i] = pull
@@ -993,12 +993,24 @@ function bedExitAction(age, outfit = 'pajamas', slept = true) {
   const labels = { 'bed-grab-quilt':'伸手抓住被沿', 'bed-open-quilt':'掀开被子', 'bed-sit-up':'撑住床面坐直',
     'bed-plant-feet':'移腿，双脚落地', 'bed-stand-up':'双脚踩地撑身站起' }
   const sitting = Math.max(swing,.72*riseTorso)*(1-stand)
-  return bedActorState(point,soles,sitting,tilt,objectBlend(leftRest,corner,reach*(1-release)),brace,
+  const state = bedActorState(point,soles,sitting,tilt,objectBlend(leftRest,corner,reach*(1-release)),brace,
     { id,label:labels[id],quiltOpen:opening,quiltInFront:age < 2190,
       outfit,eyesClosed:slept?1-ease(0,370):0,relaxedArms:age>=bedExitDuration-170,
       soleDepth:[91*sitting,100*sitting],solePitch:[-.27*Math.sin(swing*Math.PI),.21*Math.sin(swing*Math.PI)],
       quiltGrip:age >= 590 && age < 1850 ? 'left' : null,
       grips:{left:gripHand('quilt',reach*(1-release),age < 590 ? 'reach' : age < 1790 ? 'hold' : 'release')} })
+  const leanForGrip = ease(500,590)*(1-ease(1850,2100))
+  if (outfit!=='coat' && leanForGrip>0) {
+    // Close the remaining distance with the torso while both feet and the
+    // supporting palm keep their authored contact points.
+    for (let pass=0;pass<2;pass++) {
+      const pose=roomActorPose(state,age)
+      const {contact}=solveRoomArm(pose.shoulder(0),state.left,-1,pose.scale,state.grips.left,0,0,roomNightArmSize)
+      state.point=objectPoint(state.point.x+(state.left.x-contact.x)*leanForGrip,
+        state.point.y+(state.left.y-contact.y)*leanForGrip)
+    }
+  }
+  return state
 }
 
 function roomUnitVector(x,y,z) {
