@@ -33,7 +33,7 @@ test('桌宠拖出窗口后继续跟随全局光标，跨屏松手保留位置',
     setPosition:(x,y)=>{position=[x,y]}, setIgnoreMouseEvents:value=>{ignored=value},
     getBounds:()=>({x:position[0],y:position[1],width:240,height:240})}
   const desktop = readFileSync(new URL('../desktop-pet.js', import.meta.url), 'utf8')
-    .replace(/^import .+\n/gm, '').replace('export function', 'function')
+    .replace(/^import .+\r?\n/gm, '').replace('export function', 'function')
   const start = vm.runInNewContext(`${desktop}\nstartDesktopPet`, {
     screen:{getCursorScreenPoint:()=>cursor,
       getDisplayNearestPoint:()=>({workArea:{x:-1200,y:0,width:1200,height:900}})},

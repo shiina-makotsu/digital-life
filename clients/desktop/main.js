@@ -183,7 +183,7 @@ function showSurface(surface) {
     height,
     ...(pet || compactChat ? petOrigin(width, height) : { minWidth: 370, minHeight: 460 }),
     title: chat ? '和 Makotsu 对话' : pet ? 'Makotsu · 桌宠' : surface === 'wallpaper' ? 'Makotsu · 生活壁纸预览' : '数字生命 · 房间',
-    show: false,
+    show: chat,
     frame: !pet && !compactChat,
     transparent: pet,
     focusable: !desktop,
@@ -213,7 +213,7 @@ function showSurface(surface) {
   window.once('ready-to-show', () => {
     if (plugins.get(surface)?.projection?.connection === 'denied' || locked) return
     if (pet) window.showInactive()
-    else window.show()
+    else if (!chat) window.show()
   })
   void window.loadFile(chat ? chatPath : roomPath, { query: { surface } }).catch(() => {
     if (!window.isDestroyed()) window.close()
