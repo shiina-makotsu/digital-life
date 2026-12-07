@@ -36,8 +36,9 @@ export function sceneProjection(scene) {
       || typeof bedroom.lamp_on !== 'boolean' || typeof bedroom.computer_on !== 'boolean') {
       throw new Error('invalid_bedroom_projection')
     }
-    const { period, brightness, lamp_on, computer_on, anchor, camera, pose } = bedroom
-    projection.bedroom = { period, brightness, lamp_on, computer_on, anchor, camera, pose }
+    const { period, brightness, lamp_on, computer_on, anchor, camera, pose, sleep_outfit } = bedroom
+    projection.bedroom = { period, brightness, lamp_on, computer_on, anchor, camera, pose,
+      ...(sleep_outfit === 'pajamas' || sleep_outfit === 'underwear' ? {sleep_outfit} : {}) }
   }
   return projection
 }

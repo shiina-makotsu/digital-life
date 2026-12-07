@@ -12975,6 +12975,12 @@
               "bed_sleep",
               "bed_phone"
             ]
+          },
+          "sleep_outfit": {
+            "enum": [
+              "underwear",
+              "pajamas"
+            ]
           }
         },
         "required": [

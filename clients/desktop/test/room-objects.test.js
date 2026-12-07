@@ -10,7 +10,8 @@ const props = vm.runInNewContext(room +
   'bathroomReflection,bathroomReflectionFixtures,bathroomMirrorPoint,bathroomDepth,roomActorPose,' +
   'roomWashclothMesh,objectAnchor,objectAtAnchor,solveRoomArm,deskMeal,bedExitAction,' +
   'bedExitDuration,bedQuiltPoint,bedQuiltCorner,writingTip,deskApproach,deskSeat,deskSeatContactAt,deskSitDuration,' +
-  'deskApproachDuration,deskChairPoint,solveRoomKnee,roomBowlLid,bedRestAction,bedsideSet,phoneCardAnchor})')
+  'deskApproachDuration,deskChairPoint,solveRoomKnee,roomBowlLid,bedRestAction,bedsideSet,phoneCardAnchor,' +
+  'dressingAction,wardrobeDuration})')
 
 function sequence(at, duration) {
   const steps = new Map()
@@ -113,7 +114,26 @@ test('掀被时手和布边共用落点，脚落地后保持原位直到站直',
   assert.equal(sitting.seat,1)
   assert.equal(standing.seat,0)
   assert.ok(standing.point.y < sitting.point.y - 25)
+  const palm = props.bedExitAction(930).right;
+  for (const age of [1050, 1570, 2110, 2750]) {
+    const state = props.bedExitAction(age);
+    const pose = props.roomActorPose(state,age);
+    assert.deepEqual(state.right,palm);
+    const support = props.solveRoomArm(pose.shoulder(1),state.right,1,pose.scale).contact;
+    assert.ok(Math.hypot(support.x-palm.x,support.y-palm.y)<1);
+  }
 })
+
+test('睡眠闭眼，降温时经过内搭换睡衣', () => {
+  const {bedRestAction,bedsideSet,dressingAction,wardrobeDuration} = props;
+  assert.equal(bedRestAction(200,bedsideSet,false,null,true,'underwear').eyesClosed,1);
+  assert.equal(bedRestAction(200,bedsideSet,true,null,false,'underwear').eyesClosed,0);
+  const outfits = (from,to) => [...new Set(Array.from({length:120},(_,i)=>
+    dressingAction(wardrobeDuration(from,to)*i/119,from,to).outfit))];
+  assert.deepEqual(outfits('coat','pajamas'),['coat','underwear','pajamas']);
+  assert.deepEqual(outfits('coat','underwear'),['coat','underwear']);
+  assert.deepEqual(outfits('pajamas','coat'),['pajamas','underwear','coat']);
+});
 
 test('汤面和干捞面坐在同一椅面，干捞沥掉水但碗里留面', () => {
   const product = {package:'bag',drain:true}
@@ -189,6 +209,15 @@ test('书桌倒水时壶嘴在杯口上方，笔尖与纸面笔迹共用锚点',
   const marker=props.objectAtAnchor({...pen,angle:writing.held[0].angle},pen.grip,writing.left)
   const tip=props.objectAnchor(marker,pen.tip), ink=props.writingTip(writing.placed.paper,writing.ink)
   assert.ok(Math.hypot(tip.x-ink.x,tip.y-ink.y)<1e-8)
+  for (let age=7800;age<15600;age+=72) {
+    const state=props.deskActivity('draft',age);
+    if (state.id!=='writing') continue;
+    const actor=props.roomActorPose(state,age);
+    const penTip=props.writingTip(state.placed.paper,state.ink);
+    assert.ok(Math.hypot(actor.eyes.x-penTip.x,actor.eyes.y-penTip.y)>140);
+    const grip=props.solveRoomArm(actor.shoulder(0),state.left,-1,actor.scale,state.grips.left,.58,-1);
+    assert.ok(Math.hypot(grip.contact.x-state.left.x,grip.contact.y-state.left.y)<2.5);
+  }
 })
 
 test('镜面和镜后的角色共用站位，水盆和台面受镜框遮挡', () => {

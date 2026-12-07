@@ -2,6 +2,7 @@
 
 import base64
 from binascii import Error as Base64Error
+from datetime import datetime
 from hashlib import sha256
 from io import BytesIO
 
@@ -12,6 +13,7 @@ from digital_life.errors import ApplicationError
 from digital_life.plugins.bedroom import BEDROOM_ANCHORS, BEDROOM_SCALE, bedroom_view
 from digital_life.plugins.presentation import SCENES as SCENES
 from digital_life.plugins.scene_objects import BUILTIN_OBJECTS, OBJECTS
+from digital_life.plugins.weather import sleep_outfit
 from digital_life.world.locations import DESKTOP_LOCATION, Locations
 
 SCENE_ID_PATTERN = r"^[a-z0-9][a-z0-9-]{0,39}$"
@@ -166,6 +168,8 @@ def scene_view(connection, character: str, life: dict, *, enabled: bool = True) 
         view["scene"] = {"revision": config["revision"], **slots[selected]}
         if selected == "room" and slots[selected]["asset"] is None:
             view["scene"]["bedroom"] = bedroom_view(life, activity)
+            observed = datetime.fromisoformat(life.get("observed_at", life["world_time"]))
+            view["scene"]["bedroom"]["sleep_outfit"] = sleep_outfit(connection, character, observed)
             if view["scene"]["bedroom"]["pose"] in ("bed_sleep", "bed_phone") and life.get("body"):
                 view["body"] = {**life["body"], "posture": "lying"}
     return view

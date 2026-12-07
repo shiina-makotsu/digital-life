@@ -83,6 +83,26 @@ class ChatGPTPlan:
             ],
         }
 
+    def import_legacy(self, scope: str, legacy: "ChatGPTPlan") -> bool:
+        if legacy.path == self.path or not legacy.path.is_file():
+            return False
+        with self._database(write=False) as database:
+            if self._read(database, scope):
+                return False
+        with legacy._database(write=False) as database:
+            prior = legacy._read(database, scope)
+            host = legacy._read(database, "host")
+        account = prior.get("accounts", {}).get(prior.get("active"), {})
+        if not account.get("access_token"):
+            return False
+        with self._database(write=True) as database:
+            if self._read(database, scope):
+                return False
+            self._write(database, scope, prior)
+            if host and not self._read(database, "host"):
+                self._write(database, "host", host)
+        return True
+
     def sign_in(self, scope: str, selected: str | None, redirect: str) -> oauth.SignIn:
         if selected is None:
             return oauth.SignIn(redirect)

@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from base64 import b64encode
 from pathlib import Path, PureWindowsPath
 
 from smoke_windows_portable import clean_environment, print_startup_logs, wait_for
@@ -233,12 +234,28 @@ def verify_staged_startup(stage: Path, python: Path, postgres: Path) -> None:
                 raise
 
 
-def write_payload_checks(stage: Path, destination: Path) -> None:
+def write_payload_scripts(stage: Path, checks: Path, extracts: Path) -> None:
     files = sorted(path.relative_to(stage) for path in stage.rglob("*") if path.is_file())
-    with destination.open("w", encoding="utf-8-sig") as script:
+    with (
+        checks.open("w", encoding="utf-8-sig") as plan,
+        extracts.open("w", encoding="utf-8-sig") as prepare,
+    ):
+        entries = []
         for path in files:
-            name = str(PureWindowsPath(path)).replace("$", "$$")
-            script.write(f'  IfFileExists "$INSTDIR\\{name}" 0 unpack\n')
+            size = (stage / path).stat().st_size
+            with (stage / path).open("rb") as stream:
+                digest = b64encode(hashlib.file_digest(stream, "sha256").digest()).decode("ascii")
+            windows_path = PureWindowsPath(path)
+            name = str(windows_path).replace("$", "$$")
+            parent = str(windows_path.parent).replace("$", "$$")
+            entries.append((name, parent, size, digest))
+        # NSIS maintains the extraction plan on its stack between .onInit and the section.
+        for name, _, size, digest in reversed(entries):
+            plan.write(f'  !insertmacro PayloadPlan "{name}" "{size}" "{digest}"\n')
+        for index, (name, parent, size, digest) in enumerate(entries):
+            prepare.write(
+                f'  !insertmacro PayloadFile {index} "{name}" "{parent}" "{size}" "{digest}"\n'
+            )
 
 
 def build(stage: Path, wheel: Path, output: Path, postgres: Path, makensis: Path) -> Path:
@@ -270,7 +287,8 @@ def build(stage: Path, wheel: Path, output: Path, postgres: Path, makensis: Path
     file = output / f"digital-life-{info['version']}-windows-x86_64-portable.exe"
     with tempfile.TemporaryDirectory(prefix="dl-payload-") as directory:
         checks = Path(directory) / "payload-checks.nsh"
-        write_payload_checks(stage, checks)
+        extracts = Path(directory) / "payload-prepare.nsh"
+        write_payload_scripts(stage, checks, extracts)
         subprocess.run(
             [
                 str(makensis),
@@ -280,6 +298,7 @@ def build(stage: Path, wheel: Path, output: Path, postgres: Path, makensis: Path
                 f"/DDL_OUTPUT={file}",
                 f"/DDL_VERSION={info['version']}",
                 f"/DDL_FILE_CHECKS={checks}",
+                f"/DDL_FILE_PREPARE={extracts}",
                 str(PACKAGING / "windows-portable.nsi"),
             ],
             check=True,

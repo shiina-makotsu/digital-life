@@ -38,6 +38,7 @@ from digital_life.world.policy import (
     has_materials,
     sleep_period,
 )
+from digital_life.world.reading import BOOKS, bookshelf_entry
 
 
 @dataclass(frozen=True)
@@ -460,6 +461,9 @@ class Room:
         if kind in ("use_phone", "use_computer"):
             details = start_device(self.objects, activity)
             self.record_operation(activity, "opened", details)
+            self.save_activity_content(activity, self.open_device_content(details["application"]))
+        if kind == "read":
+            self.save_activity_content(activity, bookshelf_entry(self.objects["read_page"]))
         if kind == "draft" and not self.project["checkpoints"]:
             self.tx.emit(
                 "room.goal_selected",
@@ -597,6 +601,36 @@ class Room:
             },
         )
 
+    def save_activity_content(self, activity: dict, content: dict) -> None:
+        self.tx.connection.execute(
+            text("""
+            UPDATE room_activities SET content=CAST(:content AS jsonb)
+            WHERE character_id=:character AND activity_id=:activity
+            """),
+            {
+                "character": self.tx.character,
+                "activity": activity["activity_id"],
+                "content": json_value(content),
+            },
+        )
+
+    def open_device_content(self, application: str) -> dict:
+        if application == "reading_list":
+            return {"title": "虚拟书架阅读清单", "sections": [title for title, _ in BOOKS]}
+        if application == "calendar":
+            local = self.tx.now.astimezone(ZoneInfo(self.tx.state["world_timezone"]))
+            alarm = read_alarm(self.tx.connection, self.tx.character)
+            sections = [f"{local:%Y-%m-%d} · {local.tzname()}"]
+            if alarm and alarm["status"] == "armed":
+                wake = alarm["wake_at"].astimezone(local.tzinfo)
+                sections.append(f"已设闹钟 {wake:%Y-%m-%d %H:%M}")
+            else:
+                sections.append("今天没有已启用的闹钟。")
+            return {"title": "作息日历", "sections": sections}
+        checks = self.project["checkpoints"]
+        sections = [item["text"] for item in checks if isinstance(item.get("text"), str)]
+        return {"title": self.project["title"], "sections": sections or ["项目还没有草稿正文。"]}
+
     def apply_result(self, activity: dict, day: str) -> str:
         kind = activity["kind"]
         products = {
@@ -631,6 +665,9 @@ class Room:
                 "activity_id": activity["activity_id"],
             }
             checks.append(checkpoint)
+            self.save_activity_content(
+                activity, {"title": self.project["title"], "sections": [checkpoint["text"]]}
+            )
             self.tx.emit("room.draft_checkpoint", {"project_id": self.project["id"], **checkpoint})
             return checkpoint["text"]
         if kind in ("eat_noodles", "eat_meal"):
@@ -714,8 +751,11 @@ class Room:
             )
             return DAILY_ROUTINES[kind]
         if kind == "read":
+            entry = activity.get("content") or bookshelf_entry(self.objects["read_page"])
+            if not activity.get("content"):
+                self.save_activity_content(activity, entry)
             self.objects["read_page"] += 3
-            return f"虚拟书架阅读进度保存至第 {self.objects['read_page']} 页"
+            return f"已读完《{entry['title']}》的 3 页短篇"
         if kind == "clean":
             self.objects["room_tidy"] = True
             self.objects["clean_day"] = day

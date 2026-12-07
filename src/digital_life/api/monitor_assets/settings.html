@@ -60,6 +60,13 @@
               <button type="button" id="chatgpt-login">Continue with ChatGPT</button>
               <button type="button" id="chatgpt-disconnect" hidden>解除授权</button>
             </div>
+            <details id="chatgpt-recovery" hidden>
+              <summary>恢复旧版授权</summary>
+              <form id="chatgpt-recovery-form" class="row">
+                <label>旧版 EXE 所在文件夹或资料目录<input id="chatgpt-recovery-directory" type="text" placeholder="D:\数字生命旧版" maxlength="2048" required></label>
+                <button type="submit">恢复授权</button>
+              </form>
+            </details>
             <div class="stack" id="chatgpt-model-controls" hidden>
               <form id="chatgpt-model-form" class="row">
                 <label>套餐模型<select id="chatgpt-model" required></select></label>

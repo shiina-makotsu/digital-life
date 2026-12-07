@@ -6,6 +6,7 @@ from time import time
 from urllib.parse import parse_qs, urlsplit
 
 from conftest import TOKENS, fixture_header, start_http
+from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
@@ -25,6 +26,32 @@ def b64(value: bytes) -> str:
 
 def number(value: int) -> str:
     return b64(value.to_bytes((value.bit_length() + 7) // 8, "big"))
+
+
+def test_portable_session_import_preserves_scope_and_explicit_disconnect(tmp_path, monkeypatch):
+    key = Fernet.generate_key()
+    previous = ChatGPTPlan(tmp_path / "legacy", Fernet.generate_key())
+    current = ChatGPTPlan(tmp_path / "portable", key)
+    previous.activate(
+        "owner",
+        {
+            "client_id": CLIENT,
+            "subject": "example",
+            "model": "fixture",
+            "access_token": "fixture-access",
+            "refresh_token": "fixture-refresh",
+        },
+    )
+    host = previous.host_id()
+    assert not current.import_legacy("different-role", previous)
+    assert current.import_legacy("owner", previous)
+    assert current.host_id() == host
+    reinstalled = ChatGPTPlan(tmp_path / "portable", key)
+    assert reinstalled.status("owner")["model"] == "fixture"
+    monkeypatch.setattr(oauth, "revoke", lambda _: None)
+    assert reinstalled.disconnect("owner", CLIENT)
+    assert not current.import_legacy("owner", previous)
+    assert not current.status("owner")["connected"]
 
 
 class SimulatedChatGPT:

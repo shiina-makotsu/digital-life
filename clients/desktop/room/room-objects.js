@@ -58,20 +58,20 @@ const deskSet = {
   chair: { art: 'desk-chair', x: 1064, y: 625, w: 405, h: 569 },
   chairArm: { art: 'chair-arm', x: 1029, y: 687, w: 156, h: 153 },
   penPot: { art: 'pen-pot', x: 235, y: 565, w: 89, h: 119 },
-  paper: { art: 'notes', x: 802, y: 567, w: 105, h: 30, angle: -.51, grip: [.86, .65] },
+  paper: { art: 'notes', x: 741, y: 587, w: 105, h: 30, angle: -.18, grip: [.86, .65] },
   pad: { art: 'notepad', x: 514, y: 685, w: 145, h: 43 },
-  pen: { art: 'pencil', x: 861, y: 553, w: 16, h: 44, angle: 1.10, grip: [.38, .68], tip: [.14, .96] },
+  pen: { art: 'pencil', x: 802, y: 576, w: 16, h: 44, angle: 1.10, grip: [.38, .68], tip: [.14, .96] },
   book: { art: 'desk-book', x: 774, y: 585, w: 137, h: 56, grip: [.89, .53] },
   deskCup: { art: 'desk-mug', x: 884, y: 517, w: 73, h: 63, grip: [.89, .38], opening: [.35, .12], rim: [.64, .16] },
   glass: { art: 'desk-glass', x: 941, y: 453, w: 38, h: 44 },
   kettle: { art: 'kettle', x: 940, y: 480, w: 91, h: 69, flip:true, grip: [.84, .28], spout: [.025, .27] },
-  bowl: { art: 'bowl', x: 812, y: 558, w: 105, h: 62, grip: [.89, .62], support: [.37, .67],
+  bowl: { art: 'bowl', x: 720, y: 601, w: 105, h: 62, grip: [.89, .62], support: [.37, .67],
     opening: [.50, .31], lip: [.11, .29] },
-  noodles: { art: 'packet', x: 839, y: 526, w: 74, h: 46, grip: [.80, .64] },
-  chopsticks: { art: 'chopsticks', x: 914, y: 531, w: 104, h: 22, angle: -.48, grip: [.72, .50], tip: [.065, .50] },
-  cover: { art: 'bowl-cover', x: 788, y: 600, w: 99, h: 41, grip: [.57, .25] },
-  catchBowl: { art: 'bowl', x: 754, y: 578, w: 85, h: 46, opening: [.50, .30] },
-  tea: { art: 'tea', x: 805, y: 543, w: 40, h: 26, grip: [.68, .51] },
+  noodles: { art: 'packet', x: 681, y: 627, w: 57, h: 33, grip: [.80, .64] },
+  chopsticks: { art: 'chopsticks', x: 821, y: 551, w: 85, h: 20, angle: -.28, grip: [.72, .50], tip: [.065, .50] },
+  cover: { art: 'bowl-cover', x: 679, y: 636, w: 95, h: 37, angle:-.18, grip: [.57, .25] },
+  catchBowl: { art: 'bowl', x: 672, y: 559, w: 73, h: 42, opening: [.50, .30] },
+  tea: { art: 'tea', x: 713, y: 619, w: 33, h: 23, grip: [.68, .51] },
   noodleCake: { art: 'noodle-cake', x: 0, y: 0, w: 59, h: 36, grip: [.76,.42] },
   bin: { art: 'bin', x: 789, y: 871, w: 90, h: 112, opening: [.50, .22] },
 }
@@ -559,11 +559,11 @@ function deskActivity(kind, elapsed, objects = deskSet, noodle = null) {
   if (kind === 'draft' || kind === 'craft' || kind === 'assemble_model') {
     const paper = objectGrip(objects.paper)
     const pen = objectGrip(objects.pen)
-    const work = { ...objects.paper, x: objects.paper.x+33, y: objects.paper.y-20 }
+    const work = { ...objects.paper, x: objects.paper.x+20, y: objects.paper.y-10 }
     const steady = objectGrip(work)
     const writingAngle = .58
     const writingPose = t => gripAt(objects.pen, objects.pen.tip, writingTip(work,t), writingAngle)
-    const posture=deskLean(ready,.47*objectEase(tick/700)*(1-objectEase((tick-13070)/380)))
+    const posture=deskLean(ready,.23*objectEase(tick/700)*(1-objectEase((tick-13070)/380)))
     const write=(...args)=>({ ...stage(...args),posture })
     return roomObjectTimeline([
       [650, t => write('reach-paper', '伸手够桌上的纸', leftIdle,path(rightIdle, paper, t))],
@@ -653,16 +653,21 @@ function deskMeal(elapsed, objects, noodle) {
   const arc = (from,to,t,lift) => objectPoint(from.x+(to.x-from.x)*t,
     from.y+(to.y-from.y)*t-lift*Math.sin(t*Math.PI))
   const seated = deskSeatPose(objects)
-  const work = { ...objects.bowl, x:objects.bowl.x+61, y:objects.bowl.y-39 }
-  const pack = { ...objects.noodles, x:work.x-31, y:work.y-35, angle:.08 }
+  // The tray is in the open left-front area of the desk. The peripherals
+  // are painted into the plate and occupy the back-right polygon.
+  const work = { ...objects.bowl, x:objects.bowl.x+39, y:objects.bowl.y-16 }
+  const pack = { ...objects.noodles, x:objects.noodles.x+9, y:objects.noodles.y-29, angle:.08 }
+  const kettleScale = .78
+  const mealKettle = {...objects.kettle,x:671,y:566,w:objects.kettle.w*kettleScale,h:objects.kettle.h*kettleScale}
   const recipe = noodle?.product
   const dry = Boolean(recipe?.drain)
   const food = { cake:0, water:0, cooked:false, sauce:0, covered:false }
-  const placed = { bowl:work, noodles:pack }
+  const placed = { bowl:work, noodles:pack, kettle:mealKettle,
+    deskCup:{...objects.deskCup,x:505,y:591}, glass:{...objects.glass,x:559,y:535} }
   const state = { ...seated, id:'meal-'+key, label:noodle?.label || '在桌前用餐', meal:key, recipe,
     placed, food, lid:objects.cover, packageOpen:key !== 'bowl' && key !== 'tear', held:[], grips:{} }
-  const lean={bowl:.40,tear:.45,cake:.35,season:.48,water:.14,cover:.53,vent:.36,drain:.51,
-    uncover:.53,eat:.24,discard:.38}
+  const lean={bowl:.40,tear:.64,cake:.55,season:.61,water:.62-.29*ease(.34,.58)*(1-ease(.77,.93)),
+    cover:.63,vent:.38,drain:.51,uncover:.63,eat:.29,discard:.54}
   state.posture=deskLean(seated,(lean[key]||0)*ease(0,.24)*(key==='eat'?1:1-ease(.90,1)))
   const seatHand = { left:seated.left, right:seated.right }
   const use = (side,name,point,angle,hold,curl=1) => {
@@ -690,10 +695,10 @@ function deskMeal(elapsed, objects, noodle) {
   } else if (key === 'tear') {
     if (p < .83) placed.noodles=objects.noodles
     carry('noodles',objects.noodles,pack,20,.08)
-    const seam = objectAnchor(pack,[.39,.23])
+    const seam = objectAnchor(pack,[.62,.20])
     const tear = ease(.55,.76)
     state.right = objectBlend(objectBlend(seated.right,seam,ease(.21,.54)),
-      objectPoint(seam.x-34*tear,seam.y-23*tear),ease(.54,.62))
+      objectPoint(seam.x+18*tear,seam.y-30*tear),ease(.54,.62))
     state.right = objectBlend(state.right,seated.right,withdraw)
     state.packageOpen=tear
     state.tornStrip=tear > .12 && p < .93
@@ -726,13 +731,15 @@ function deskMeal(elapsed, objects, noodle) {
     if (dry) state.wasteWater=1
     if (p >= .83) placed.tea={ ...sachet, x:sachet.x-22, y:sachet.y+12, angle:.42 }
   } else if (key === 'water') {
-    const kettle = objects.kettle
+    const kettle = mealKettle
     const to = objectAnchor(work,work.opening)
     const tilt = -.67 * ease(.49,.66) * (1-ease(.76,.90))
     const pourGrip = deskPourGrip(kettle,to,tilt,36)
     const go = ease(.27,.57)*(1-ease(.78,.96))
+    placed.noodles=objects.noodles
     use('left','kettle',p<.27?objectBlend(seated.left,objectGrip(kettle),reach)
       : arc(objectGrip(kettle),pourGrip,go,9),tilt,p>=.27&&p<.96,curl)
+    if (state.held.length) state.held[0].scale=kettleScale
     state.pour=p>=.59&&p<.81
     food.cake=1
     food.water=ease(.59,.81)
@@ -814,22 +821,64 @@ function deskMeal(elapsed, objects, noodle) {
   return state
 }
 
-function dressingAction(elapsed) {
-  const p = Math.min(elapsed / 2050, 1)
-  const upright = bedExitAction(bedExitDuration), { point } = upright
-  const toCollar = objectEase(p / .15) * (1 - objectEase((p - .40) / .19))
-  const brush = Math.sin(Math.PI * objectClamp((p - .51) / .49))
-  const left = objectBlend(objectPoint(point.x-66,point.y+6-40*brush),objectPoint(point.x-22,point.y-119),toCollar)
-  const right = objectBlend(objectPoint(point.x+53,point.y-9-38*brush),objectPoint(point.x+25,point.y-119),toCollar)
-  const closure = p < .48 ? Math.sin(p/.48*Math.PI) : Math.sin((p-.48)/.52*Math.PI)
-  const grip = gripHand('quilt',closure,'grasp')
-  return { ...upright,id:'dress', label: p < .48 ? '理好领口' : '整理袖口和下摆', left, right,
-    held: [], grips:{left:grip,right:grip} }
+const wardrobePanel = [[1490,49],[1566,24],[1566,820],[1490,751]]
+const wardrobeGrip = objectPoint(1560,431)
+const wardrobeChangeDuration = 1590
+const wardrobeDoorDuration = 620
+
+function wardrobeDoorPoint(x, y, open) {
+  const turn = 1.18 * open, offset = x - wardrobePanel[0][0]
+  const depth = 890 / (890 - offset * Math.sin(turn))
+  return objectPoint(1490 + offset * Math.cos(turn) * depth, 414+(y-414)*depth)
+}
+
+function dressingAction(elapsed, from, to) {
+  const changes = from === 'pajamas' && to === 'coat' || from === 'coat' && to === 'pajamas'
+    ? [from,'underwear',to] : [from,to]
+  const bodyDuration = (changes.length-1)*wardrobeChangeDuration
+  const time = elapsed - wardrobeDoorDuration
+  const opening = objectEase((elapsed-170)/(wardrobeDoorDuration-170)) *
+    (1-objectEase((time-bodyDuration)/(wardrobeDoorDuration-170)))
+  const floor = objectPoint(bedroomFloor.wardrobe.x*objectSceneSize.width/100,
+    bedroomFloor.wardrobe.y*objectSceneSize.height/100)
+  const scale = roomScaleAt('full',floor.y,floor.x)
+  const point = objectPoint(floor.x,floor.y-269*scale)
+  const soles = [objectPoint(floor.x-19,floor.y),objectPoint(floor.x+16,floor.y+5)]
+  const restL=objectPoint(point.x-19,point.y+38), restR=objectPoint(point.x+39,point.y+31)
+  const handle = wardrobeDoorPoint(wardrobeGrip.x,wardrobeGrip.y,opening)
+  const base = {point,soles,floorY:floor.y,camera:'full',profile:true,facing:1,held:[],
+    posture:{hip:.06,spine:.04,head:-.04},wardrobeOpen:opening}
+  if (time < 0 || time >= bodyDuration) {
+    const reach = time < 0 ? objectEase(elapsed/170) : 1-objectEase((time-bodyDuration-450)/170)
+    return {...base,id:'wardrobe-door',outfit:time < 0 ? from : to,left:restL,
+      right:objectBlend(restR,handle,reach),grips:{right:gripHand('wardrobe',reach,'hold')}}
+  }
+  const stage = Math.floor(time/wardrobeChangeDuration)
+  const progress = (time%wardrobeChangeDuration)/wardrobeChangeDuration
+  const taking = changes[stage] === 'underwear'
+  const next = changes[stage+1]
+  const on = progress >= .50
+  const chest = objectPoint(point.x+18,point.y-82*scale)
+  const rail = objectPoint(1522, point.y-103*scale)
+  const reaching = objectEase(progress/.23) * (1-objectEase((progress-.76)/.24))
+  const move = objectEase((progress-.28)/.46)
+  const garment = objectBlend(taking ? rail : chest,taking ? chest : rail,move)
+  return {...base,id:taking?'wardrobe-dress':'wardrobe-undress',outfit:on?next:changes[stage],
+    garment:progress>.21&&progress<.78?{kind:taking?next:changes[stage],point:garment}:null,
+    left:objectBlend(restL,objectPoint(garment.x-29,garment.y-20),reaching),
+    right:objectBlend(restR,objectPoint(garment.x+20,garment.y-19),reaching),
+    grips:{left:gripHand('quilt',reaching),right:gripHand('quilt',reaching)}}
+}
+
+function wardrobeDuration(from,to) {
+  return 2*wardrobeDoorDuration + (from === 'pajamas' && to === 'coat' || from === 'coat' && to === 'pajamas' ? 2 : 1)*wardrobeChangeDuration
 }
 
 const bedFloor = [objectPoint(824,779), objectPoint(869,791)]
 const bedPelvis = objectPoint(900,546)
+const pillowPelvis = objectPoint(870,516)
 const bedSoles = [objectPoint(1086,550), objectPoint(1100,579)]
+const pillowSoles = bedSoles.map(sole => objectPoint(sole.x-15,sole.y-19))
 const bedExitDuration = 4520
 const bedQuiltCorner = [.03,.29]
 
@@ -846,32 +895,37 @@ function bedActorState(point, soles, sitting, tilt, left, right, extras = {}) {
     posture:{hip:tilt, spine:extras.spine ?? 0, head:extras.head ?? 0},left,right,held:[],...extras }
 }
 
-function bedExitAction(age) {
+function bedExitAction(age, outfit = 'pajamas', slept = true) {
   const ease = (start, end) => objectEase((age - start) / (end - start))
   const reach = ease(120,590), opening = ease(630,1740)
-  const release = ease(1790,2020), riseTorso = ease(650,2630)
-  const swing = ease(1440,2430), stand = ease(3360,bedExitDuration)
+  const release = ease(1790,2130), riseTorso = ease(890,2670)
+  const swing = ease(1550,2670), stand = ease(3360,bedExitDuration)
+  const roll = ease(55,592)
   const shift = ease(1720,2980)
   const seat = objectPoint(859,584)
   const standing = objectPoint(846, bedFloor[1].y - 280 * roomScaleAt('bed',bedFloor[1].y))
-  const point = objectBlend(objectBlend(bedPelvis,seat,shift),standing,stand)
+  const point = objectBlend(objectBlend(objectBlend(pillowPelvis,bedPelvis,roll),seat,shift),standing,stand)
   const soles = bedSoles.map((foot,i) => {
-    const moved = objectBlend(foot,bedFloor[i],swing)
+    const moved = objectBlend(objectBlend(pillowSoles[i],foot,roll),bedFloor[i],swing)
     moved.y -= 51 * Math.sin(Math.PI * swing)
     return moved
   })
   const tilt = -1.29 * (1 - riseTorso) + .25 * Math.sin(stand * Math.PI)
-  const rest = objectBlend(objectPoint(753,551),objectPoint(point.x-49,point.y-28),riseTorso)
-  const brace = objectBlend(objectPoint(749,555),objectPoint(896,581),riseTorso)
+  const leftLap = objectPoint(point.x-18,point.y+37)
+  const leftRest = objectBlend(objectBlend(objectPoint(730,529),objectPoint(753,551),roll),leftLap,riseTorso)
+  const rightRest = objectPoint(point.x+52,point.y+45)
+  const press = objectPoint(878,584)
+  const handAtPillow = objectBlend(objectPoint(754,535),objectPoint(780,557),roll)
+  const brace = objectBlend(objectBlend(handAtPillow,press,ease(240,870)),rightRest,ease(2940,3580))
   const corner = bedQuiltPoint(...bedQuiltCorner,opening)
   const id = age < 630 ? 'bed-grab-quilt' : age < 1790 ? 'bed-open-quilt'
     : age < 2630 ? 'bed-sit-up' : age < 3360 ? 'bed-plant-feet' : 'bed-stand-up'
   const labels = { 'bed-grab-quilt':'伸手抓住被沿', 'bed-open-quilt':'掀开被子', 'bed-sit-up':'撑住床面坐直',
     'bed-plant-feet':'移腿，双脚落地', 'bed-stand-up':'双脚踩地撑身站起' }
   const sitting = Math.max(swing,.72*riseTorso)*(1-stand)
-  return bedActorState(point,soles,sitting,tilt,objectBlend(rest,corner,reach*(1-release)),
-    objectBlend(brace,objectPoint(point.x + 53,point.y - 8),stand),
+  return bedActorState(point,soles,sitting,tilt,objectBlend(leftRest,corner,reach*(1-release)),brace,
     { id,label:labels[id],quiltOpen:opening,quiltInFront:age < 2190,
+      outfit,eyesClosed:slept?1-ease(0,370):0,relaxedArms:age>=bedExitDuration-170,
       soleDepth:[91*sitting,100*sitting],solePitch:[-.27*Math.sin(swing*Math.PI),.21*Math.sin(swing*Math.PI)],
       quiltGrip:age >= 590 && age < 1850 ? 'left' : null,
       grips:{left:gripHand('quilt',reach*(1-release),age < 590 ? 'reach' : age < 1790 ? 'hold' : 'release')} })
@@ -898,11 +952,11 @@ function phoneCardAnchor(card,center,[u,v]=card.grip) {
     center.y + (u-.5)*card.w*card.u.y + (v-.5)*card.h*card.v.y)
 }
 
-function bedRestAction(elapsed, objects, phone, movement) {
+function bedRestAction(elapsed, objects, phone, movement, sleeping = false, outfit = 'pajamas') {
   const roll = movement?.roll || 0
   const tilt = -1.29 + .085 * roll
-  const rest = bedActorState(bedPelvis,bedSoles,0,tilt,objectPoint(753,551),objectPoint(780,557),
-    { id:'bed-rest',label:'侧身裹被休息',quiltInFront:true,quiltOpen:0,head:.11 })
+  const rest = bedActorState(pillowPelvis,pillowSoles,0,tilt,objectPoint(730,529),objectPoint(754,535),
+    { id:'bed-rest',label:'侧身裹被休息',quiltInFront:true,quiltOpen:0,head:.11,eyesClosed:sleeping?1:0,outfit })
   if (!phone) return rest
   const item = objects.phone
   const home = objectGrip(item)

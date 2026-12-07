@@ -1,5 +1,3 @@
-const activities = window.lifeActivities
-
 const bridge = window.roomDesktop
 const element = (id) => document.getElementById(id)
 const root = document.documentElement
@@ -24,7 +22,6 @@ const runtimeLabels = {
   running: '运行中', offline: '运行器离线', stopping: '准备停止',
   starting: '正在启动', recovering: '正在恢复', unknown: '状态待核对',
 }
-const past = { paused: '暂停', completed: '完成', failed: '失败', cancelled: '取消' }
 const counterActivities = new Set(['boil_water', 'prepare_noodles', 'brew_tea', 'cook', 'grind_coffee', 'brew_coffee', 'drink_coffee'])
 const working = new Set(['draft', 'read', 'craft', 'use_computer', 'game', 'maintain_server', 'assemble_model'])
 let projection
@@ -33,17 +30,6 @@ let quietSince = sampledAt
 let nextStrollAt = 0
 let motionTimer
 let desktopFileClip
-let displayedActivity = '等待角色状态'
-
-function worldTime(snapshot) {
-  const time = new Date(snapshot.world_time)
-  const settings = { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
-  try {
-    return new Intl.DateTimeFormat('zh-CN', { ...settings, timeZone: snapshot.world_timezone }).format(time)
-  } catch {
-    return new Intl.DateTimeFormat('zh-CN', { ...settings, timeZone: 'UTC' }).format(time)
-  }
-}
 
 function updateMotion(restart = false) {
   clearTimeout(motionTimer)
@@ -113,13 +99,6 @@ function updateMotion(restart = false) {
     root.style.setProperty('--noodle-pack-base', base)
     root.style.setProperty('--noodle-pack-accent', accent)
   }
-  const productLabel = element('noodle-product')
-  productLabel.hidden = !noodles
-  if (noodles && productLabel.textContent !== noodles.product.name) productLabel.textContent = noodles.product.name
-  const activityLabel = element('activity')
-  root.dataset.baseActivity = noodles?.label || displayedActivity
-  const label = sceneCaption() || wash?.label || noodles?.label || displayedActivity
-  if (activityLabel.textContent !== label) activityLabel.textContent = label
   pet.setRoomLayout(root.dataset.bedroom === 'true')
   pet.setProps(noodles && !layered ? (ctx, cursor) => drawNoodleProps(ctx, noodles, {
     cursor,
@@ -159,19 +138,6 @@ function show(value) {
     ? 'rest' : counterActivities.has(kind) ? 'counter' : working.has(kind) ? 'desk' : 'center'
   element('connection').textContent = labels[status] || labels.unconfigured
   element('runtime').textContent = snapshot ? runtimeLabels[snapshot.runtime_status] : ''
-  element('world-time').textContent = snapshot ? worldTime(snapshot) : ''
-
-  let activity = '等待角色状态'
-  if (snapshot) {
-    if (snapshot.sleep_phase === 'sleeping') activity = '在睡觉'
-    else if (snapshot.sleep_phase === 'forced_sleep') activity = '强制休眠'
-    else if (snapshot.activity?.night_trip) activity = '夜起去洗手间'
-    else if (snapshot.activity) {
-      const label = activities.get(snapshot.activity.kind) || `活动 · ${snapshot.activity.kind}`
-      activity = past[snapshot.activity.status] ? `${label} · ${past[snapshot.activity.status]}` : label
-    } else activity = root.dataset.surface === 'desktop-preview' ? '在桌面休息' : '正在休息'
-  }
-  displayedActivity = activity
   const game = snapshot?.activity?.game
   const board = element('wall-game')
   board.hidden = !['wallpaper', 'desktop-preview'].includes(root.dataset.surface) || !game || snapshot.sleep_phase !== 'awake'
