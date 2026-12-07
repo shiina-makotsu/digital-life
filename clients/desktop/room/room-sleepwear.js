@@ -126,10 +126,11 @@ function roomNightwearMesh(pose, view, piece, region, bounds) {
     const {hip,across,down,length} = skirt
     const cloth = roomNightwearSkirtCenter(pose,x+w/2,py)
     const shift = (cloth.x-hip.x)*across.x+(cloth.y-hip.y)*across.y
+    const hang = drop * (1-(1-length)*objectEase(drop/35))
     // Slide the rows over the knees in the waist plane. Keeping their order
     // in that plane prevents the broad skirt from folding over itself.
-    const center = objectPoint(hip.x+across.x*shift+down.x*drop*length,
-      hip.y+across.y*shift+down.y*drop*length)
+    const center = objectPoint(hip.x+across.x*shift+down.x*hang,
+      hip.y+across.y*shift+down.y*hang)
     return columns.map(u=>{
       const cross = (mirror ? .5-u : u-.5)*w
       return objectPoint(center.x+across.x*cross,center.y+across.y*cross)
@@ -177,7 +178,7 @@ function paintRoomNightwearHair(ctx, fitted, pose) {
 
 function roomFittedSkirt(pose, view) {
   const name = view+'Skirt'
-  const region = view==='back' ? roomNightwearRegion('dress',view) : roomFittedNightwear[name]
+  const region = view==='back' ? roomNightwearRegion('dress',view) : roomFittedNightwear[view+'Dress']
   const bounds = view==='back' ? undefined : roomNightwearPlane(pose,region)
   return {name,region,...roomNightwearMesh(pose,view,'dress',region,bounds)}
 }
@@ -213,51 +214,67 @@ function clipRoomLegsInDress(ctx, pose, reflected) {
   ctx.clip()
 }
 
-function paintRoomShirtBack(ctx, atlas, pose, alpha) {
+function paintRoomShirtSleeve(ctx, atlas, pose, index) {
+  const arm = pose.shirtArms?.[roomRigSides[index]]
+  if (!arm) return
+  const {root,elbow,cuff} = roomShirtSleeveJoints(pose,pose.shirtWear,index,arm)
+  paintNightwearSegment(ctx,atlas,'shirtUpperArm',roomNightwearSegment(root,elbow,roomNightArmSize.upper),1,index===1)
+  paintNightwearSegment(ctx,atlas,'shirtForearm',roomNightwearSegment(elbow,cuff,roomNightArmSize.fore),1,index===1)
+}
+
+function paintRoomShirtFar(ctx, atlas, pose, alpha) {
   const wear = pose.shirtWear
-  if (alpha<=0 || !wear?.visible || pose.profile || !wear.released[0]) return
+  if (alpha<=0 || !wear?.visible) return
   const [sx,sy] = roomFittedNightwear.frontShirt
-  // The back spans both sleeve seams through the same cloth deformation.
-  const rows = [-148,-111,-66,-24,23]
-  const vertices = rows.map((y,index)=>[
-    roomShirtPanelPoint(pose,wear,-1,shirtShoulders[0]+(index?3:0),y),
-    roomShirtPanelPoint(pose,wear,1,shirtShoulders[1]-(index?3:0),y),
-  ])
   ctx.save()
   ctx.globalAlpha *= alpha
-  ctx.filter = 'brightness(.76)'
-  paintRoomGrid(ctx,atlas,[sx+18,sy+76,0,0,19,36],vertices,[0,8,18,28,36],[0,19],.46)
+  ctx.filter = 'brightness(.84)'
+  if (wear.released[0]) {
+    // Both layers meet on the fastening line. Behind the visible panel the
+    // opposite half wraps back to its own armhole.
+    const rows = shirtPlacket.map(([,y])=>y)
+    const vertices = rows.map((y)=>{
+      const edge = roomShirtPlacketX(y)
+      const fold = edge-15-19*objectEase((y+169)/37)
+      return [fold,edge].map(x=>roomShirtPanelPoint(pose,wear,0,x,y))
+    })
+    paintRoomGrid(ctx,atlas,[sx+17,sy+32,0,0,21,139],vertices,rows.map(y=>(y+179)*139/206),[0,21],.44)
+    const backRows = [-150,-116,-73,-30,23]
+    const back = backRows.map(y=>[0,1].map(index=>{
+      const bind = roomNightShoulderBind(pose.profile,index)
+      return roomShirtPanelPoint(pose,wear,index,bind.x-pose.bindPelvis.x,y)
+    }))
+    paintRoomGrid(ctx,atlas,[sx+18,sy+76,0,0,19,36],back,[0,8,18,28,36],[0,19],.46)
+  }
+  paintRoomShirtSleeve(ctx,atlas,pose,0)
   ctx.restore()
 }
 
 function paintRoomWardrobeShirt(ctx, atlas, pose, view) {
   const region = roomFittedNightwear[pose.profile?'sideShirt':'frontShirt']
   const wear = pose.shirtWear
-  if (wear?.visible && !pose.profile) {
-    paintRoomShirtBack(ctx,atlas,pose,objectEase((wear.gather-.43)/.54))
-    for (const [index,side] of roomRigSides.entries()) {
-      const joint = pose.shirtArms?.[side]
-      if (joint) {
-        const {root,elbow,cuff} = roomShirtSleeveJoints(pose,wear,index,joint)
-        paintNightwearSegment(ctx,atlas,'shirtUpperArm',roomNightwearSegment(root,elbow,roomNightArmSize.upper),
-          1,index===1)
-        paintNightwearSegment(ctx,atlas,'shirtForearm',roomNightwearSegment(elbow,cuff,roomNightArmSize.fore),
-          1,index===1)
-      }
+  if (wear?.visible) {
+    paintRoomShirtFar(ctx,atlas,pose,objectEase((wear.gather-.43)/.54))
+    const [,,x,y,w,h] = region
+    const shoulder = roomNightShoulderBind(pose.profile,1)
+    const rows = [...new Set([...roomSpineRows(pose.spine,pose.bindPelvis.y+y,h),
+      shoulder.y-pose.bindPelvis.y-y,
+      ...shirtFastenings.map(([,height])=>height-y)])].sort((a,b)=>a-b)
+    const columns = [0,w*.25,w*.50,w*.75,w,shoulder.x-pose.bindPelvis.x-x].sort((a,b)=>a-b)
+    const vertices = rows.map(v=>columns.map(u=>roomShirtPanelPoint(pose,wear,1,x+u,y+v)))
+    paintRoomGrid(ctx,atlas,region,vertices,rows,columns,.49)
+    const [sx,sy,tx,ty] = roomFittedNightwear.frontShirt
+    for (const [i,[px,py]] of shirtFastenings.slice(1).entries()) {
+      const at = roomShirtPanelPoint(pose,wear,1,px,py)
+      ctx.save()
+      ctx.beginPath()
+      ctx.ellipse(at.x,at.y,2,2.4,0,0,Math.PI*2)
+      ctx.clip()
+      ctx.drawImage(atlas,sx+9+(i===3?1:0)-tx-2,sy+py-ty-3,5,5,at.x-2,at.y-2.4,4,4.8)
+      ctx.restore()
     }
-    if (wear.released.some(value=>value>0)) {
-      const [x,y,w,h] = roomNightwearPlane(pose,region)
-      const rows = [...new Set([...roomSpineRows(pose.spine,y,h),
-        ...[-148,...shirtFastenings.map(([,height])=>height)].map(height=>pose.bindPelvis.y+height-y)])].sort((a,b)=>a-b)
-      const columns = [0,w*.25,w*.5,w*.75,w,...shirtShoulders.map(dx=>pose.bindPelvis.x+dx-x)].sort((a,b)=>a-b)
-      for (const [name,side] of [['Left',-1],['Right',1]]) {
-        const panel = roomFittedNightwear['frontShirt'+name]
-        const vertices = rows.map(v=>columns.map(u=>roomShirtPanelPoint(pose,wear,side,
-          x+u-pose.bindPelvis.x,y+v-pose.bindPelvis.y)))
-        paintRoomGrid(ctx,atlas,panel,vertices,rows,columns,.49)
-      }
-      return
-    }
+    paintRoomShirtSleeve(ctx,atlas,pose,1)
+    return
   }
   const {vertices,rows,columns} = roomNightwearTorso(pose,view,region)
   paintRoomGrid(ctx,atlas,region,vertices,rows,columns,.52)
@@ -277,7 +294,6 @@ function paintRoomNightwear(ctx, atlas, fitted, pose, reflected) {
     if (worn) {
       const skirt = roomFittedSkirt(pose,view)
       paintRoomGrid(ctx,fitted,skirt.region,skirt.vertices,skirt.rows,skirt.columns,.5)
-      paint(prefix+'DressTop')
     } else if ((layers?.shirt ?? 0)<.995 || pose.shirtWear?.released.some(value=>value>0)) paint(prefix+'Bra')
     if (layers?.shirt > 0 || pose.shirtWear?.visible) paintRoomWardrobeShirt(ctx,fitted,pose,view)
     if (!pose.profile) paint('frontFringe')

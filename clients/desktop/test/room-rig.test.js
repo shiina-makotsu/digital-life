@@ -43,12 +43,18 @@ test('睡裙的左右侧各用独立布面，内裤和睡裙的背面尾孔对�
   }
 })
 
-test('掀被、坐起和站稳时睡裙网格不翻折', () => {
+test('掀被、坐起和站稳时睡裙腰线共用网格，裙摆不翻折', () => {
   const cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
   for (let age = 0; age <= rig.bedExitDuration; age += 24) {
     const pose = rig.roomActorPose(rig.bedExitAction(age, 'pajamas'), age)
     const view = rig.roomNightwearView(pose)
-    const { vertices } = rig.roomFittedSkirt(pose,view)
+    const { vertices,region,rows,columns } = rig.roomFittedSkirt(pose,view)
+    const waist = rows.indexOf(-region[3])
+    assert.ok(waist>0 && waist<rows.length-1)
+    for (const [i,x] of columns.entries()) {
+      const bind={x:pose.bindPelvis.x+region[2]+x,y:pose.bindPelvis.y}
+      assert.ok(length(vertices[waist][i],rig.roomAxisPoint(pose.spine,bind,pose.rear))<.001)
+    }
     for (let row = 1; row < vertices.length; row++) {
       for (let col = 1; col < vertices[row].length; col++) {
         const [a, b] = vertices[row - 1].slice(col - 1, col + 1)

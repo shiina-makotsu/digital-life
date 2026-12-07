@@ -824,16 +824,16 @@ function deskMeal(elapsed, objects, noodle) {
 const wardrobePanel = [[1490,49],[1566,24],[1566,820],[1490,751]]
 const wardrobeGrip = objectPoint(1560,431)
 const wardrobeDoorDuration = 620
-// The skull clasp and four pearl buttons share the front shirt's bind space.
-const shirtFastenings = [[0,-144,-1],[10,-126,1],[10,-100,1],[10,-67,1],[11,-40,1]]
+// The opening and the fasteners follow the same profile placket.
+const shirtFastenings = [[27,-144],[34,-127],[40,-101],[37,-68],[37,-41]]
+const shirtPlacket = [[17,-179], [17,-161], ...shirtFastenings, [44,-18], [50,9], [44,23], [42,27]]
 const shirtButtonsStart = 500
 const shirtButtonTime = 570
-const shirtLeftSleeveStart = shirtButtonsStart+shirtButtonTime*shirtFastenings.length+360
+const shirtNearSleeveStart = shirtButtonsStart+shirtButtonTime*shirtFastenings.length+360
 const shirtSleeveTime = 1320
-const shirtRightSleeveStart = shirtLeftSleeveStart+shirtSleeveTime
-const shirtDetachTime = shirtRightSleeveStart+shirtSleeveTime
+const shirtFarSleeveStart = shirtNearSleeveStart+shirtSleeveTime
+const shirtDetachTime = shirtFarSleeveStart+shirtSleeveTime
 const shirtDuration = shirtDetachTime+1250
-const shirtShoulders = [-35,41]
 const wardrobeSteps = [['coat',2300], ['shirt',shirtDuration], ['shoes',3640], ['stockings',4120], ['dress',2800]]
 
 function wardrobeDoorPoint(x, y, open) {
@@ -858,24 +858,25 @@ function wardrobePlanDuration(plan) {
   return plan.reduce((duration,[,length])=>duration+length,0)
 }
 
-function roomShirtPanelPoint(pose, wear, side, x, y) {
-  const knots = shirtFastenings.map(([,height],index)=>[height,wear.released[index]])
-  const first = knots[0][1], last = knots.at(-1)[1]
-  knots.unshift([-180,first])
-  knots.push([28,last])
-  const [a,b,t] = roomMeshInterval(knots.map(([height])=>height),y)
-  const open = knots[a][1]+(knots[b][1]-knots[a][1])*objectEase(t)
-  const index = side===-1?0:1
+function roomShirtPlacketX(y) {
+  const [a,b,t] = roomMeshInterval(shirtPlacket.map(([,height])=>height),y)
+  return shirtPlacket[a][0]+(shirtPlacket[b][0]-shirtPlacket[a][0])*t
+}
+
+function roomShirtPanelPoint(pose, wear, index, x, y) {
+  const [a,b,t] = roomMeshInterval(shirtFastenings.map(([,height])=>height),y)
+  const open = wear.released[a]+(wear.released[b]-wear.released[a])*objectEase(t)
+  const direction = index===1?-1:1
   const off = wear.sleeves[roomRigSides[index]]
-  const weight = objectEase(1-Math.abs(x-7)/43)
+  const weight = objectEase(1-Math.abs(x-roomShirtPlacketX(y))/37)
   const {x:hipX,y:hipY} = pose.bindPelvis
-  const root = roomAxisPoint(pose.spine,objectPoint(hipX+shirtShoulders[index],hipY-148),false)
-  const worn = roomAxisPoint(pose.spine,objectPoint(hipX+x+side*open*15*weight,hipY+y),false)
-  const hanging = rotateArmPoint((worn.x-root.x)*(1-.29*off),(worn.y-root.y)*(1-.24*off),-side*.34*off)
-  const peeled = objectPoint(root.x+side*29*off+hanging.x,root.y+62*off+hanging.y)
+  const root = roomAxisPoint(pose.spine,roomNightShoulderBind(pose.profile,index),false)
+  const worn = roomAxisPoint(pose.spine,objectPoint(hipX+x+direction*open*11*weight,hipY+y),false)
+  const hanging = rotateArmPoint((worn.x-root.x)*(1-.28*off),(worn.y-root.y)*(1-.24*off),-direction*.30*off)
+  const peeled = objectPoint(root.x+direction*29*off+hanging.x,root.y+62*off+hanging.y)
   if (!wear.gather) return peeled
   const held = roomShirtLocalPoint(pose,wear.anchor)
-  const strip = rotateArmPoint((x-6)*.77,(y+166)*.77,-.13)
+  const strip = rotateArmPoint((x-18)*.77,(y+166)*.77,-.13)
   return objectBlend(peeled,objectPoint(held.x+strip.x,held.y+strip.y),wear.gather)
 }
 
@@ -884,14 +885,18 @@ function roomShirtLocalPoint(pose, point) {
     pose.origin.y+(point.y-pose.point.y)/pose.scale)
 }
 
+function roomShirtSleeveRoot(pose, wear, index) {
+  const bind = roomNightShoulderBind(pose.profile,index)
+  return roomShirtPanelPoint(pose,wear,index,bind.x-pose.bindPelvis.x,bind.y-pose.bindPelvis.y)
+}
+
 function roomShirtSleeveJoints(pose, wear, index, arm) {
-  const side = index===0?-1:1
-  // This is the exact same seam vertex used by the front panel.
-  const root = roomShirtPanelPoint(pose,wear,side,shirtShoulders[index],-148)
+  const direction = index===1?-1:1
+  const root = roomShirtSleeveRoot(pose,wear,index)
   const off = wear.sleeves[roomRigSides[index]]
   const slide = objectEase(off)
-  const hang = objectPoint(root.x+side*(15-9*wear.gather),root.y+64-14*wear.gather)
-  const hem = objectPoint(hang.x+side*(9-4*wear.gather),hang.y+59-16*wear.gather)
+  const hang = objectPoint(root.x+direction*(15-9*wear.gather),root.y+64-14*wear.gather)
+  const hem = objectPoint(hang.x+direction*(9-4*wear.gather),hang.y+59-16*wear.gather)
   return {
     root,
     elbow:objectBlend(roomShirtLocalPoint(pose,arm.elbow),hang,slide),
@@ -907,65 +912,65 @@ function wardrobeShirtAction(base, progress) {
     const start = shirtButtonsStart+index*shirtButtonTime
     return ease(start+245,start+420)
   })
-  const left = from(shirtLeftSleeveStart,.25,.80), right = from(shirtRightSleeveStart,.25,.87)
+  const right = from(shirtNearSleeveStart,.25,.80), left = from(shirtFarSleeveStart,.25,.87)
   const off = age>=shirtDetachTime
   const visible = age<shirtDetachTime+900
-  const profile = age<230 || !visible
   const point = base.point, scale = base.scale
   const at = (x,y)=>objectPoint(point.x+x*scale,point.y+y*scale)
   const hold = at(76,-52)
   const rail = objectPoint(1517,377)
   const anchor = objectBlend(hold,rail,ease(shirtDetachTime+70,shirtDetachTime+830))
-  const wear = {released,sleeves:{left,right},gather:from(shirtRightSleeveStart,.72,1),anchor,visible}
-  const homes = profile ? base.hands : {left:at(-58,36),right:at(57,38)}
-  const state = {...base,profile,facing:profile?1:undefined,
-    posture:{hip:.045,spine:.055+.17*right*(1-wear.gather),head:-.045-.11*right*(1-wear.gather)},
+  const wear = {released,sleeves:{left,right},gather:from(shirtFarSleeveStart,.72,1),anchor,visible}
+  const homes = base.hands
+  const state = {...base,
+    posture:{hip:.045,spine:.055+.17*left*(1-wear.gather),head:-.045-.11*left*(1-wear.gather)},
     wardrobeLayers:wardrobeLayers(0,off?0:1,0,0,true),shirtWear:wear}
   const pose = roomActorPose(state,age)
-  const front = (index,side)=>{
-    const [x,y,attached] = shirtFastenings[index]
-    return pose.place(roomShirtPanelPoint(pose,wear,side??attached,x+(side===-1?-13:0),y+(side===-1?8:0)))
+  const front = (button,index)=>{
+    const [x,y] = shirtFastenings[button]
+    return pose.place(roomShirtPanelPoint(pose,wear,index,x+(index===0?5:0),y+(index===0?9:0)))
   }
-  if (age<shirtLeftSleeveStart) {
+  const nearHome = at(44,31)
+  const nearFree = at(57,-43)
+  if (age<shirtNearSleeveStart) {
     const count = shirtFastenings.length
     const index = Math.floor(objectClamp((age-shirtButtonsStart)/shirtButtonTime,0,count-1))
     const start = shirtButtonsStart+index*shirtButtonTime
     const move = ease(start-(index===0?150:0),start+145)
-    const previous = side=>index===0?homes[side===-1?'left':'right']:front(index-1,side)
-    const settle = ease(shirtLeftSleeveStart-295,shirtLeftSleeveStart)
+    const previous = hand=>index===0?homes[roomRigSides[hand]]:front(index-1,hand)
+    const settle = ease(shirtNearSleeveStart-295,shirtNearSleeveStart)
     const pinch = ease(start+135,start+245)*(1-ease(start+435,start+545))
-    return {...state,shirtStage:{part:'fastening',index,contact:front(index)},
-      hands:{left:objectBlend(objectBlend(previous(-1),front(index,-1),move),at(-60,30),settle),
-        right:objectBlend(objectBlend(previous(),front(index),move),at(58,34),settle)},
+    return {...state,shirtStage:{part:'fastening',index,contact:front(index,1)},
+      hands:{left:objectBlend(objectBlend(previous(0),front(index,0),move),homes.left,settle),
+        right:objectBlend(objectBlend(previous(1),front(index,1),move),nearHome,settle)},
       grips:{left:gripHand('shirt-cuff',.55*move),right:gripHand('button',pinch,pinch>.98?'hold':'reach')}}
   }
 
   if (!off) {
-    const first = age<shirtRightSleeveStart
-    const index = first?0:1, sign = first?-1:1
-    const start = first?shirtLeftSleeveStart:shirtRightSleeveStart
-    const actual = first?left:right
-    const opposite = first?'right':'left', hand = first?'left':'right'
+    const first = age<shirtFarSleeveStart
+    const index = first?1:0, sign = first?1:-1
+    const start = first?shirtNearSleeveStart:shirtFarSleeveStart
+    const actual = first?right:left
+    const opposite = first?'left':'right', hand = first?'right':'left'
     const release = from(start,.89,1)
-    const retract = objectBlend(at(60*sign,33),at(42*sign,-36),actual)
-    const target = first?retract:objectBlend(retract,homes.right,release)
-    const arm = solveRoomArm(pose.shoulder(index),target,sign,scale,null,0,0,roomNightArmSize)
+    const retract = objectBlend(first?nearHome:homes.left,first?nearFree:at(49,-33),actual)
+    const target = first?retract:objectBlend(retract,homes.left,release)
+    const arm = solveRoomArm(pose.shoulder(index),target,sign,scale,null,0,pose.facing,roomNightArmSize)
     const seam = roomShirtSleeveJoints(pose,wear,index,arm)
     const cloth = pose.place(objectBlend(seam.root,seam.elbow,.17+.46*actual))
-    const rest = first?homes.right:at(-42,-36)
-    const transfer = first?homes.right:at(65,12)
+    const rest = first?homes.left:nearFree
     const holding = from(start,.03,.27)
-    const helper = objectBlend(objectBlend(rest,cloth,holding),first?transfer:hold,release)
+    const helper = objectBlend(objectBlend(rest,cloth,holding),first?homes.left:hold,release)
     return {...state,shirtStage:{part:'sleeve',side:hand},
       hands:{[hand]:target,[opposite]:helper},
       grips:{[opposite]:gripHand('shirt-cuff',holding*(1-.4*release),actual>0?'hold':'reach')}}
   }
 
   const release = ease(shirtDetachTime+900,shirtDuration)
-  const hand = objectBlend(anchor,homes.left,release)
-  return {...state,shirtStage:{part:'carry'},hands:{left:hand,right:homes.right},
-    grips:{left:gripHand('shirt-cuff',1-release,release?'release':'hold')},
-    garment:visible ? {kind:'shirt',point:hand,grip:'left'} : null}
+  const hand = objectBlend(anchor,homes.right,release)
+  return {...state,shirtStage:{part:'carry'},hands:{left:homes.left,right:hand},
+    grips:{right:gripHand('shirt-cuff',1-release,release?'release':'hold')},
+    garment:visible ? {kind:'shirt',point:hand,grip:'right'} : null}
 }
 
 function wardrobeFootAction(base, progress, shoes) {

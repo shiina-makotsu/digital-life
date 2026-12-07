@@ -439,10 +439,10 @@ function startRoomSet(canvas) {
       }
       arms.push({ name, joint, propArgs, holdsTowel: Boolean(item && held.name === 'towel') })
     }
-    if (pose.shirtWear?.visible && !pose.profile) {
+    if (pose.shirtWear?.visible) {
       pose.shirtArms = Object.fromEntries(arms.map(({name,joint})=>[name,joint]))
-      if (pose.shirtWear.gather && pose.shirtArms.left) {
-        pose.shirtWear = {...pose.shirtWear,anchor:pose.shirtArms.left.contact}
+      if (pose.shirtWear.gather && pose.shirtArms.right) {
+        pose.shirtWear = {...pose.shirtWear,anchor:pose.shirtArms.right.contact}
       }
     }
     return { state:posed, pose, arms, objects }
@@ -531,6 +531,7 @@ function startRoomSet(canvas) {
       : pose.profile && name !== pose.nearArm || Boolean(state.bedSupport && name==='right')
     const near = arms.filter(arm=>!behind(arm))
     paintArmLayer(arms.filter(behind))
+    if (connectedShirt) paintRoomRig(ctx,body,pose,'shirt-far',reflected,sleepwear,fitted)
     if (fitted && sleepwear) {
       paintRoomRig(ctx,body,pose,'night-base',reflected,sleepwear,fitted)
       if (connectedShirt) paintArmLayer(near)
@@ -544,7 +545,10 @@ function startRoomSet(canvas) {
     if (tailOnBack && sleepwear) paintRoomRig(ctx,body,pose,'wing-roots')
     paintRoomRig(ctx, body, pose, 'front', reflected,sleepwear,fitted)
     if (connectedShirt) {
-      for (const arm of near) paintHand(arm.joint,false,bare,pose.profile)
+      for (const arm of arms) {
+        if (!behind(arm)) paintHand(arm.joint,false,bare,pose.profile)
+        else if (state.grips?.[arm.name]?.curl>.35) paintHand(arm.joint,true,bare,pose.profile)
+      }
     } else paintArmLayer(near,fitted && sleepwear?'distal':'all')
     if (state.garment && state.garment.kind!=='shirt') {
       const {kind,point,angle,grip} = state.garment

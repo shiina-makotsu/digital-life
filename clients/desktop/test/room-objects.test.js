@@ -12,8 +12,8 @@ const props = vm.runInNewContext(room +
   'bedExitDuration,bedQuiltPoint,bedQuiltCorner,writingTip,deskApproach,deskSeat,deskSeatContactAt,deskSitDuration,' +
   'deskApproachDuration,deskChairPoint,solveRoomKnee,roomBowlLid,bedRestAction,bedsideSet,phoneCardAnchor,' +
   'dressingAction,wardrobeDuration,bedHeadContact,roomHeadPoint,roomNightArmSize,shirtDuration,' +
-  'shirtDetachTime,shirtButtonTime,shirtButtonsStart,shirtLeftSleeveStart,shirtRightSleeveStart,' +
-  'shirtShoulders,roomShirtPanelPoint,roomShirtSleeveJoints})')
+  'shirtDetachTime,shirtButtonTime,shirtButtonsStart,shirtNearSleeveStart,shirtFarSleeveStart,' +
+  'shirtFastenings,roomNightShoulderBind,roomShirtPanelPoint,roomShirtSleeveJoints})')
 
 function sequence(at, duration) {
   const steps = new Map()
@@ -190,13 +190,20 @@ test('脱完两只鞋才脱丝袜，晨起穿好两只丝袜才穿鞋', () => {
   assert.equal(dressingAction(wardrobeDuration('coat','underwear'),'coat','underwear').outfit,'underwear')
 })
 
-test('上衣逐颗解扣，先抽出左袖再抽出右袖，离身后才拿起整件上衣', () => {
+test('脱衣和穿衣各阶段都面向衣柜，逐颗解扣并依次退出两袖', () => {
   const {
     dressingAction,roomActorPose,solveRoomArm,roomNightArmSize,shirtDuration,shirtDetachTime,
-    shirtButtonTime,shirtButtonsStart,shirtLeftSleeveStart,shirtRightSleeveStart,wardrobeDuration,
+    shirtButtonTime,shirtButtonsStart,shirtNearSleeveStart,shirtFarSleeveStart,wardrobeDuration,
   } = props
   const takeOff = age=>dressingAction(620+2300+age,'coat','pajamas')
   const putOn = age=>dressingAction(wardrobeDuration('underwear','coat')-620-2300-shirtDuration+age,'underwear','coat')
+  for (const [from,to] of [['coat','pajamas'],['pajamas','coat'],['coat','underwear'],['underwear','coat']]) {
+    for (let age=0;age<=wardrobeDuration(from,to);age+=16) {
+      const pose=roomActorPose(dressingAction(age,from,to),age)
+      assert.equal(pose.profile,true)
+      assert.equal(pose.facing,1)
+    }
+  }
   for (let button=0; button<5; button++) {
     const age=shirtButtonsStart+button*shirtButtonTime
     const held = takeOff(age+225), freed = takeOff(age+445)
@@ -204,16 +211,16 @@ test('上衣逐颗解扣，先抽出左袖再抽出右袖，离身后才拿起�
     assert.ok(held.shirtWear.released.every((value,index)=>value===Number(index<button)))
     assert.ok(freed.shirtWear.released.every((value,index)=>value===Number(index<=button)))
     const pose = roomActorPose(held,age+225)
-    const hand = solveRoomArm(pose.shoulder(1),held.right,1,pose.scale,held.grips.right,0,0,roomNightArmSize)
+    const hand = solveRoomArm(pose.shoulder(1),held.right,1,pose.scale,held.grips.right,0,pose.facing,roomNightArmSize)
     assert.ok(Math.hypot(hand.contact.x-held.shirtStage.contact.x,hand.contact.y-held.shirtStage.contact.y)<.1)
     assert.ok(putOn(shirtDuration-age-225).shirtWear.released.every((value,index)=>value===Number(index<button)))
   }
-  const left = takeOff((shirtLeftSleeveStart+shirtRightSleeveStart)/2)
-  const right = takeOff((shirtRightSleeveStart+shirtDetachTime)/2)
-  assert.equal(left.shirtStage.side,'left')
-  assert.ok(left.shirtWear.sleeves.left>0 && left.shirtWear.sleeves.right===0)
-  assert.equal(right.shirtStage.side,'right')
-  assert.ok(right.shirtWear.sleeves.left===1 && right.shirtWear.sleeves.right>0)
+  const near = takeOff((shirtNearSleeveStart+shirtFarSleeveStart)/2)
+  const far = takeOff((shirtFarSleeveStart+shirtDetachTime)/2)
+  assert.equal(near.shirtStage.side,'right')
+  assert.ok(near.shirtWear.sleeves.right>0 && near.shirtWear.sleeves.left===0)
+  assert.equal(far.shirtStage.side,'left')
+  assert.ok(far.shirtWear.sleeves.right===1 && far.shirtWear.sleeves.left>0)
   for (let age=0;age<shirtDetachTime;age+=15) assert.equal(takeOff(age).garment??null,null)
   const detached = takeOff(shirtDetachTime+150)
   assert.equal(detached.wardrobeLayers.shirt,0)
@@ -223,25 +230,39 @@ test('上衣逐颗解扣，先抽出左袖再抽出右袖，离身后才拿起�
 
 test('袖根牵着同侧肩缝和前襟，另一肩承托直到整件上衣离身', () => {
   const {dressingAction,roomActorPose,solveRoomArm,roomNightArmSize,roomShirtPanelPoint,
-    roomShirtSleeveJoints,shirtShoulders,shirtLeftSleeveStart,shirtRightSleeveStart,shirtDetachTime}=props
+    roomShirtSleeveJoints,shirtFastenings,roomNightShoulderBind,shirtButtonsStart,shirtButtonTime,
+    shirtNearSleeveStart,shirtFarSleeveStart,shirtDetachTime}=props
   const stateAt = age=>dressingAction(620+2300+age,'coat','pajamas')
-  const start = stateAt(shirtLeftSleeveStart), halfway = stateAt(shirtRightSleeveStart-40)
+  const start = stateAt(shirtNearSleeveStart), halfway = stateAt(shirtFarSleeveStart-40)
+  const panel = (state,index,x,y)=>{
+    const pose=roomActorPose(state,0)
+    return roomShirtPanelPoint(pose,state.shirtWear,index,x,y)
+  }
   const shoulder = (state,index)=>{
     const pose=roomActorPose(state,0)
-    return roomShirtPanelPoint(pose,state.shirtWear,index===0?-1:1,shirtShoulders[index],-148)
+    const bind=roomNightShoulderBind(pose.profile,index)
+    return panel(state,index,bind.x-pose.bindPelvis.x,bind.y-pose.bindPelvis.y)
   }
-  const a=shoulder(start,0), b=shoulder(halfway,0)
+  for (const [i,[x,y]] of shirtFastenings.entries()) {
+    const age=shirtButtonsStart+i*shirtButtonTime
+    const closed=stateAt(age+245), open=stateAt(age+420)
+    assert.deepEqual(panel(closed,0,x,y),panel(closed,1,x,y))
+    assert.ok(panel(open,0,x,y).x-panel(open,1,x,y).x>16)
+  }
+  const a=shoulder(start,1), b=shoulder(halfway,1)
   assert.ok(a.x-b.x>20 && b.y-a.y>52)
-  assert.deepEqual(shoulder(start,1),shoulder(halfway,1))
-  for (let age=shirtLeftSleeveStart;age<shirtDetachTime+800;age+=40) {
+  assert.deepEqual(shoulder(start,0),shoulder(halfway,0))
+  const [x,y] = shirtFastenings[3]
+  assert.ok(panel(start,1,x,y).x-panel(halfway,1,x,y).x>30)
+  for (let age=shirtNearSleeveStart;age<shirtDetachTime+800;age+=40) {
     const state=stateAt(age), pose=roomActorPose(state,age)
     for (const [index,name] of ['left','right'].entries()) {
-      const arm=solveRoomArm(pose.shoulder(index),state[name],index===0?-1:1,pose.scale,null,0,0,roomNightArmSize)
+      const arm=solveRoomArm(pose.shoulder(index),state[name],index===0?-1:1,pose.scale,null,0,pose.facing,roomNightArmSize)
       assert.deepEqual(roomShirtSleeveJoints(pose,state.shirtWear,index,arm).root,shoulder(state,index))
     }
     if (state.garment) {
-      const collar=pose.place(roomShirtPanelPoint(pose,state.shirtWear,-1,6,-166))
-      assert.ok(Math.hypot(collar.x-state.left.x,collar.y-state.left.y)<.01)
+      const collar=pose.place(roomShirtPanelPoint(pose,state.shirtWear,1,18,-166))
+      assert.ok(Math.hypot(collar.x-state.right.x,collar.y-state.right.y)<.01)
     }
   }
 })

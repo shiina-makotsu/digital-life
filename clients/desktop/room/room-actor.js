@@ -64,6 +64,10 @@ const roomRigBody = {
 const roomRigSides = ['left', 'right']
 const roomBootOrigins = [objectPoint(253, 593), objectPoint(320, 593)]
 
+function roomNightShoulderBind(profile, index) {
+  return objectPoint((profile ? [352,336] : [245,321])[index],164)
+}
+
 function roomAxialVector(x, y, turn, rear, depth = 0) {
   if (!rear) return rotateArmPoint(x, y, turn)
   const c = Math.cos(turn), s = Math.sin(turn)
@@ -285,8 +289,7 @@ function roomActorPose(state, at) {
   if (state.id === 'wipe') pose.cheek = place(roomHeadPoint(pose.head, roomWipeCheek))
   pose.shoulder = side => {
     const index = (!profile && facing < 0) || pose.nearArm === 'left' ? 1 - side : side
-    const shoulder = body.shoulders[index]
-    const bind = pose.nightwear ? objectPoint(profile?(index===0?352:336):(index===0?245:321),164) : shoulder
+    const bind = pose.nightwear ? roomNightShoulderBind(profile,index) : body.shoulders[index]
     return place(roomAxisPoint(pose.spine, bind, pose.rear))
   }
   return pose
@@ -817,16 +820,15 @@ function paintRoomRig(ctx, atlas, pose, layer, reflected = false, sleepwear, fit
     paintRoomWings(ctx,atlas,pose,true)
   } else if (layer === 'back') {
     paintRoomWings(ctx,atlas,pose)
-    if (body && pose.shirtWear) {
-      paintRoomShirtBack(ctx,body,pose,1-objectEase((pose.shirtWear.gather-.43)/.54))
-    }
     if (profile) {
       paintRoomProfileHair(ctx,atlas,pose)
       if (!body) paintRoomProfileNeck(ctx,atlas,pose)
     } else if (body && !showBack) {
-      if (pose.bedSupport || pose.shirtWear) paintRoomDrapedHair(ctx,atlas,pose)
+      if (pose.bedSupport) paintRoomDrapedHair(ctx,atlas,pose)
       else paintRoomNightwearHair(ctx,body,pose)
     }
+  } else if (layer === 'shirt-far') {
+    paintRoomShirtFar(ctx,body,pose,1-objectEase((pose.shirtWear.gather-.43)/.54))
   } else if (layer === 'lower' && body) {
     clipRoomLegsInDress(ctx,pose,reflected)
     for (let i=0;i<2;i++) paintSleepLeg(ctx,body,atlas,pose,i)

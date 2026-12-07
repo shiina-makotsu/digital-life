@@ -126,8 +126,6 @@ class Atlas:
             self.x = self.line_height = 0
         self.image.paste(image, (self.x, self.y))
         self.regions[name] = [self.x, self.y, x, y, w, h]
-        if name.endswith("Skirt"):
-            self.record_skirt(name, image)
         self.x += w + 4
         self.line_height = max(self.line_height, h)
 
@@ -288,6 +286,23 @@ def resize_piece(atlas, name, image, box, plane, *, skirt=False):
         h = round((bottom - hip_y) * sy) - offset
         resized = image.resize((w, h), Image.Resampling.LANCZOS)
     atlas.add(name, resized, ox, offset)
+    if skirt:
+        atlas.record_skirt(name.removesuffix("Dress") + "Skirt", resized, top=split)
+
+
+def join_dress(source, bodice, bodice_box, skirt, skirt_box):
+    """Register both garment masks back to the same source pixels before binding."""
+    left = min(bodice_box[0], skirt_box[0])
+    top = min(bodice_box[1], skirt_box[1])
+    box = (left, top, max(bodice_box[2], skirt_box[2]), max(bodice_box[3], skirt_box[3]))
+    image = source.crop(box)
+    masks = []
+    for piece, bounds in ((bodice, bodice_box), (skirt, skirt_box)):
+        mask = Image.new("L", image.size)
+        mask.paste(piece.getchannel("A"), (bounds[0] - left, bounds[1] - top))
+        masks.append(mask)
+    image.putalpha(ImageChops.lighter(*masks))
+    return image, box
 
 
 def straighten(source, path, half_width, width):
@@ -386,6 +401,48 @@ def closed_eyes(head):
     return painted.resize(head.size, Image.Resampling.LANCZOS)
 
 
+def clear_profile_shirt_sleeve(shirt):
+    # Restore the torso behind the sleeve in the side illustration. The separate
+    # sleeve texture will follow the arm, including when the cuff is lifted.
+    edge = [
+        (21, 16, 45),
+        (36, 9, 54),
+        (64, 14, 60),
+        (96, 23, 62),
+        (126, 26, 66),
+        (151, 28, 70),
+        (179, 36, 76),
+        (205, 47, 81),
+    ]
+    mask = contour_mask(
+        shirt.size, [[(a, y) for y, a, _ in edge] + [(b, y) for y, _, b in reversed(edge)]]
+    )
+    pixels = shirt.load()
+    restored = shirt.copy()
+    result = restored.load()
+    for (top, a0, b0), (bottom, a1, b1) in zip(edge, edge[1:], strict=False):
+        for y in range(top, bottom + 1):
+            t = (y - top) / (bottom - top)
+            left, right = round(a0 + (a1 - a0) * t), round(b0 + (b1 - b0) * t)
+            back = pixels[max(0, left - 3), y]
+            front = pixels[min(shirt.width - 1, right + 3), y]
+            if front[3] < 128 or min(front[:3]) > 100:
+                front = (42, 39, 44, 255)
+            if back[3] < 128 or min(back[:3]) > 100:
+                back = (35, 32, 38, 255)
+            for x in range(left, right + 1):
+                t = (x - left) / (right - left)
+                color = tuple(
+                    round(a + (b - a) * t) for a, b in zip(back[:3], front[:3], strict=True)
+                )
+                result[x, y] = (*color, pixels[x, y][3])
+    result = Image.composite(restored, shirt, mask.filter(ImageFilter.GaussianBlur(1.75)))
+    hem = ImageDraw.Draw(result)
+    hem.polygon([(45, 202), (60, 203), (79, 201), (81, 206), (45, 206)], fill=(0, 0, 0, 0))
+    hem.line([(44, 201), (56, 202), (67, 202), (78, 200)], fill=(186, 180, 172, 255))
+    return result
+
+
 def add_inner_top(atlas):
     top = clear_surrounding_alpha(rgba("makotsu-inner-top.webp"))
     front = [
@@ -444,34 +501,18 @@ def add_inner_top(atlas):
         (1010, 178),
         (1031, 131),
     ]
-    # The edge wraps around the skull clasp, then runs just beside the buttons.
-    # The clasp belongs to one panel and the four buttons to the other.
-    placket = [
-        (511, 50),
-        (518, 119),
-        (566, 153),
-        (568, 243),
-        (541, 266),
-        (542, 395),
-        (546, 520),
-        (549, 640),
-        (564, 790),
-        (574, 900),
-    ]
-    for name, outline, box, x, sx in [
-        ("frontShirt", front, (270, 50, 750, 900), 512, 0.222),
-        ("sideShirt", side, (971, 48, 1300, 901), 1114, 0.30),
-    ]:
-        plane = (x, 790, sx, 0.241, 0)
-        shell = extract(top, [outline], box)
-        resize_piece(atlas, name, shell, box, plane)
-        if name == "frontShirt":
-            for label, bound in [("Left", box[0]), ("Right", box[2])]:
-                part = shell.copy()
-                panel = [(bound, box[1]), *placket, (bound, box[3])]
-                alpha = contour_mask(top.size, [panel]).crop(box)
-                part.putalpha(ImageChops.multiply(part.getchannel("A"), alpha))
-                resize_piece(atlas, name + label, part, box, plane)
+    front_box = (270, 50, 750, 900)
+    resize_piece(
+        atlas,
+        "frontShirt",
+        extract(top, [front], front_box),
+        front_box,
+        (512, 790, 0.222, 0.241, 0),
+    )
+    side_shirt = extract(top, [side], (971, 48, 1300, 901)).resize(
+        (99, 206), Image.Resampling.LANCZOS
+    )
+    atlas.add("sideShirt", clear_profile_shirt_sleeve(side_shirt), -43, -179)
 
     sleeve = [
         (701, 168),
@@ -721,16 +762,9 @@ def main():
             ]
         ],
     )
-    resize_piece(atlas, "frontDressTop", front_dress, front_box, front_plane)
     right_top = [(x + 640, y) for x, y in SIDE_DRESS]
     right_box = (side_box[0] + 640, side_box[1], side_box[2] + 640, side_box[3])
-    resize_piece(
-        atlas,
-        "sideDressTop",
-        garment(profile, [right_top], right_box),
-        right_box,
-        (side_plane[0] + 640, *side_plane[1:]),
-    )
+    side_bodice = garment(profile, [right_top], right_box)
 
     skirt_box = (250, 604, 618, 1214)
     front_skirt = garment(sleepdress, [FRONT_SKIRT], skirt_box)
@@ -753,18 +787,27 @@ def main():
         [(x - skirt_box[0], y - skirt_box[1]) for x, y in opening], fill=0
     )
     front_skirt.putalpha(alpha)
-    resize_piece(atlas, "frontSkirt", front_skirt, skirt_box, front_plane, skirt=True)
+    front_gown, front_gown_box = join_dress(
+        sleepdress, front_dress, front_box, front_skirt, skirt_box
+    )
+    resize_piece(atlas, "frontDress", front_gown, front_gown_box, front_plane, skirt=True)
     right_skirt = [(x + 640, y) for x, y in SIDE_SKIRT]
     side_skirt_box = (990, 468, 1215, 976)
     side_skirt = garment(profile, [right_skirt], side_skirt_box)
     shifted_side = (side_plane[0] + 640, *side_plane[1:])
-    resize_piece(atlas, "rightSkirt", side_skirt, side_skirt_box, shifted_side, skirt=True)
+    side_gown, side_gown_box = join_dress(
+        profile, side_bodice, right_box, side_skirt, side_skirt_box
+    )
+    resize_piece(atlas, "rightDress", side_gown, side_gown_box, shifted_side, skirt=True)
     slit = Image.new("L", side_skirt.size, 255)
     ImageDraw.Draw(slit).polygon(
         [(153, 232), (168, 396), (181, 508), (113, 508), (137, 370)], fill=0
     )
     side_skirt.putalpha(ImageChops.multiply(side_skirt.getchannel("A"), slit))
-    resize_piece(atlas, "leftSkirt", side_skirt, side_skirt_box, shifted_side, skirt=True)
+    side_gown, side_gown_box = join_dress(
+        profile, side_bodice, right_box, side_skirt, side_skirt_box
+    )
+    resize_piece(atlas, "leftDress", side_gown, side_gown_box, shifted_side, skirt=True)
 
     front_head = extract(front, [FRONT_FACE], (323, 102, 550, 340)).resize(
         (124, 135), Image.Resampling.LANCZOS
@@ -794,11 +837,7 @@ def main():
 
     add_limbs(atlas, arms, legs)
 
-    loose = Image.new("RGBA", (368, 896))
-    loose.alpha_composite(front_skirt, (0, 286))
-    loose.alpha_composite(
-        front_dress.crop((0, 25, front_dress.width, 340)), (front_box[0] - 250, 0)
-    )
+    loose = front_gown.crop(front_gown.getbbox())
     atlas.add("looseDress", loose.resize((104, 254), Image.Resampling.LANCZOS))
     atlas.add("frontHeadClosed", closed_eyes(front_head), 223, 18)
     add_inner_top(atlas)
