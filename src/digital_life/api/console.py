@@ -65,6 +65,12 @@ SCENE_FILES = {
     "room.js": "application/javascript",
     "scenes.js": "application/javascript",
     "room-motion.js": "application/javascript",
+    "room-objects.js": "application/javascript",
+    "room-arm.js": "application/javascript",
+    "room-rig-parts.js": "application/javascript",
+    "room-actor.js": "application/javascript",
+    "room-set.js": "application/javascript",
+    "motion-frames.js": "application/javascript",
     "pet.js": "application/javascript",
     "noodles.js": "application/javascript",
     "projection.js": "application/javascript",
@@ -85,7 +91,7 @@ SCENE_IMAGES = {
     **{f"assets/makotsu/{name}": "image/png" for name in SPRITES},
     **{
         f"assets/makotsu/{name}.webp": "image/webp"
-        for name in ("bedroom-poses", "bedroom-desk", "bed-rise", "washroom")
+        for name in ("bedroom-poses", "bedroom-desk", "bed-rise", "washroom", "room-walk")
     },
     **{
         f"assets/bedroom/{name}.webp": "image/webp"
@@ -297,10 +303,17 @@ def mount_console(
     @app.get("/console/scene/{asset:path}", include_in_schema=False)
     def room_asset(asset: str) -> Response:
         root = scene_root()
-        if asset in SCENE_IMAGES:
+        media_type = SCENE_IMAGES.get(asset)
+        if re.fullmatch(r"assets/makotsu/(?:motion-[a-z_]{1,32}|room-walk)\.webp", asset):
+            if root.joinpath(*asset.split("/")).is_file():
+                media_type = "image/webp"
+        if re.fullmatch(r"assets/objects/[a-z][a-z-]{1,35}\.webp", asset):
+            if root.joinpath(*asset.split("/")).is_file():
+                media_type = "image/webp"
+        if media_type:
             return Response(
                 root.joinpath(*asset.split("/")).read_bytes(),
-                media_type=SCENE_IMAGES[asset],
+                media_type=media_type,
                 headers={"X-Content-Type-Options": "nosniff"},
             )
         if asset not in SCENE_FILES:

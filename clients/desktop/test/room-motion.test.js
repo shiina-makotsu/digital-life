@@ -5,7 +5,8 @@ import vm from 'node:vm'
 
 const source = readFileSync(new URL('../room/room-motion.js', import.meta.url), 'utf8')
 const motion = vm.runInNewContext(`${source}\n;({ bedroomFloor, bedroomPath, bedExitFrames, washMotionAt,
-  roomAvatarWidth, roomActorHeight, roomPosePlacement, roomStepDuration, planRoomWalk, sampleRoomWalk })`)
+  roomAvatarWidth, roomActorHeight, roomPosePlacement, roomStepDuration, roomWalkFramesPerStep, roomWalkClip,
+  planRoomWalk, sampleRoomWalk })`)
 
 test('从床沿经走道绕到房门', () => {
   const { bedroomFloor, bedroomPath } = motion
@@ -16,27 +17,29 @@ test('从床沿经走道绕到房门', () => {
   assert.equal(bedroomPath('desk', 'desk').length, 0)
 })
 
-test('迈步帧和路线使用同一时钟，直到换脚支撑点才沿路线前移', () => {
-  const { bedroomFloor, bedroomPath, planRoomWalk, sampleRoomWalk, roomStepDuration } = motion
-  const plan = planRoomWalk(bedroomFloor.rest, bedroomPath('rest', 'door'), 9 / 16)
-  assert.ok(plan.steps > 2)
-  assert.equal(plan.end, bedroomFloor.door)
-  const frames = []
-  let lastX = Infinity
-  for (let step = 0; step < plan.steps; step++) {
-    const first = sampleRoomWalk(plan, step * roomStepDuration, 1, 0)
-    assert.equal(first.direction, -1)
-    assert.ok(first.point.x < lastX)
-    lastX = first.point.x
-    for (let phase = 0; phase < 4; phase++) {
-      const sample = sampleRoomWalk(plan, (step + phase / 4) * roomStepDuration, 1, 0)
-      assert.deepEqual(sample.point, first.point)
-      frames.push(sample.frame)
-    }
+test('身体连续沿路线移动，站立脚的接触点维持到换脚', () => {
+  const {bedroomFloor,bedroomPath,planRoomWalk,sampleRoomWalk,roomStepDuration,roomWalkFramesPerStep} = motion
+  const plan=planRoomWalk(bedroomFloor.rest,bedroomPath('rest','door'),9/16)
+  assert.ok(plan.steps>2)
+  assert.equal(plan.end,bedroomFloor.door)
+  const steps=new Map()
+  const frames=new Set()
+  let last=bedroomFloor.rest.x
+  for(let t=0;t<plan.steps*roomStepDuration;t+=8) {
+    const sample=sampleRoomWalk(plan,t,-1,0)
+    assert.equal(sample.direction,-1)
+    assert.ok(sample.point.x<=last)
+    assert.ok(last-sample.point.x<0.32)
+    if(steps.has(sample.step)) assert.deepEqual(sample.support,steps.get(sample.step))
+    else steps.set(sample.step,sample.support)
+    frames.add(sample.frame)
+    last=sample.point.x
   }
-  assert.deepEqual(frames.slice(0, 8), [0, 1, 2, 3, 4, 5, 6, 7])
-  assert.equal(sampleRoomWalk(plan, plan.steps * roomStepDuration, -1, 0), null)
-  assert.equal(planRoomWalk(bedroomFloor.rest, [bedroomFloor.rest], 9 / 16).steps, 0)
+  assert.ok(last<bedroomFloor.door.x+0.01)
+  assert.equal(frames.size,roomWalkFramesPerStep*2)
+  assert.equal(steps.size,plan.steps)
+  assert.equal(sampleRoomWalk(plan,plan.steps*roomStepDuration,-1,0),null)
+  assert.equal(planRoomWalk(bedroomFloor.rest,[bedroomFloor.rest],9/16).steps,0)
 })
 
 test('站着时按统一身高绘制，每个洗漱姿势的鞋底都在同一画布锚点', () => {
@@ -51,9 +54,14 @@ test('站着时按统一身高绘制，每个洗漱姿势的鞋底都在同一�
     assert.ok(Math.abs(placement.y + y * placement.scale - 210.5) < 1e-9)
     assert.ok(Math.abs(placement.scale * 594 - roomActorHeight) < 1e-9)
   }
-  for (const [clip, stature] of [['idle', 424], ['walk', 159], ['bed_upright', 570]]) {
+  for (const [clip, stature] of [['idle', 424], ['walk', 159], ['room_walk', 159], ['bed_upright', 570]]) {
     const placement = roomPosePlacement(clip, 0, 627, 627, defaultClip)
     assert.ok(Math.abs(placement.scale * stature - roomActorHeight) < 1e-9)
+  }
+  for (let frame = 0; frame < motion.roomWalkClip.frames; frame++) {
+    const placement = roomPosePlacement('room_walk', frame, 192, 192, motion.roomWalkClip)
+    assert.equal(placement.x + 96 * placement.scale, 128)
+    assert.equal(placement.y + 176 * placement.scale, 210.5)
   }
 })
 
@@ -62,7 +70,7 @@ test('从床边双脚落地后站起，脚的位置保持稳定', () => {
   assert.deepEqual(Array.from(frames, frame => frame.clip), [
     'bed_raise', 'bed_sitting', 'bed_pushing', 'bed_upright',
   ])
-  assert.ok(frames[0].cover && !frames[1].cover)
+  assert.match(frames[0].label,/掀开被子/)
   assert.deepEqual(frames[2].bed, frames[3].bed)
   assert.equal(frames[3].full.x, motion.bedroomFloor.rest.x)
   assert.equal(frames[3].full.y, motion.bedroomFloor.rest.y)

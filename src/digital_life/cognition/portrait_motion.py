@@ -124,7 +124,7 @@ def builtin_motion(action_id: str) -> Motion | None:
         return None
     atlas = (SPRITES if SPRITES.is_dir() else SOURCE_SPRITES).joinpath(clip["asset"])
     frames = []
-    with Image.open(BytesIO(atlas.read_bytes()), formats=("PNG",)) as sheet:
+    with Image.open(BytesIO(atlas.read_bytes()), formats=("PNG", "WEBP")) as sheet:
         columns, rows = clip["grid"]
         edges = clip.get("edges", [round(sheet.height * row / rows) for row in range(rows + 1)])
         cells = range(clip["first"], clip["first"] + len(clip["durations"]))

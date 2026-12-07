@@ -79,13 +79,16 @@ function updateMotion(restart = false) {
   const noodles = !sceneClip && !desktopFileClip && !preferredClip
     ? noodlePhase(snapshot, currentWorldTime()) : null
   const bedroom = Boolean(snapshot?.scene?.bedroom)
-  const wash = !sceneClip && clip === 'wash_brush' ? washMotionAt(currentWorldTime() - snapshot.activity.started_at) : null
+  const layered = root.dataset.bedroom === 'true'
+  const roomSeat = layered && ['sit_down','chair_rest','rise_from_chair'].includes(clip)
+  if (!sceneClip) setRoomSeat(roomSeat, () => updateMotion(true), pet.setFrame)
+  if (roomSeat) clip = 'idle'
+  const wash = !layered && !sceneClip && clip === 'wash_brush' ? washMotionAt(currentWorldTime() - snapshot.activity.started_at) : null
   if (wash) {
     clip = wash.clip
     if (!paused && Number.isFinite(wash.wait)) motionTimer = setTimeout(updateMotion, Math.ceil(wash.wait))
   }
   root.dataset.washPhase = wash?.clip || ''
-  setWashWater(Boolean(wash?.water))
   const sleepPose = clip === 'bed_sleep' && snapshot?.sleep_phase !== 'awake'
     ? sleepMotionAt(currentWorldTime() - snapshot.sleep_since, paused || snapshot.sleep_phase !== 'sleeping') : null
   if (sleepPose?.until) motionTimer = setTimeout(updateMotion, Math.ceil(sleepPose.until))
@@ -93,11 +96,13 @@ function updateMotion(restart = false) {
   root.dataset.sleepMotion = sleepPose?.name || ''
   root.dataset.nightAway = String(bedroom && snapshot.activity?.kind === 'bathroom'
     && snapshot.activity.status === 'running' && !sceneClip)
-  if (noodles) {
+  if (noodles && !layered) {
     clip = noodles.key === 'eat' ? petClipFor(snapshot)
       : bedroom && noodles.key !== 'discard' ? 'bed_desk_writing' : noodles.clip
-    if (!paused && noodles.until > currentWorldTime()) {
-      motionTimer = setTimeout(updateMotion, Math.ceil(noodles.until - currentWorldTime()))
+    const now = currentWorldTime()
+    if (!paused && noodles.until > now) {
+      const moving = now < noodles.since + 1600 && noodles.key !== 'cover'
+      motionTimer = setTimeout(updateMotion, Math.ceil(Math.min(noodles.until - now, moving ? 1000 / 24 : Infinity)))
     }
   }
   root.dataset.noodlePhase = noodles?.key || ''
@@ -112,16 +117,17 @@ function updateMotion(restart = false) {
   productLabel.hidden = !noodles
   if (noodles && productLabel.textContent !== noodles.product.name) productLabel.textContent = noodles.product.name
   const activityLabel = element('activity')
+  root.dataset.baseActivity = noodles?.label || displayedActivity
   const label = sceneCaption() || wash?.label || noodles?.label || displayedActivity
   if (activityLabel.textContent !== label) activityLabel.textContent = label
   pet.setRoomLayout(root.dataset.bedroom === 'true')
-  pet.setProps(noodles ? (ctx, cursor) => drawNoodleProps(ctx, noodles, {
+  pet.setProps(noodles && !layered ? (ctx, cursor) => drawNoodleProps(ctx, noodles, {
     cursor,
     bedroom,
     progress: paused ? 0.7 : Math.max(0.08, Math.min(1, (currentWorldTime() - noodles.since) / 1600)),
-  }) : clip === 'bed_desk_writing' ? drawDeskWriting : null,
+  }) : !layered && clip === 'bed_desk_writing' ? drawDeskWriting : null,
   sleepPose?.roll ? (ctx) => rotateSleepingSprite(ctx, sleepPose.roll) : null)
-  const frame = pet.select(clip, { restart, frame: sceneWalkFrame(), still: staticFrame || Boolean(preferredClip && reducedMotion.matches) })
+  const frame = pet.select(clip, { restart, frame: sceneMotionFrame(), still: keepStill })
   root.dataset.paused = String(paused)
   pet.setPaused(Boolean(paused))
   return frame
@@ -136,7 +142,8 @@ function show(value) {
     root.dataset.surface = snapshot?.environment === 'desktop' ? 'desktop-preview' : 'wallpaper'
   }
   if (snapshot?.scene?.bedroom && ['room', 'wallpaper'].includes(root.dataset.surface)) {
-    if (snapshot.scene.bedroom.anchor === 'rest') pet.preload('bed_raise', 'walk')
+    if (!staticFrame && !reducedMotion.matches) pet.preload('room_walk')
+    if (snapshot.scene.bedroom.anchor === 'rest' && !staticFrame) pet.preload('bed_raise', 'bed_sitting', 'bed_pushing', 'bed_upright')
     if (snapshot.activity?.kind === 'wash_up') pet.preload('wash_brush')
   }
   const now = performance.now()
@@ -186,7 +193,7 @@ function show(value) {
   const canAnimateScene = !staticFrame && !document.hidden && !reducedMotion.matches
     && status === 'connected' && snapshot?.runtime_status === 'running'
   return Promise.all([
-    drawScene(projection, { animate: canAnimateScene, onMotion: () => updateMotion(true), onWalkFrame: pet.setFrame }),
+    drawScene(projection, { animate: canAnimateScene, onMotion: () => updateMotion(true), onActorFrame: pet.setFrame }),
     updateMotion(),
   ]).then(([ready]) => ready)
 }
