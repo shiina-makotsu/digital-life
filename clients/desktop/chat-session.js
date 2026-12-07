@@ -12,13 +12,13 @@ export function createFixtureChat(environment, signal, fetchApi = fetch) {
   let pending
   let receiving = false
 
-  async function request(path, body, signalOverride = signal) {
+  async function request(path, body, signalOverride = signal, deadline = 4000) {
     let response
     try {
       response = await fetchApi(`${config.endpoint}${path}`, {
         method: 'POST', redirect: 'error', cache: 'no-store',
         headers: { Authorization: `Bearer ${config.token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(body), signal: AbortSignal.any([signal, signalOverride, AbortSignal.timeout(4000)]),
+        body: JSON.stringify(body), signal: AbortSignal.any([signal, signalOverride, AbortSignal.timeout(deadline)]),
       })
     } catch {
       throw new Error('unavailable')
@@ -52,7 +52,7 @@ export function createFixtureChat(environment, signal, fetchApi = fetch) {
     pending = undefined
     receiving = true
     try {
-      const result = await request('/deliveries/claim', { channel_id: channel, limit: 1 })
+      const result = await request('/deliveries/claim', { channel_id: channel, limit: 1 }, signal, 16000)
       const item = result.deliveries?.[0]
       if (!item) return null
       if (item.channel_id !== channel || item.conversation_id !== conversation

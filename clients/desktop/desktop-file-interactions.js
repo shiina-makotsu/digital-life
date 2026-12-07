@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { DesktopFiles, petBesideIcon } from './desktop-files.js'
 import { DesktopFilePermits } from './desktop-file-permits.js'
 import { portableMove, windowsFiles } from './desktop-files-native.js'
-import { containsPoint, mouseProgram, mouseRequest, nearPoint, runMouseGesture } from './desktop-mouse.js'
+import { containsPoint, localMouseProgram, mouseProgram, mouseRequest, nearPoint, runMouseGesture } from './desktop-mouse.js'
 import { mouseExecutable, mousePlatform, openMouseBridge } from './desktop-mouse-native.js'
 
 const motionNames = {open: '打开', run: '运行', trash: '吃掉', place: '拖动', move: '拖动'}
@@ -593,5 +593,5 @@ export async function startDesktopFileInteractions({roomPath, petWindow, availab
     if (pane && !pane.isDestroyed()) pane.destroy()
   }, {once: true})
   return {show, lookNearby, eatIcon, feed, nearby, observe, cancel, stageMouseProgram, reviewMouseProgram,
-    mouseProgramsAvailable: !mouseUnavailable, busy: () => busy, panelOpen: () => pane?.isVisible()}
+    localMouseProgram, mouseProgramsAvailable: !mouseUnavailable, busy: () => busy, panelOpen: () => pane?.isVisible()}
 }

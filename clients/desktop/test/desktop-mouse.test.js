@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { containsPoint, mouseProgram, mouseRequest, runMouseGesture } from '../desktop-mouse.js'
+import { containsPoint, localMouseProgram, mouseProgram, mouseRequest, runMouseGesture } from '../desktop-mouse.js'
 import { mousePlatform } from '../desktop-mouse-native.js'
 
 const origin = {x: -120, y: 420}
@@ -64,4 +64,15 @@ test('程序拖拽经过指定弯道并且只按下、松开各一次', async ()
   assert.deepEqual(port.events.at(-3), ['move', destination])
   assert.throws(() => mouseProgram('process.exit()'), /mouse_invalid/)
   assert.throws(() => mouseProgram('[{"kind":"click","at":[10,20],"button":6}]'), /mouse_invalid/)
+})
+
+test('本机编排常用坐标命令，复用上一步位置', () => {
+  const steps = mouseProgram(localMouseProgram('移到（-20，180），再双击；向下滚动 3 格；等待 500 毫秒'))
+  assert.deepEqual(steps.map(step => step.kind), ['move','double','scroll','wait'])
+  assert.deepEqual(steps.slice(0, 3).map(step => step.source),
+    Array(3).fill({x:-20,y:180}))
+  const [drag, hold] = mouseProgram(localMouseProgram('从 (30,40) 拖经 (90,100) 到 (150,40)，然后长按右键 1 秒'))
+  assert.deepEqual(drag.via, [{x:90,y:100}])
+  assert.deepEqual([hold.button, hold.duration, hold.source], [1, 1000, {x:150,y:40}])
+  assert.equal(localMouseProgram('移到(30,40)；点一下屏幕中央的图标'), null)
 })

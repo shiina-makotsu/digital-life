@@ -13,7 +13,7 @@ let denied = false
 document.querySelector('#close').addEventListener('click', () => void bridge.close())
 mouseTask.addEventListener('click', () => {
   if (!draft.value.startsWith('/鼠标 ')) draft.value = '/鼠标 ' + draft.value
-  status.textContent = '描述动作和目标坐标，也可以粘贴鼠标步骤。'
+  status.textContent = '试试「移到 (600,300)，再双击」，也可以粘贴鼠标步骤。'
   draft.focus()
 })
 void bridge.mouseProgramsAvailable().then(available => { mouseTask.hidden = !available }).catch(() => {})

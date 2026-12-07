@@ -409,9 +409,11 @@ if (!app.requestSingleInstanceLock()) {
     if (fixtureChat) {
       action('chat:mouse-programs', () => fileInteractions?.mouseProgramsAvailable === true, true)
       chatAction('chat:send', async message => {
-        const program = /^\/鼠标\s+(\[[\s\S]*)$/u.exec(message?.text?.trim() || '')
+        const command = typeof message?.text === 'string' && message.text.trim().startsWith('/鼠标 ')
+          ? message.text.trim().slice(4).trim() : ''
+        const program = command.startsWith('[') ? command : command && fileInteractions?.localMouseProgram(command)
         if (program) {
-          if (!fileInteractions?.stageMouseProgram(message.id, program[1])) throw new Error('invalid')
+          if (!fileInteractions?.stageMouseProgram(message.id, program)) throw new Error('invalid')
           return {mouseProgram:message.id}
         }
         return fixtureChat.send(message)
