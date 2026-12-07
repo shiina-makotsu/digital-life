@@ -4,6 +4,7 @@ const roomHandAtlas = {
   hook: [[-21, -56], [-22, -58], [-23, -63], [-22, -65]],
 }
 const roomArmSize = { upper: 94, fore: 83 }
+const roomNightArmSize = { upper: 87, fore: 77, elbowLimit: 2.43 }
 const roomGloveScale = .442
 const roomRelaxedGlove = { row: 2, column: 0, pinch: false, handAnchor: [0, -65] }
 
@@ -20,19 +21,20 @@ function roomGripFrame(grip) {
   return { pinch, row: pinch ? 0 : 1, column, handAnchor: frames[column] }
 }
 
-function roomSwingArm(shoulder, scale, facing, swing = 0) {
-  const upper = -.10 + .24 * swing
+function roomSwingArm(shoulder, scale, facing, swing = 0, size = roomArmSize, splay = 0) {
+  const upper = -.10 + .24 * swing + splay
   const fore = upper + .18 + .11 * Math.max(swing, 0)
   const place = (joint, angle, length) => objectPoint(joint.x + Math.sin(angle) * facing * length * scale,
     joint.y + Math.cos(angle) * length * scale)
-  const elbow = place(shoulder, upper, roomArmSize.upper)
-  const wrist = place(elbow, fore, roomArmSize.fore)
+  const elbow = place(shoulder, upper, size.upper)
+  const wrist = place(elbow, fore, size.fore)
   const fingers = fore - .06
   const x = facing * Math.sin(fingers), y = Math.cos(fingers)
   const handScale = scale * roomGloveScale
+  const frame = size===roomNightArmSize ? {...roomRelaxedGlove,handAnchor:[0,-72]} : roomRelaxedGlove
   return { shoulder, elbow, wrist, handScale,
-    contact: place(wrist, fingers, -roomRelaxedGlove.handAnchor[1] * roomGloveScale),
-    handMatrix: [-y * facing, x * facing, -x, -y], ...roomRelaxedGlove }
+    contact: place(wrist, fingers, -frame.handAnchor[1] * roomGloveScale),
+    handMatrix: [-y * facing, x * facing, -x, -y], ...frame }
 }
 
 function roomPalmMatrix(u, v, angle, mirror, palm, twist) {
@@ -50,10 +52,14 @@ function roomPalmMatrix(u, v, angle, mirror, palm, twist) {
   return [fx * x - tx * y, fy * x - ty * y, fx * y + tx * x, fy * y + ty * x]
 }
 
-function solveRoomArm(shoulder, target, side, scale, grip, toolTurn = 0, facing = 0) {
-  const upper = roomArmSize.upper * scale, fore = roomArmSize.fore * scale
+function solveRoomArm(shoulder, target, side, scale, grip, toolTurn = 0, facing = 0, size = roomArmSize,
+    elbowPole) {
+  const upper = size.upper * scale, fore = size.fore * scale
   const handScale = scale * roomGloveScale
-  const frame = roomGripFrame(grip)
+  const gripFrame = roomGripFrame(grip)
+  const frame = size===roomNightArmSize
+    ? {...gripFrame,handAnchor:gripFrame.row===2?[0,-72]:facing?[2,-71]:[-5,-67]}
+    : gripFrame
   const palm = frame.handAnchor, mirror = -side
   const toolTilt = objectClamp(toolTurn * .18 + mirror * (grip?.curl ?? 0) * (frame.pinch ? .08 : -.09), -.30, .30)
   const dx = target.x - shoulder.x, dy = target.y - shoulder.y
@@ -64,10 +70,17 @@ function solveRoomArm(shoulder, target, side, scale, grip, toolTurn = 0, facing 
   const swing = 1 / (1 + u.z)
   const out = facing ? -.52 * facing : .40 * side
   const transverse = Math.hypot(1, out)
-  const v = {
+  let v = {
     x: (-u.x * u.y * swing + out * (1 - u.x ** 2 * swing)) / transverse,
     y: (1 - u.y ** 2 * swing - out * u.x * u.y * swing) / transverse,
     z: (-u.y - out * u.x) / transverse,
+  }
+  if (elbowPole) {
+    const x = elbowPole.x - shoulder.x, y = elbowPole.y - shoulder.y, z = 28*scale
+    const along = x*u.x+y*u.y+z*u.z
+    const across = {x:x-along*u.x,y:y-along*u.y,z:z-along*u.z}
+    const length = Math.hypot(across.x,across.y,across.z)
+    if (length>.001) v={x:across.x/length,y:across.y/length,z:across.z/length}
   }
   const project = (x, y) => ({
     x: shoulder.x + x * u.x + y * v.x,
@@ -79,7 +92,8 @@ function solveRoomArm(shoulder, target, side, scale, grip, toolTurn = 0, facing 
     const distal = Math.hypot(attach.x, fore - attach.y)
     const offset = Math.atan2(attach.x, fore - attach.y)
     const reach = angle => Math.sqrt(upper ** 2 + distal ** 2 + 2 * upper * distal * Math.cos(angle))
-    const length = objectClamp(distance, reach(Math.min(Math.PI, 2.49 - offset)), reach(Math.max(0, .12 - offset)))
+    const length = objectClamp(distance, reach(Math.min(Math.PI,(size.elbowLimit??2.49)-offset)),
+      reach(Math.max(0,.12-offset)))
     const along = (upper ** 2 - distal ** 2 + length ** 2) / (2 * length)
     const across = Math.sqrt(Math.max(0, upper ** 2 - along ** 2))
     const foreAngle = Math.atan2(length - along, across) - offset

@@ -29,6 +29,7 @@ TABLES = (
     "sleep_settlements",
     "room_states",
     "room_activities",
+    "room_weather",
     "room_resource_claims",
     "memory_sources",
     "memory_records",

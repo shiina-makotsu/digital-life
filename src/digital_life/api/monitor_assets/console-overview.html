@@ -27,7 +27,7 @@
       </div>
     </div>
     <div class="life-track">
-      <div class="card-head"><h3>今日轨迹</h3><a href="#activity-log">查看运行记录 ↓</a></div>
+      <div class="card-head"><h3>今日轨迹</h3><a href="#activity-details">查看活动内容 ↓</a></div>
       <ol id="today-track"><li class="subtle">等待活动记录</li></ol>
     </div>
   </section>
@@ -47,6 +47,39 @@
   <div><dt>当前作息</dt><dd id="sleep-phase">—</dd></div>
   <div><dt>最近同步</dt><dd id="observed-at">—</dd></div>
 </dl>
+<section id="weather" class="section-card" aria-labelledby="weather-title">
+  <div class="card-head"><h2 id="weather-title">天气预报</h2><span id="weather-place" class="subtle"></span></div>
+  <p id="weather-status" class="subtle" role="status">正在获取天气</p>
+  <div id="weather-report" hidden>
+    <div class="weather-now" id="weather-now"></div>
+    <ol class="weather-days" id="weather-days" aria-label="未来天气"></ol>
+    <small id="weather-updated" class="subtle"></small>
+  </div>
+  <details class="weather-location">
+    <summary>设置天气地点</summary>
+    <button type="button" id="weather-device">使用设备定位</button>
+    <form id="weather-search">
+      <label for="weather-query">手动地址</label>
+      <div class="weather-search-row">
+        <input id="weather-query" type="text" minlength="2" maxlength="350" required placeholder="输入国家、城市和街道门牌">
+        <button type="submit">搜索</button>
+      </div>
+    </form>
+    <div id="weather-addresses" class="weather-addresses" aria-live="polite"></div>
+    <small class="subtle"><a href="https://open-meteo.com/" target="_blank" rel="noreferrer">天气 Open-Meteo</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">地址 © OpenStreetMap</a></small>
+  </details>
+</section>
+<section id="activity-details" class="section-card" aria-labelledby="activity-details-title">
+  <div class="card-head"><h2 id="activity-details-title">活动内容</h2></div>
+  <div class="activity-browser">
+    <div>
+      <label for="activity-selection">活动记录</label>
+      <select id="activity-selection"></select>
+      <button type="button" id="activity-more" hidden>载入更早记录</button>
+    </div>
+    <article id="activity-content" aria-label="活动详情"><p class="subtle">等待活动记录</p></article>
+  </div>
+</section>
 <div class="life-details-grid">
   <section id="activity-log" class="section-card timeline-card">
     <div class="card-head"><h2>运行记录</h2><a href="/console/server">服务器管理</a></div>

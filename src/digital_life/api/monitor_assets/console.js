@@ -3,6 +3,8 @@ import {lifeSnapshot, projectionVersion} from '/console/scene/projection.js';
 
 import {loadScenes} from '/console/assets/console-scenes.js';
 import {loadPersona} from '/console/assets/console-persona.js';
+import {mountActivityBrowser} from '/console/assets/console-activities.js';
+import {mountWeather} from '/console/assets/console-weather.js';
 
 const el = id => document.getElementById(id);
 const pane = document.body.dataset.page;
@@ -39,6 +41,8 @@ const errors = {
   project_version_exists: '这个项目版本已存在。文档有修改时，请使用新版本号。',
   project_grant_changed: '授权已变化，请刷新后再操作。',
   project_document_invalid: '请选择 250 KB 以内的 UTF-8 Markdown 文件。',
+  weather_address_unavailable: '地址服务暂时不可用。',
+  weather_search_limited: '请稍等一秒再搜索。',
 };
 let characterPath;
 
@@ -235,6 +239,11 @@ function drawOverview(data) {
 
 function loadOverview(session) {
   const frame = el('scene');
+  const refreshActivities = document.body.dataset.presentation === '1'
+    ? mountActivityBrowser({request, node, activityName, activityStatuses, formatTime}) : null;
+  el('activity-details').hidden = !refreshActivities;
+  const refreshWeather = refreshActivities ? mountWeather({request, node, act, formatTime}) : null;
+  el('weather').hidden = !refreshWeather;
   let packet;
   let pending;
   const publish = () => {
@@ -249,6 +258,7 @@ function loadOverview(session) {
       packet = {type: 'life-projection', display: data.display,
         projection: {protocol_version: projectionVersion, connection: 'connected', snapshot}};
       drawOverview(data);
+      refreshActivities?.(data.life);
       publish();
     } catch {
       el('snapshot-status').textContent = packet ? '连接中断 · 上次记录' : '暂时无法获取状态';
@@ -270,7 +280,9 @@ function loadOverview(session) {
     const fallback = '/console/assets/makotsu-portrait.webp';
     if (portrait.getAttribute('src') !== fallback) portrait.src = fallback;
   });
-  el('overview-refresh').addEventListener('click', event => void act(refresh, event.currentTarget));
+  el('overview-refresh').addEventListener('click', event => void act(async () => {
+    await Promise.all([refresh(), refreshWeather?.()]);
+  }, event.currentTarget));
   el('overview-wake').addEventListener('click', event => void act(async () => {
     const revision = packet?.projection.snapshot.state_revision;
     const applied = await submitRuntimeCommand('wake', {}, revision);

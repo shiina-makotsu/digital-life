@@ -5,6 +5,7 @@ import hashlib
 import http.cookiejar
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -162,20 +163,24 @@ def unpack_progress_reader(process_id: int):
 
     def read():
         result = None
+        controls = {}
 
         @enum_callback
         def inspect_child(window, _):
-            nonlocal result
-            if user.GetDlgCtrlID(window) != 1004 or not user.IsWindowVisible(window):
+            identifier = user.GetDlgCtrlID(window)
+            if identifier not in (1210, 1211) or not user.IsWindowVisible(window):
                 return True
             name = ctypes.create_unicode_buffer(64)
             user.GetClassNameW(window, name, len(name))
-            if name.value != "msctls_progress32" or user.GetWindowLongW(window, -16) & 8:
-                return True
-            position = ctypes.c_size_t()
-            if user.SendMessageTimeoutW(window, 0x408, 0, 0, 2, 100, ctypes.byref(position)):
-                result = position.value
-            return False
+            if (
+                identifier == 1210
+                and name.value == "msctls_progress32"
+                and not user.GetWindowLongW(window, -16) & 8
+            ):
+                controls["bar"] = window
+            if identifier == 1211 and name.value == "Static":
+                controls["label"] = window
+            return len(controls) < 2
 
         @enum_callback
         def inspect_window(window, _):
@@ -186,6 +191,27 @@ def unpack_progress_reader(process_id: int):
             return result is None
 
         user.EnumWindows(inspect_window, 0)
+        if len(controls) == 2:
+            position, received = ctypes.c_size_t(), ctypes.c_size_t()
+            label = ctypes.create_unicode_buffer(128)
+            read_position = user.SendMessageTimeoutW(
+                controls["bar"], 0x408, 0, 0, 2, 100, ctypes.byref(position)
+            )
+            read_label = user.SendMessageTimeoutW(
+                controls["label"],
+                0x000D,
+                len(label),
+                ctypes.addressof(label),
+                2,
+                100,
+                ctypes.byref(received),
+            )
+            if read_position and read_label:
+                match = re.fullmatch(r"(\d+)% · (\d+) / (\d+)", label.value)
+                if match:
+                    percent, done, total = map(int, match.groups())
+                    if total and position.value == percent == done * 100 // total:
+                        result = position.value
         return result
 
     return read
@@ -343,7 +369,7 @@ def main() -> None:
 
         def start(case):
             clicked_ms = time.time_ns() // 1_000_000
-            unpack_visible = double_click_entry(expect_unpack=case != "warm")
+            unpack_visible = double_click_entry(expect_unpack=case == "first")
 
             extracted = list(home.glob("app/*/payload.ready"))
             assert len(extracted) == 1, f"Unexpected extraction state: {extracted}"
@@ -509,11 +535,17 @@ def main() -> None:
             )
             repair_file = marker.parent / "desktop" / "resources" / "app" / "digital-life.ico"
             expected_icon = repair_file.read_bytes()
+            retained = marker.parent / "release.json"
+            stamp = retained.stat()
+            preserved_mtime = stamp.st_mtime_ns - 60 * 1_000_000_000
+            os.utime(retained, ns=(stamp.st_atime_ns, preserved_mtime))
             repair_file.unlink()
+            marker.unlink()
             request = unlock(start("repair")["origin"])
             restart_drive = postgres_drive()
             native_window(app_pages)
             assert repair_file.read_bytes() == expected_icon
+            assert retained.stat().st_mtime_ns == preserved_mtime
             assert marker.stat().st_mtime_ns != extraction_time
             assert request("/console/api/projects")["documents"] == [persisted]
             assert request(persona_path)["fields"] == persona["fields"]
@@ -542,6 +574,7 @@ def main() -> None:
                         "as_invoker": True,
                         "branded_icon": True,
                         "repaired_missing_payload": True,
+                        "preserved_matching_payload_files": True,
                         "skipped_extraction_when_complete": True,
                         "exe_relative_directories": True,
                         "native_window": True,

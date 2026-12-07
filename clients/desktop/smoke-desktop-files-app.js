@@ -8,6 +8,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { startDesktopPet } from './desktop-pet.js'
 import { windowsFiles } from './desktop-files-native.js'
 
+if (process.platform === 'darwin' && process.arch === 'x64') app.disableHardwareAcceleration()
+
 const roomPath = fileURLToPath(new URL('./room/index.html', import.meta.url))
 const fixtureRoot = process.platform === 'linux' ? app.getPath('home') : tmpdir()
 const local = await mkdtemp(join(fixtureRoot, 'Makotsu files smoke-'))
@@ -151,8 +153,18 @@ void app.whenReady().then(async () => {
   assert.equal(await readFile(paper,'utf8'), 'temporary fixture')
   interactions.show()
   await waitFor(() => script('!document.querySelector("#proposal")?.hidden'), 'visible local confirmation')
+  await window.webContents.executeJavaScript(`(() => {
+    const avatar = document.querySelector('#pet-avatar');
+    const observer = new MutationObserver(() => {
+      if (avatar.dataset.clip === 'eating') {
+        avatar.dataset.smokeEating = 'seen';
+        observer.disconnect();
+      }
+    });
+    observer.observe(avatar, {attributes:true, attributeFilter:['data-clip']});
+  })()`)
   await script('document.querySelector("#approve").click()')
-  await waitFor(() => window.webContents.executeJavaScript('document.querySelector("#pet-avatar").dataset.clip === "eating"'), 'eating sprite')
+  await waitFor(() => window.webContents.executeJavaScript('document.querySelector("#pet-avatar").dataset.smokeEating === "seen"'), 'eating sprite', 20000)
   if (process.env.DL_FILE_SMOKE_IMAGES !== '0') {
     await writeFile(join(output,'15-desktop-file-eating.png'), (await window.webContents.capturePage()).toPNG())
   }

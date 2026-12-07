@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import vm from 'node:vm'
 
-const source = ['room-motion.js', 'room-objects.js', 'room-arm.js', 'room-rig-parts.js', 'room-actor.js'].map(name =>
+const source = ['room-motion.js', 'room-objects.js', 'room-arm.js', 'room-rig-parts.js', 'room-nightwear-art.js',
+  'room-sleepwear.js', 'room-actor.js'].map(name =>
   readFileSync(new URL('../room/' + name, import.meta.url), 'utf8')).join('\n')
 const rig = vm.runInNewContext(source +
   '\n;({roomActorPose, solveRoomKnee, deskApproach, deskSet, deskWalkDuration,' +
@@ -11,11 +12,120 @@ const rig = vm.runInNewContext(source +
   'bathroomDoorAction,roomDoorHandle,solveRoomArm,bathroomAction,roomPitchedHeadPoint,roomWipeFace,roomWipeRear,' +
   'paintRoomRig,roomRigParts,roomSleeveMesh,roomArmSize,roomWalkArmSwing,roomSwingArm,' +
   'roomProfileNeckPoint,roomHeadPoint,roomScaleAt,deskActivity,deskChairPoint,deskSeatContactAt,' +
-  'roomProfileCoatMesh,roomTrouserFront})')
+  'roomProfileCoatMesh,roomTrouserFront,roomNightwearView,roomNightwearRegion,roomNightwearMesh,' +
+  'bedExitAction,bedExitDuration,dressingAction,wardrobeDuration,roomFittedNightwear,roomFittedSkirt,roomNightArmSize,' +
+  'roomNightwearSegment,paintNightwearSegment,roomNightwearFoot,rotateArmPoint})')
 
 function length(a, b) {
   return Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0))
 }
+
+test('睡裙的左右侧各用独立布面，内裤和睡裙的背面尾孔对齐实际尾根', () => {
+  const wardrobe = rig.dressingAction(3220, 'coat', 'pajamas')
+  const left = rig.roomActorPose({ ...wardrobe, profile: true, facing: -1 }, 3220)
+  const right = rig.roomActorPose({ ...wardrobe, profile: true, facing: 1 }, 3220)
+  assert.equal(rig.roomNightwearView(left), 'left')
+  assert.equal(rig.roomNightwearView(right), 'right')
+  assert.notEqual(rig.roomNightwearRegion('dress', 'left')[0], rig.roomNightwearRegion('dress', 'right')[0])
+  for (const hip of [-.22, .06, .25]) {
+    const back = rig.roomActorPose({ ...wardrobe, profile: false, rear: true, posture: { hip } }, 3220)
+    const view = rig.roomNightwearView(back)
+    assert.equal(view, 'back')
+    assert.equal(rig.roomNightwearView(back, true), 'front')
+    const { root } = rig.roomTailMesh(back)
+    for (const [piece, opening] of [['dress', .458], ['briefs', .306]]) {
+      const region = rig.roomNightwearRegion(piece, view)
+      const { vertices, rows, columns } = rig.roomNightwearMesh(back, view, piece, region)
+      const row = rows.findIndex(sample => Math.abs(sample - opening * region[5]) < 1e-6)
+      assert.ok(row >= 0)
+      assert.ok(length(vertices[row][Math.floor(columns.length / 2)], root) < 1)
+    }
+  }
+})
+
+test('掀被、坐起和站稳时睡裙腰线共用网格，裙摆不翻折', () => {
+  const cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+  for (let age = 0; age <= rig.bedExitDuration; age += 24) {
+    const pose = rig.roomActorPose(rig.bedExitAction(age, 'pajamas'), age)
+    const view = rig.roomNightwearView(pose)
+    const { vertices,region,rows,columns } = rig.roomFittedSkirt(pose,view)
+    const waist = rows.indexOf(-region[3])
+    assert.ok(waist>0 && waist<rows.length-1)
+    for (const [i,x] of columns.entries()) {
+      const bind={x:pose.bindPelvis.x+region[2]+x,y:pose.bindPelvis.y}
+      assert.ok(length(vertices[waist][i],rig.roomAxisPoint(pose.spine,bind,pose.rear))<.001)
+    }
+    for (let row = 1; row < vertices.length; row++) {
+      for (let col = 1; col < vertices[row].length; col++) {
+        const [a, b] = vertices[row - 1].slice(col - 1, col + 1)
+        const [c, d] = vertices[row].slice(col - 1, col + 1)
+        assert.ok(cross(a, b, c) > 0 && cross(d, c, b) > 0, `frame ${age}, row ${row}, column ${col}`)
+      }
+    }
+  }
+})
+
+test('夜间肢体与躯干各有部件，胸廓和骨盆保持刚性', () => {
+  for (const prefix of ['front','side']) {
+    const names=['UpperArm','Forearm','Hand','Grip','Thigh','Shin','Foot','Pelvis','Waist','Chest','Neck']
+    const slots=names.map(name=>rig.roomFittedNightwear[prefix+name].slice(0,2).join(','))
+    assert.equal(new Set(slots).size,names.length)
+  }
+  const pose=rig.roomActorPose({point:{x:840,y:838},outfit:'underwear',posture:{hip:.29,spine:.38}},100)
+  const chest=pose.spine.filter(({bind})=>pose.bindPelvis.y-bind.y>81 && pose.bindPelvis.y-bind.y<148)
+  const hips=pose.spine.slice(-2)
+  assert.ok(chest.length>=2)
+  assert.ok(chest.every(node=>node.turn===chest[0].turn))
+  assert.equal(hips[0].turn,hips[1].turn)
+  assert.notEqual(chest[0].turn,hips[0].turn)
+  assert.ok(Math.abs(length(chest[0].joint,chest[1].joint)-length(chest[0].bind,chest[1].bind))<1e-6)
+  const shoulder={x:99,y:100}, elbow={x:99,y:187}, wrist={x:176,y:187}
+  const upper=rig.roomNightwearSegment(shoulder,elbow,87)
+  const fore=rig.roomNightwearSegment(elbow,wrist,77)
+  assert.equal(upper.angle,0)
+  assert.equal(fore.angle,-Math.PI/2)
+  assert.equal(fore.from,elbow)
+  const draws=[]
+  const ctx={save(){},restore(){},translate(){},rotate(){},scale(){},drawImage(_,x,y){draws.push([x,y].join(','))}}
+  rig.paintNightwearSegment(ctx,{},'frontUpperArm',upper,1)
+  rig.paintNightwearSegment(ctx,{},'frontForearm',fore,1)
+  assert.notEqual(draws[0],draws[1])
+})
+
+test('夜间起床和换装帧保持大腿与小腿长度，掀被期间手扣住被角', () => {
+  const sequences = [
+    ...[-1,0,1].map(roll=>[rig.bedExitDuration,age=>rig.bedExitAction(age,'pajamas',true,{roll})]),
+    [rig.wardrobeDuration('coat','pajamas'),age=>rig.dressingAction(age,'coat','pajamas')],
+  ]
+  for (const [duration,stateAt] of sequences) {
+    for (let age=0;age<=duration;age+=24) {
+      const state=stateAt(age), pose=rig.roomActorPose(state,age)
+      if (!pose.nightwear) continue
+      for (const leg of pose.legs) {
+        const {hip,knee}=rig.solveRoomKnee(leg,pose.drop)
+        assert.ok(Math.abs(length(hip,knee)-leg.upper)<.05,`thigh at ${state.id} ${age}`)
+        assert.ok(Math.abs(length(knee,leg.ankle)-leg.lower)<.05,`shin at ${state.id} ${age}`)
+      }
+      for (const [index,leg] of pose.legs.entries()) {
+        const foot=rig.roomNightwearFoot(pose,index)
+        assert.deepEqual(foot.joint,pose.trousers[index].ankle)
+        if (!leg.freeAnkle) {
+          const sole=rig.rotateArmPoint(-foot.pivot.x,-foot.pivot.y,foot.angle)
+          assert.ok(length({x:foot.joint.x+sole.x,y:foot.joint.y+sole.y},leg.sole)<1e-6)
+        } else if (leg.freeAnkle===1) {
+          const shank=rig.roomNightwearSegment(pose.trousers[index].knee,foot.joint,leg.lower)
+          const relative=Math.atan2(Math.sin(foot.angle-shank.angle),Math.cos(foot.angle-shank.angle))
+          assert.ok(relative>=-.460001 && relative<=.680001)
+        }
+      }
+      if (state.quiltGrip==='left') {
+        const hand=rig.solveRoomArm(pose.shoulder(0),state.left,-1,pose.scale,state.grips.left,0,0,
+          rig.roomNightArmSize,state.bedSupport.armPoles[0])
+        assert.ok(Math.hypot(hand.contact.x-state.left.x,hand.contact.y-state.left.y)<.1,`grip at ${age}`)
+      }
+    }
+  }
+})
 
 test('擦脸时从颈部俯转，眼眶、耳位和下颌沿各自深度移动', () => {
   let count = 0

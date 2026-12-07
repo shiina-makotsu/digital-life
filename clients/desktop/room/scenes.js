@@ -8,7 +8,7 @@ const sceneMonitors = document.getElementById('scene-monitors')
 const sceneScreen = document.getElementById('scene-screen')
 const bedContact = document.getElementById('bed-contact')
 const footContact = document.getElementById('foot-contact')
-const roomSet = startRoomSet(document.getElementById('room-set'), sceneAvatar, document.getElementById('activity'))
+const roomSet = startRoomSet(document.getElementById('room-set'))
 const overview = document.getElementById('scene-overview')
 const overviewImage = document.getElementById('scene-overview-image')
 const overviewMonitors = document.getElementById('scene-overview-monitors')
@@ -87,11 +87,6 @@ function setRoomSeat(value, onMotion, onActorFrame) {
   else void updateSceneCamera()
 }
 
-function sceneCaption() {
-  return sceneMovement?.puppet?.label
-    || (sceneMovement ? sceneLayout?.bedroom?.camera === 'washroom' ? '走向洗漱台' : '' : roomSet.caption)
-}
-
 function sceneMotionClip() {
   return sceneMovement?.clip
 }
@@ -116,6 +111,7 @@ function publishRoomSet({ restart = false } = {}) {
   roomSet.show({
     camera, snapshot: sceneLayout.snapshot, activityAge: restart ? 0 : activityAge,
     motion: sceneMovement, bedPose: currentBedPose(camera), quilt: quiltMotion, quiltOpen,
+    sleepOutfit: sceneLayout.sleepOutfit,
     anchor: roomSceneAnchor(camera),
     paused: !sceneLayout.animate, loaded: sceneRoot.dataset.sceneLoading !== 'true' && !sceneImage.hidden,
     sampledAt: layeredClock || now, restart, previewSeat: seatRequested,
@@ -392,7 +388,8 @@ async function passRoomDoor(motion, entering) {
 
 async function travelBedroom(previous, onMotion, onActorFrame, origin) {
   let spot = bedroomSpot(previous)
-  const motion = { clip: 'walk', point: origin || bedroomFloor[spot], onMotion, onActorFrame }
+  const motion = { clip: 'walk', point: origin || bedroomFloor[spot], onMotion, onActorFrame,
+    outfit:previous.bedPose ? previous.sleepOutfit : 'coat' }
   const previousObjectPoint = roomSet.actorPoint
   sceneMovement = motion
   if (usesBathroom(previous) && !usesBathroom(sceneLayout)) {
@@ -405,37 +402,69 @@ async function travelBedroom(previous, onMotion, onActorFrame, origin) {
     await passRoomDoor(motion,false)
     if (sceneMovement !== motion) return
   }
-  if (previous.bedroom.pose === 'bed_sleep' && previous.bedPose && !usesBathroom(previous)) {
+  if (previous.bedPose && !sceneLayout.bedPose && !usesBathroom(previous)) {
+    const slept = previous.bedroom.pose !== 'bed_phone'
+    const bedding = quiltMotion
     motion.camera = 'bed'
     motion.clip = 'bed_raise'
-    motion.puppet = bedExitAction(0)
+    motion.puppet = bedExitAction(0,motion.outfit,slept,bedding)
     await updateSceneCamera()
     if (sceneMovement !== motion) return
     await onMotion()
     if (sceneMovement !== motion) return
     await animateScene(motion, bedExitDuration, elapsed => {
-      motion.puppet = bedExitAction(elapsed)
+      motion.puppet = bedExitAction(elapsed,motion.outfit,slept,bedding)
       publishRoomSet()
     })
     if (sceneMovement !== motion) return
     quiltOpen = 1
-    const duration = 2050
-    await animateScene(motion,duration,elapsed=>{
-      motion.puppet = dressingAction(elapsed)
-      publishRoomSet()
-    })
-    if (sceneMovement !== motion) return
     motion.puppet = null
     motion.camera = null
   }
   if (origin) await walkPoints(motion, [bedroomFloor[spot]])
-  while (sceneMovement === motion && spot !== bedroomSpot(sceneLayout)) {
+  while (sceneMovement === motion) {
+    const outfit = sceneLayout.bedPose ? sceneLayout.sleepOutfit : 'coat'
     const destination = bedroomSpot(sceneLayout)
+    if (motion.outfit !== outfit) {
+      await walkPoints(motion,bedroomPath(spot,'wardrobe'))
+      if (sceneMovement !== motion) return
+      spot = 'wardrobe'
+      const before = motion.outfit
+      motion.clip = 'wardrobe'
+      motion.actorFrame = undefined
+      motion.puppet = dressingAction(0,before,outfit)
+      await onMotion()
+      if (sceneMovement !== motion) return
+      await animateScene(motion,wardrobeDuration(before,outfit),elapsed=>{
+        motion.puppet = dressingAction(elapsed,before,outfit)
+        publishRoomSet()
+      })
+      if (sceneMovement !== motion) return
+      motion.outfit = outfit
+      motion.puppet = null
+      continue
+    }
+    if (spot === destination) break
     await walkPoints(motion, bedroomPath(spot, destination))
     spot = destination
   }
   if (sceneMovement === motion && !usesBathroom(previous) && usesBathroom(sceneLayout)) {
     await passRoomDoor(motion,true)
+  }
+  if (sceneMovement === motion && !previous.bedPose && sceneLayout.bedPose) {
+    const sleeping = sceneLayout.bedroom.pose === 'bed_sleep'
+    motion.camera = 'bed'
+    motion.clip = 'bed_lower'
+    motion.actorFrame = undefined
+    motion.puppet = bedExitAction(bedExitDuration,motion.outfit,sleeping)
+    await updateSceneCamera()
+    if (sceneMovement !== motion) return
+    await onMotion()
+    if (sceneMovement !== motion) return
+    await animateScene(motion,bedExitDuration,elapsed=>{
+      motion.puppet = bedExitAction(bedExitDuration-elapsed,motion.outfit,sleeping)
+      publishRoomSet()
+    })
   }
   completeSceneMovement(motion)
 }
@@ -498,6 +527,8 @@ function drawScene(value, { animate = false, onMotion = () => {}, onActorFrame =
     anchor: bedroom?.anchor || sceneRoot.dataset.place || 'center',
     bedPose: !bathroom && bedroom?.anchor === 'rest' ? bedPoses.get(bedroom.pose) : null,
   }
+  sceneLayout.sleepOutfit = sceneLayout.bedPose && previous?.bedPose
+    ? previous.sleepOutfit : bedroom?.sleep_outfit || 'pajamas'
   const sameBedroom = bedroom && previous?.bedroom && previous.revision === scene.revision
   if (bedroom?.pose === 'bed_sleep') quiltOpen = 0
   if (!sameBedroom || !animate) {
@@ -507,6 +538,7 @@ function drawScene(value, { animate = false, onMotion = () => {}, onActorFrame =
   if (animate && sameBedroom) {
     const changedSpot = bedroomSpot(previous) !== bedroomSpot(sceneLayout)
       || usesBathroom(previous) !== usesBathroom(sceneLayout)
+      || Boolean(previous.bedPose) !== Boolean(sceneLayout.bedPose)
     const interrupted = sceneMovement?.ambient && (changedSpot || snapshot?.activity?.status === 'running')
     const origin = interrupted ? sceneMovement.point : undefined
     if (interrupted) stopSceneMovement()

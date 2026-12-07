@@ -203,7 +203,8 @@ try {
   await once(fixture, 'listening')
   const packaged = process.argv.includes('--packaged')
   const electron = packaged ? (await readFile('dist/desktop-binary.txt', 'utf-8')).trim() : createRequire(import.meta.url)('electron')
-  const launchFlags = process.platform === 'linux' ? ['--disable-gpu'] : []
+  const softwareRenderer = process.platform === 'linux' || (process.platform === 'darwin' && process.arch === 'x64')
+  const launchFlags = softwareRenderer ? ['--disable-gpu'] : []
   child = spawn(electron, [...launchFlags, '--remote-debugging-port=0', '--user-data-dir=' + temporary, ...(packaged ? [] : ['.'])], {
     env: {
       ...process.env, DL_DESKTOP_URL: `http://127.0.0.1:${fixture.address().port}`,
@@ -220,23 +221,26 @@ try {
     await testPlugins()
   } else {
   const pet = await eventually('the pet window', () => surface('pet'))
-  const activity = `document.querySelector('#activity')?.textContent`
+  const revisionShown = `document.documentElement.dataset.stateRevision`
+  const captionRemoved = `!document.querySelector('.activity, #activity, #noodle-product, #world-time')`
   const clip = `document.querySelector('#pet-avatar:not([hidden])')?.dataset.clip`
   await eventually('the bundled Makotsu idle before the first snapshot', async () => await evaluate(pet, clip) === 'idle')
   assert.equal(await evaluate(pet, `document.querySelector('#room-title')?.textContent`), 'Makotsu')
   await screenshot(pet, '00-pet-default.png', null, '待机')
   sceneGate.resolve()
-  await eventually('the initial activity and active stream', async () => streams.size > 0 && await evaluate(pet, activity) === '看书')
+  await eventually('the initial activity and active stream', async () => streams.size > 0 && await evaluate(pet, revisionShown) === '1')
   assert.equal(await evaluate(pet, 'typeof process'), 'undefined')
   await evaluate(pet, `document.querySelector('#open-room').click()`)
   const room = await eventually('the normal room window', () => surface('room'))
-  await eventually('the same activity in the room', async () => await evaluate(room, activity) === '看书')
+  await eventually('the same revision in the room', async () => await evaluate(room, revisionShown) === '1')
   await eventually('Makotsu reading in both windows', async () => await evaluate(pet, clip) === 'reading' && await evaluate(room, clip) === 'reading')
+  assert.equal(await evaluate(pet, captionRemoved), true)
+  assert.equal(await evaluate(room, captionRemoved), true)
   await screenshot(pet, '01-pet-reading.png', 1, '看书')
   await screenshot(room, '02-room-reading.png', 1, '看书')
   revision = 2
   for (const stream of streams) stream.write('id: cursor-2\ndata: {"state_revision":2}\n\n')
-  await eventually('the updated activity in both windows', async () => await evaluate(pet, activity) === '泡茶' && await evaluate(room, activity) === '泡茶')
+  await eventually('the updated revision in both windows', async () => await evaluate(pet, revisionShown) === '2' && await evaluate(room, revisionShown) === '2')
   await eventually('Makotsu making tea in both windows', async () => await evaluate(pet, clip) === 'pouring' && await evaluate(room, clip) === 'pouring')
   await screenshot(pet, '03-pet-tea.png', 2, '泡茶')
   await screenshot(room, '04-room-tea.png', 2, '泡茶')
@@ -252,7 +256,7 @@ try {
       document.querySelector('#preview-motion').dispatchEvent(new Event('change'))`)
     await eventually(`previewing ${pose} while the pet still shows the activity`, async () =>
       await evaluate(room, clip) === pose && await evaluate(pet, clip) === 'pouring')
-    assert.equal(await evaluate(room, activity), '泡茶')
+    assert.equal(await evaluate(room, captionRemoved), true)
     assert.equal(await evaluate(room, `document.querySelector('#preview-label:not([hidden])')?.textContent`), `预览 · ${label}`)
     await screenshot(room, file, 2, `动作预览 · ${label}`)
   }

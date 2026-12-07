@@ -530,3 +530,40 @@ progress[data-meter="hunger"]::-webkit-progress-value { background: #d091a1; }
   .persona-portrait .persona-preview-back { left: 14px; }
   .motion-list { max-height: none; }
 }
+.activity-browser {
+  display: grid;
+  grid-template-columns: minmax(11rem, 1fr) minmax(0, 2fr);
+  gap: 1.25rem;
+}
+.weather-now, .weather-metrics, .weather-search-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .7rem 1.2rem;
+  align-items: center;
+}
+.weather-now > div { display: grid; gap: .125rem; }
+.weather-now strong { font-size: 2.25rem; line-height: 1.15; }
+.weather-icon { font-size: 2.4rem; }
+.weather-metrics { margin: .5rem 0 .5rem auto; }
+.weather-metrics dt { font-size: .85rem; }
+.weather-metrics dd { margin: .2rem 0 0; font-weight: 650; }
+.weather-days {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6.15rem, 1fr));
+  gap: .75rem;
+  padding-left: 0;
+  list-style: none;
+}
+.weather-days li { display: grid; gap: .4rem; }
+.weather-location { margin-top: .75rem; }
+.weather-location[open] > * + * { margin-top: .65rem; }
+.weather-search-row input { flex: 1; min-width: 12rem; }
+.weather-addresses { display: grid; gap: .4rem; }
+.weather-addresses button { text-align: left; }
+.activity-browser > div { display: grid; gap: .6rem; align-content: start; }
+.activity-browser select { width: 100%; min-width: 0; }
+.activity-browser article { overflow-wrap: anywhere; }
+.activity-text { white-space: pre-wrap; }
+.activity-operations { padding-inline-start: 1.25rem; }
+.activity-operations p { margin: .3rem 0 .75rem; }
+@media (max-width: 720px) { .activity-browser { grid-template-columns: minmax(0, 1fr); } }

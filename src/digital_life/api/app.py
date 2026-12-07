@@ -43,6 +43,7 @@ from digital_life.cursors import CursorCodec, CursorScope
 from digital_life.errors import ApplicationError
 from digital_life.plugins.channel_accounts import ManagedChannels
 from digital_life.plugins.presentation import LIFE_PERMISSION
+from digital_life.plugins.weather import refresh_configured_locations
 from digital_life.plugins.workspace import export_checkpoint
 from digital_life.runtime.control import ControlPlane, LocalLauncher
 from digital_life.runtime.store import RuntimeTransaction, alarm_view, read_alarm, world_time_at
@@ -134,6 +135,16 @@ def create_app(
             except TimeoutError:
                 pass
 
+    async def run_weather(stop: asyncio.Event) -> None:
+        while not stop.is_set():
+            try:
+                await asyncio.wait_for(stop.wait(), 60)
+            except TimeoutError:
+                try:
+                    await asyncio.to_thread(refresh_configured_locations, repository, clock())
+                except DBAPIError:
+                    LOGGER.warning("Weather service will retry its storage operation")
+
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         stop = asyncio.Event()
@@ -146,6 +157,8 @@ def create_app(
                 tasks.append(asyncio.create_task(run_control(stop)))
             if managed is not None:
                 tasks.append(asyncio.create_task(managed.run(stop)))
+            if settings.life_enabled:
+                tasks.append(asyncio.create_task(run_weather(stop)))
             yield
         finally:
             stop.set()

@@ -2,6 +2,7 @@
 const bedroomFloor = {
   center: { x: 51, y: 81 },
   rest: { x: 68.5, y: 74.4 },
+  wardrobe: { x: 85.4, y: 89.4 },
   desk: { x: 39, y: 85 },
   counter: { x: 39, y: 85 },
   door: { x: 24.7, y: 95.6 },
@@ -9,6 +10,7 @@ const bedroomFloor = {
 }
 const bedroomAisles = {
   rest: [{ x: 60, y: 79 }],
+  wardrobe: [{ x: 70, y: 88 }, { x: 79, y: 89.4 }],
   desk: [{ x: 44, y: 87 }],
   counter: [{ x: 44, y: 87 }],
   door: [{ x: 39, y: 93 }, { x: 31, y: 94.5 }],

@@ -22,6 +22,8 @@ from digital_life.api.console_auth import ConsoleSessions, LocalTicket, LoginFor
 from digital_life.api.model_settings import Form
 from digital_life.api.portable_storage import mount_portable_storage
 from digital_life.api.project_documents import mount_project_documents
+from digital_life.api.room_activities import mount_room_activities
+from digital_life.api.room_weather import mount_room_weather
 from digital_life.api.server_management import mount_server_management
 from digital_life.cognition.persona_fields import DEFAULT_FIELDS
 from digital_life.cursors import CursorScope
@@ -68,6 +70,8 @@ SCENE_FILES = {
     "room-objects.js": "application/javascript",
     "room-arm.js": "application/javascript",
     "room-rig-parts.js": "application/javascript",
+    "room-nightwear-art.js": "application/javascript",
+    "room-sleepwear.js": "application/javascript",
     "room-actor.js": "application/javascript",
     "room-set.js": "application/javascript",
     "motion-frames.js": "application/javascript",
@@ -157,6 +161,8 @@ def mount_console(
     mount_server_management(app, require_session, repository, clock)
     if settings.life_enabled:
         mount_project_documents(app, repository, require_session, settings.workspace_dir)
+        mount_room_activities(app, repository, require_session)
+        mount_room_weather(app, repository, clock, require_session)
     if settings.integrations_enabled:
         mount_channel_accounts(app, require_session, repository, settings, managed)
         mount_chatgpt_plan(app, sessions, require_session)
@@ -288,6 +294,8 @@ def mount_console(
             "console-scenes.js": "application/javascript",
             "console-storage.js": "application/javascript",
             "console-persona.js": "application/javascript",
+            "console-activities.js": "application/javascript",
+            "console-weather.js": "application/javascript",
             "console-portrait-actions.js": "application/javascript",
             "makotsu-portrait.webp": "image/webp",
             "console-login.js": "application/javascript",

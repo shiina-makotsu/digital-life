@@ -14,6 +14,7 @@ const startupUrl = new URL('./console-startup.html', import.meta.url).href
 const statePath = join(directory, 'window-state.json')
 const pending = join(directory, 'open-window.json')
 const claimed = join(directory, 'open-window.in-use')
+const locationGrant = join(profile, 'weather-location-allowed')
 const isConsole = path => path === '/console' || path.startsWith('/console/')
 const loopback = /^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/
 const startupSteps = new Map([
@@ -76,8 +77,30 @@ function createWindow() {
   contents.on('will-frame-navigate', restrictNavigation)
   contents.on('will-redirect', restrictNavigation)
   contents.on('will-attach-webview', event => event.preventDefault())
-  contents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
-  contents.session.setPermissionCheckHandler(() => false)
+  const overviewLocation = (sender, permission, topLevel, url) => {
+    if (sender !== contents || permission !== 'geolocation' || !topLevel || !allowed(url)) return false
+    return ['/console', '/console/'].includes(new URL(url).pathname)
+  }
+  let locationAllowed = existsSync(locationGrant)
+  let locationPrompt
+  contents.session.setPermissionCheckHandler((sender, permission, requestingOrigin, details) =>
+    locationAllowed === true && requestingOrigin === origin &&
+    overviewLocation(sender, permission, details.isMainFrame, details.requestingUrl || sender?.getURL()))
+  contents.session.setPermissionRequestHandler((sender, permission, callback, details) => {
+    if (!overviewLocation(sender, permission, details.isMainFrame, details.requestingUrl)) return callback(false)
+    if (locationAllowed) return callback(true)
+    locationPrompt ??= dialog.showMessageBox(window, {
+      type: 'question', message: '允许数字生命使用设备位置？',
+      detail: '应用会使用大致位置查询当地天气。也可以在总览手动选择天气地址。',
+      buttons: ['允许定位', '手动设置'], defaultId: 0, cancelId: 1,
+    }).then(result => {
+      locationAllowed = result.response === 0
+      if (locationAllowed) writeFileSync(locationGrant, '')
+      return locationAllowed
+    })
+      .catch(() => false).finally(() => { locationPrompt = undefined })
+    void locationPrompt.then(callback)
+  })
   contents.on('did-finish-load', state)
   window.on('close', event => {
     if (quitting) return
