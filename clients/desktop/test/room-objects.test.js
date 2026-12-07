@@ -135,6 +135,33 @@ test('睡眠闭眼，降温时经过内搭换睡衣', () => {
   assert.deepEqual(outfits('pajamas','coat'),['pajamas','underwear','coat']);
 });
 
+test('衣柜分层脱下外套、上衣和两只丝袜，再穿睡裙，热天在内衣阶段结束', () => {
+  const {dressingAction,wardrobeDuration} = props
+  const takeOff = ['wardrobe-take-off-coat','wardrobe-take-off-shirt','wardrobe-take-off-stockings']
+  const steps = (from,to) => [...sequence(ms=>dressingAction(ms,from,to),wardrobeDuration(from,to)).keys()]
+  assert.deepEqual(steps('coat','pajamas'),['wardrobe-door',...takeOff,'wardrobe-put-on-dress'])
+  assert.deepEqual(steps('coat','underwear'),['wardrobe-door',...takeOff])
+  assert.deepEqual(steps('pajamas','coat'),['wardrobe-door','wardrobe-take-off-dress',
+    'wardrobe-put-on-stockings','wardrobe-put-on-shirt','wardrobe-put-on-coat'])
+
+  const removeCoat = dressingAction(620+2300*.48,'coat','pajamas').wardrobeLayers
+  assert.ok(removeCoat.coat>0 && removeCoat.coat<1 && removeCoat.shirt===1)
+  const removeShirt = dressingAction(620+2300+2180*.5,'coat','pajamas').wardrobeLayers
+  assert.equal(removeShirt.coat,0)
+  assert.ok(removeShirt.shirt>0 && removeShirt.shirt<1)
+  const stockingsStart = 620+2300+2180, oneStocking = 4880/2
+  const right = dressingAction(stockingsStart+oneStocking*.51,'coat','pajamas')
+  const left = dressingAction(stockingsStart+oneStocking*1.51,'coat','pajamas')
+  assert.equal(right.stockingSide,'right')
+  assert.equal(left.stockingSide,'left')
+  assert.ok(right.wardrobeLayers.stockings[1]>.1 && right.wardrobeLayers.stockings[1]<.9)
+  assert.equal(right.wardrobeLayers.stockings[0],0)
+  assert.ok(left.wardrobeLayers.stockings[0]>.1 && left.wardrobeLayers.stockings[0]<.9)
+  assert.equal(left.wardrobeLayers.stockings[1],1)
+  assert.deepEqual(Array.from(left.wardrobeLayers.boots),[false,false])
+  assert.equal(dressingAction(wardrobeDuration('coat','underwear'),'coat','underwear').outfit,'underwear')
+})
+
 test('汤面和干捞面坐在同一椅面，干捞沥掉水但碗里留面', () => {
   const product = {package:'bag',drain:true}
   const raw = props.deskMeal(0,props.deskSet,{key:'cake',age:2190,product})

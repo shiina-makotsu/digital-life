@@ -823,8 +823,8 @@ function deskMeal(elapsed, objects, noodle) {
 
 const wardrobePanel = [[1490,49],[1566,24],[1566,820],[1490,751]]
 const wardrobeGrip = objectPoint(1560,431)
-const wardrobeChangeDuration = 1590
 const wardrobeDoorDuration = 620
+const wardrobeSteps = [['coat',2300], ['shirt',2180], ['stockings',4880], ['dress',2800]]
 
 function wardrobeDoorPoint(x, y, open) {
   const turn = 1.18 * open, offset = x - wardrobePanel[0][0]
@@ -832,10 +832,82 @@ function wardrobeDoorPoint(x, y, open) {
   return objectPoint(1490 + offset * Math.cos(turn) * depth, 414+(y-414)*depth)
 }
 
+function wardrobePlan(from,to) {
+  const reachedDayWear = from === 'coat' || to === 'coat'
+  const reachedDress = from === 'pajamas' || to === 'pajamas'
+  if (from === to) return []
+  const steps = wardrobeSteps.filter(([kind])=>kind === 'dress' ? reachedDress : reachedDayWear)
+  return to === 'coat' ? steps.reverse() : steps
+}
+
+function wardrobeLayers(coat = 0, shirt = 0, stockings = 1, dress = 0) {
+  return {coat,shirt,stockings:[stockings,stockings],boots:[stockings===0,stockings===0],dress}
+}
+
+function wardrobePlanDuration(plan) {
+  return plan.reduce((duration,[,length])=>duration+length,0)
+}
+
+function wardrobeStockingAction(base, progress) {
+  const i = progress < .5 ? 1 : 0
+  const p = (progress*2)%1
+  const ease = (a,b)=>objectEase((p-a)/(b-a))
+  const lean = ease(.02,.26)*(1-ease(.73,.99))
+  const lift = ease(.07,.27)*(1-ease(.67,.94))
+  const {point,soles,scale} = base
+  const lifted = soles.map((sole,index)=>index===i ? objectPoint(sole.x+38*scale*lift,sole.y-104*scale*lift) : sole)
+  const layers = wardrobeLayers()
+  const pull = ease(.34,.67)
+  layers.stockings[i] = pull
+  layers.boots[i] = p < .27
+  if (i===1) {
+    layers.stockings[0] = 0
+    layers.boots[0] = true
+  }
+  const state = {...base,point:objectPoint(point.x+4*lift,point.y+66*scale*lift),soles:lifted,
+    seat:.42*lean,posture:{hip:.09+.48*lean,spine:.09+.16*lean,head:.08+.12*lean},
+    solePitch:lifted.map((_,index)=>index===i?.19*lift:0),wardrobeLayers:layers}
+  const pose = roomActorPose(state,0)
+  const {hip,knee,ankle} = pose.trousers[i]
+  const cuff = pull < .49 ? objectBlend(hip,knee,.27+1.49*pull) : objectBlend(knee,ankle,(pull-.49)/.51)
+  const grip = pose.place(cuff)
+  const heel = objectPoint(lifted[i].x-5*scale,lifted[i].y-23*scale)
+  const shelf = objectPoint(1509,point.y+75)
+  const takeBoot = p < .34
+  const hand = takeBoot ? objectBlend(heel,shelf,ease(.22,.33)) : objectBlend(grip,shelf,ease(.69,.86))
+  const reaching = takeBoot ? ease(.02,.14)*(1-ease(.28,.36)) : ease(.28,.43)*(1-ease(.82,.98))
+  const garment = takeBoot ? p>=.27 ? 'boot' : null : p>=.64 && p<.89 ? 'stocking' : null
+  return {...state,hands:{left:objectBlend(base.hands.left,objectPoint(hand.x-11*scale,hand.y),reaching),
+    right:objectBlend(base.hands.right,hand,reaching)},
+    grips:{left:gripHand('quilt',reaching),right:gripHand('quilt',reaching)},
+    garment:garment ? {kind:garment,point:hand,grip:'right',angle:takeBoot ? .45 : .32} : null,
+    stockingSide:i===0?'left':'right'}
+}
+
+function wardrobeFabricAction(base, kind, progress) {
+  const {point,scale} = base
+  const ease = (a,b)=>objectEase((progress-a)/(b-a))
+  const at = (x,y)=>objectPoint(point.x+x*scale,point.y+y*scale)
+  const coat = kind === 'coat', shirt = kind === 'shirt'
+  const rail = kind === 'dress' ? objectPoint(1517,423) : objectPoint(1517,377)
+  const grip = coat ? at(42,-125) : shirt ? at(39,-28) : at(31,-153)
+  const clear = coat ? at(49,-52) : at(38,-253)
+  const travel = objectBlend(objectBlend(grip,clear,ease(.22,.58)),rail,ease(.61,.9))
+  const reaching = ease(.02,.21)*(1-ease(.88,1))
+  const layers = coat ? wardrobeLayers(1-ease(.31,.61),1,0) : shirt
+    ? wardrobeLayers(0,1-ease(.36,.64),0) : wardrobeLayers(0,0,1,1-ease(.32,.64))
+  const released = coat ? .60 : .63
+  return {...base,wardrobeLayers:layers,posture:{hip:.045,spine:.06+.07*reaching,head:-.03-.10*reaching},
+    hands:{left:objectBlend(base.hands.left,objectPoint(travel.x-19*scale,travel.y+5*scale),reaching),
+      right:objectBlend(base.hands.right,travel,reaching)},
+    grips:{left:gripHand('quilt',reaching),right:gripHand('quilt',reaching)},
+    garment: progress>=released && progress<.96
+      ? {kind:kind==='dress'?'pajamas':kind,point:travel,grip:'right',angle:coat?-.26:-.10} : null}
+}
+
 function dressingAction(elapsed, from, to) {
-  const changes = from === 'pajamas' && to === 'coat' || from === 'coat' && to === 'pajamas'
-    ? [from,'underwear',to] : [from,to]
-  const bodyDuration = (changes.length-1)*wardrobeChangeDuration
+  const plan = wardrobePlan(from,to)
+  const bodyDuration = wardrobePlanDuration(plan)
   const time = elapsed - wardrobeDoorDuration
   const opening = objectEase((elapsed-170)/(wardrobeDoorDuration-170)) *
     (1-objectEase((time-bodyDuration)/(wardrobeDoorDuration-170)))
@@ -846,32 +918,30 @@ function dressingAction(elapsed, from, to) {
   const soles = [objectPoint(floor.x-19,floor.y),objectPoint(floor.x+16,floor.y+5)]
   const restL=objectPoint(point.x-19,point.y+38), restR=objectPoint(point.x+39,point.y+31)
   const handle = wardrobeDoorPoint(wardrobeGrip.x,wardrobeGrip.y,opening)
-  const base = {point,soles,floorY:floor.y,camera:'full',profile:true,facing:1,held:[],
-    posture:{hip:.06,spine:.04,head:-.04},wardrobeOpen:opening}
+  const base = {point,soles,scale,floorY:floor.y,camera:'full',profile:true,facing:1,held:[],
+    posture:{hip:.06,spine:.04,head:-.04},wardrobeOpen:opening,hands:{left:restL,right:restR}}
   if (time < 0 || time >= bodyDuration) {
     const reach = time < 0 ? objectEase(elapsed/170) : 1-objectEase((time-bodyDuration-450)/170)
     return {...base,id:'wardrobe-door',outfit:time < 0 ? from : to,left:restL,
       right:objectBlend(restR,handle,reach),grips:{right:gripHand('wardrobe',reach,'hold')}}
   }
-  const stage = Math.floor(time/wardrobeChangeDuration)
-  const progress = (time%wardrobeChangeDuration)/wardrobeChangeDuration
-  const taking = changes[stage] === 'underwear'
-  const next = changes[stage+1]
-  const on = progress >= .50
-  const chest = objectPoint(point.x+18,point.y-82*scale)
-  const rail = objectPoint(1522, point.y-103*scale)
-  const reaching = objectEase(progress/.23) * (1-objectEase((progress-.76)/.24))
-  const move = objectEase((progress-.28)/.46)
-  const garment = objectBlend(taking ? rail : chest,taking ? chest : rail,move)
-  return {...base,id:taking?'wardrobe-dress':'wardrobe-undress',outfit:on?next:changes[stage],
-    garment:progress>.21&&progress<.78?{kind:taking?next:changes[stage],point:garment}:null,
-    left:objectBlend(restL,objectPoint(garment.x-29,garment.y-20),reaching),
-    right:objectBlend(restR,objectPoint(garment.x+20,garment.y-19),reaching),
-    grips:{left:gripHand('quilt',reaching),right:gripHand('quilt',reaching)}}
+  let progress = time
+  const [kind,length] = plan.find(([,duration])=>{
+    if (progress < duration) return true
+    progress -= duration
+    return false
+  })
+  const puttingOn = kind==='dress' ? to==='pajamas' : to==='coat'
+  const normalized = progress/length
+  const p = puttingOn ? 1-normalized : normalized
+  const frame = kind==='stockings' ? wardrobeStockingAction(base,Math.min(p,.999999)) : wardrobeFabricAction(base,kind,p)
+  const layers = frame.wardrobeLayers
+  return {...frame,id:`wardrobe-${puttingOn?'put-on':'take-off'}-${kind}`,
+    outfit:layers.coat>.99?'coat':layers.dress>.52?'pajamas':'underwear',...frame.hands}
 }
 
 function wardrobeDuration(from,to) {
-  return 2*wardrobeDoorDuration + (from === 'pajamas' && to === 'coat' || from === 'coat' && to === 'pajamas' ? 2 : 1)*wardrobeChangeDuration
+  return 2*wardrobeDoorDuration + wardrobePlanDuration(wardrobePlan(from,to))
 }
 
 const bedFloor = [objectPoint(824,779), objectPoint(869,791)]

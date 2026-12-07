@@ -250,7 +250,8 @@ function roomActorPose(state, at) {
   const pose = { scale, facing, origin, drop, bindPelvis, hipShift, hipTurn, spineTurn, headTurn, place,
     headPitch:state.headPitch||0, at, legs, seat, profile, rear, view, point:state.point,
     outfit:state.outfit || 'coat', eyesClosed:state.eyesClosed || 0,
-    bed:state.camera==='bed', stride:state.walk?.strength||0, cycle:state.walk?.cycle||0 }
+    bed:state.camera==='bed', stride:state.walk?.strength||0, cycle:state.walk?.cycle||0,
+    wardrobeLayers:state.wardrobeLayers }
   pose.nearArm = profile && facing < 0 ? 'left' : 'right'
   pose.spine = roomSpineAxis(pose)
   pose.hem = roomHemAxis(pose)
@@ -262,7 +263,9 @@ function roomActorPose(state, at) {
   if (state.id === 'wipe') pose.cheek = place(roomHeadPoint(pose.head, roomWipeCheek))
   pose.shoulder = side => {
     const index = (!profile && facing < 0) || pose.nearArm === 'left' ? 1 - side : side
-    const bind = body.shoulders[index]
+    const fitted = pose.outfit !== 'coat' || pose.wardrobeLayers?.coat < 1
+    const shoulder = body.shoulders[index]
+    const bind = fitted ? objectPoint(shoulder.x+(profile?(index===0?-6:8):0),profile?163:165) : shoulder
     return place(roomAxisPoint(pose.spine, bind, pose.rear))
   }
   return pose
@@ -397,6 +400,14 @@ function roomSleeveMesh({ shoulder, elbow, wrist }, scale, width = 48, height = 
     const cap = (bare ? 11 : 15) * scale * (1 - objectEase(row / shoulderRow))
     center.x -= upper.x * cap
     center.y -= upper.y * cap
+    if (bare && Math.abs(row-elbowRow)<19) {
+      const t = (row-elbowRow+19)/38
+      const before = objectPoint(elbow.x-upper.x*19*scale,elbow.y-upper.y*19*scale)
+      const after = objectPoint(elbow.x+lower.x*19*scale,elbow.y+lower.y*19*scale)
+      const round = objectBlend(objectBlend(before,elbow,t),objectBlend(elbow,after,t),t)
+      center.x=round.x
+      center.y=round.y
+    }
     const angle = a + turn * objectEase((row - elbowRow + 18) / 36)
     const radius = bare ? (.94 - .43*objectEase((row-35)/(wristRow-35))) *
       Math.sqrt(1 - .94*(1-objectClamp(row/shoulderRow))**2) : .98 + .09*Math.cos(row/height*Math.PI*2)
@@ -407,21 +418,33 @@ function roomSleeveMesh({ shoulder, elbow, wrist }, scale, width = 48, height = 
   return { rows, vertices }
 }
 
-function paintRoomSleeve(ctx, atlas, arm, scale, side = 'left', outfit = 'coat', sleepwear) {
-  const bare = sleepwear && outfit !== 'coat'
-  const region = bare ? roomNightwearAtlas.arm : roomRigParts['sleeve_' + side]
-  const texture = bare ? sleepwear : atlas
-  const [, , , , width, height] = region
-  const { rows, vertices } = roomSleeveMesh(arm, scale, width, height,bare)
-  paintRoomGrid(ctx, texture, region, vertices, rows, [0, width], 1.3)
+function roomMeshBelow(rows, vertices, boundary) {
+  const [low,high,t] = roomMeshInterval(rows,boundary)
+  if (t === 1) return {rows:rows.slice(high),vertices:vertices.slice(high)}
+  const first = vertices[low].map((point,i)=>objectBlend(point,vertices[high][i],t))
+  return {rows:[boundary,...rows.slice(high)],vertices:[first,...vertices.slice(high)]}
 }
 
-function paintRoomLeg(ctx, atlas, pose, index) {
+function paintRoomSleeve(ctx, atlas, arm, scale, side = 'left', outfit = 'coat', fitted, layers) {
+  const coat = roomRigParts['sleeve_' + side]
+  const bare = fitted && (outfit !== 'coat' || layers?.coat < 1)
+  const material = (image, region, width, skin, start = 0) => {
+    const [,,,,w,h] = region
+    const {rows,vertices} = roomSleeveMesh(arm,scale,width,h,skin)
+    const range = start ? roomMeshBelow(rows,vertices,start*h) : {rows,vertices}
+    paintRoomGrid(ctx,image,region,range.vertices,range.rows,[0,w],skin ? .52 : 1.1)
+  }
+  if (!bare) {
+    material(atlas,coat,coat[4],false)
+    return
+  }
+  material(fitted,roomFittedNightwear.arm,34,true)
+  if (layers?.shirt > .23) material(atlas,coat,35,false,(1-layers.shirt)*.92)
+  if (layers?.coat > .03) material(atlas,coat,coat[4],false,1-layers.coat)
+}
+
+function paintRoomBoot(ctx, atlas, pose, index) {
   const leg = pose.legs[index]
-  const region = roomRigParts[pose.view + '_trouser_' + leg.name]
-  const [, , , , w, h] = region
-  const { rows, vertices } = pose.trousers[index]
-  paintRoomGrid(ctx, atlas, region, vertices, rows.map(t => t * h), [0, w], .8)
   ctx.save()
   ctx.translate(leg.sole.x, leg.sole.y)
   ctx.rotate(leg.pitch)
@@ -434,41 +457,50 @@ function paintRoomLeg(ctx, atlas, pose, index) {
   ctx.restore()
 }
 
-function paintSleepLeg(ctx, atlas, pose, index) {
+function paintRoomLeg(ctx, atlas, pose, index) {
   const leg = pose.legs[index]
-  const region = roomNightwearAtlas.leg
-  const { rows, vertices } = roomTrouserMesh(leg, pose.drop, 24)
+  const region = roomRigParts[pose.view + '_trouser_' + leg.name]
+  const [,,,,w,h] = region
+  const {rows,vertices} = pose.trousers[index]
+  paintRoomGrid(ctx,atlas,region,vertices,rows.map(t=>t*h),[0,w],.8)
+  paintRoomBoot(ctx,atlas,pose,index)
+}
+
+function paintSleepLeg(ctx, fitted, atlas, pose, index) {
+  const leg = pose.legs[index]
+  const region = roomFittedNightwear.leg
+  const {rows,vertices} = roomTrouserMesh(leg,pose.drop,pose.profile?29:27)
   const skin = vertices.map(([a,b],i)=>{
     const t = rows[i]
-    const taper = .47*(1-objectEase((t-.1)/.9)) + .46 + .06*Math.exp(-((t-.7)**2)/.015)
+    const taper = .34*(1-objectEase((t-.09)/.61))+.39+.19*Math.exp(-((t-.67)**2)/.019)
     return [objectBlend(a,b,(1-taper)/2),objectBlend(a,b,(1+taper)/2)]
   })
+  const stocking = pose.wardrobeLayers?.stockings[index] ?? 1
   ctx.save()
-  ctx.translate(leg.sole.x, leg.sole.y)
+  ctx.translate(leg.sole.x,leg.sole.y)
   ctx.rotate(leg.pitch)
-  const skinTone = ctx.createLinearGradient(-14,0,22,0)
-  skinTone.addColorStop(0,'#bc8c83')
-  skinTone.addColorStop(.47,'#e9c3b7')
-  skinTone.addColorStop(1,'#d6a89f')
-  ctx.fillStyle = skinTone
-  ctx.beginPath()
-  if (pose.profile) {
-    ctx.moveTo(-16,-30)
-    ctx.bezierCurveTo(-13,-21,-20,-13,-18,-4)
-    ctx.bezierCurveTo(-17,1,-6,0,4,-1)
-    ctx.bezierCurveTo(15,1,34,-1,32,-7)
-    ctx.bezierCurveTo(30,-13,16,-12,8,-19)
-    ctx.quadraticCurveTo(3,-22,6,-30)
-  } else {
-    ctx.moveTo(-10,-28)
-    ctx.bezierCurveTo(-7,-21,-13,-15,-16,-7)
-    ctx.bezierCurveTo(-18,2,14,2,16,-5)
-    ctx.bezierCurveTo(14,-15,7,-23,10,-29)
-  }
-  ctx.closePath()
-  ctx.fill()
+  if (index===0 && pose.profile) ctx.filter = 'brightness(.89)'
+  if (stocking < .97) ctx.filter = 'brightness(.27) saturate(.35)'
+  if (!pose.profile && index===0) ctx.scale(-1,1)
+  paintFittedPart(ctx,fitted,pose.profile?'sideFoot':'frontFoot')
   ctx.restore()
-  paintRoomGrid(ctx, atlas, region, skin, rows.map(t => t * region[5]), [0, region[4]], .75)
+  ctx.save()
+  if (index===0 && pose.profile) ctx.filter = 'brightness(.93)'
+  const [,,,,width,height] = region
+  paintRoomGrid(ctx,fitted,region,skin,rows.map(t=>t*height),[0,width],.55)
+  if (stocking < .97) {
+    const range = roomMeshBelow(rows,skin,Math.max(.09,stocking))
+    paintRoomGrid(ctx,fitted,roomFittedNightwear.stockings,range.vertices,range.rows.map(t=>t*height),[0,width],.42)
+    const [a,b] = range.vertices[0]
+    ctx.beginPath()
+    ctx.moveTo(a.x,a.y)
+    ctx.lineTo(b.x,b.y)
+    ctx.strokeStyle = '#746a72'
+    ctx.lineWidth = 2.6
+    ctx.stroke()
+  }
+  ctx.restore()
+  if (pose.wardrobeLayers?.boots[index]) paintRoomBoot(ctx,atlas,pose,index)
 }
 
 function roomSpineRows(axis, y, h) {
@@ -658,10 +690,10 @@ function paintRoomProfileNeck(ctx, atlas, pose) {
   paintRoomGrid(ctx,atlas,region,vertices,rows,[0,w],.60)
 }
 
-function paintSleepingLids(ctx, amount) {
+function paintSleepingLids(ctx, amount, fitted = false) {
   ctx.save()
   ctx.globalAlpha *= amount
-  const eyes = [[247,91,20,20], [276,83,25,22]]
+  const eyes = fitted ? [[249,97,23,16], [284,90,25,18]] : [[247,91,20,20], [276,83,25,22]]
   for (const [x,y,w,h] of eyes) {
     const skin = ctx.createLinearGradient(x,y,x+w,y+h)
     skin.addColorStop(0,'#dcbeb0')
@@ -708,10 +740,23 @@ function paintSleepHead(ctx, atlas) {
   ctx.restore()
 }
 
-function paintRoomRig(ctx, atlas, pose, layer, reflected = false, sleepwear) {
+function paintWardrobeCoat(ctx, atlas, pose, amount) {
+  ctx.save()
+  const release = 1-amount
+  const hip = pose.bindPelvis
+  ctx.translate(hip.x+11*release,hip.y+144*release)
+  ctx.rotate(.24*release)
+  ctx.translate(-hip.x,-hip.y)
+  if (pose.profile) paintRoomProfileCoat(ctx,atlas,pose,'walk_coat_outer')
+  else paintRoomSpineMesh(ctx,atlas,pose.view+'_coat_outer',pose.hem,pose.rear)
+  ctx.restore()
+}
+
+function paintRoomRig(ctx, atlas, pose, layer, reflected = false, sleepwear, fitted) {
   const { point, origin, scale, facing, view, profile, rear } = pose
   const showBack = rear && !reflected
-  const outfit = Boolean(sleepwear && pose.outfit !== 'coat')
+  const outfit = Boolean(sleepwear && (pose.outfit !== 'coat' || pose.wardrobeLayers?.coat < 1))
+  const body = outfit ? fitted : null
   ctx.save()
   ctx.translate(point.x, point.y)
   ctx.scale(scale * facing, scale)
@@ -724,10 +769,10 @@ function paintRoomRig(ctx, atlas, pose, layer, reflected = false, sleepwear) {
     paintRoomWings(ctx,atlas,pose)
     if (profile) {
       paintRoomProfileHair(ctx,atlas,pose)
-      paintRoomProfileNeck(ctx,atlas,pose)
+      if (!body) paintRoomProfileNeck(ctx,atlas,pose)
     }
-  } else if (layer === 'lower' && outfit) {
-    for (let i = 0; i < 2; i++) paintSleepLeg(ctx, sleepwear, pose, i)
+  } else if (layer === 'lower' && body) {
+    for (let i=0;i<2;i++) paintSleepLeg(ctx,body,atlas,pose,i)
   } else if (layer === 'lower') {
     if (profile) paintRoomProfileCoat(ctx, atlas, pose, 'walk_coat_lining')
     else if (!showBack) paintRoomSpineMesh(ctx, atlas, view + '_coat_lining', pose.hem, rear)
@@ -737,7 +782,8 @@ function paintRoomRig(ctx, atlas, pose, layer, reflected = false, sleepwear) {
     ctx.restore()
     for (let i = 0; i < 2; i++) paintRoomLeg(ctx, atlas, pose, i)
   } else if (layer === 'torso' && outfit) {
-    paintRoomNightwear(ctx,sleepwear,pose,reflected)
+    paintRoomNightwear(ctx,sleepwear,body,pose,reflected)
+    if (pose.wardrobeLayers?.coat > .01) paintWardrobeCoat(ctx,atlas,pose,pose.wardrobeLayers.coat)
   } else if (layer === 'torso') {
     if (profile) paintRoomProfileCoat(ctx, atlas, pose, 'walk_coat_outer')
     else paintRoomSpineMesh(ctx, atlas, showBack ? 'rear_coat_outer' : view + '_coat_outer', pose.hem, rear)
@@ -750,10 +796,11 @@ function paintRoomRig(ctx, atlas, pose, layer, reflected = false, sleepwear) {
         paintRoomPitchedHead(ctx, atlas, 'stand_wipe_face', pose.head.pitch, roomWipeFace)
       }
     } else {
-      if (outfit && !profile && !showBack) paintSleepHead(ctx,atlas)
+      if (body && !showBack) paintFittedPart(ctx,body,profile?'sideHead':'frontHead')
+      else if (outfit && !profile && !showBack) paintSleepHead(ctx,atlas)
       else paintRoomPart(ctx, atlas, showBack ? 'rear_hair' : view + '_head')
       if (!profile && !showBack) {
-        if (pose.eyesClosed) paintSleepingLids(ctx,pose.eyesClosed)
+        if (pose.eyesClosed) paintSleepingLids(ctx,pose.eyesClosed,Boolean(body))
         for (const side of roomRigSides) paintRoomPart(ctx, atlas, view + '_hair_' + side)
       }
     }

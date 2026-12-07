@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image
 
 ART = Path(__file__).resolve().parent
 SOURCES = ART / "sources"
@@ -23,16 +23,6 @@ def trim(image: Image.Image, box: tuple[int, int, int, int], *, flip: bool = Fal
     return region.transpose(Image.Transpose.FLIP_LEFT_RIGHT) if flip else region
 
 
-def skin(width: int, height: int) -> Image.Image:
-    image = Image.new("RGBA", (width, height))
-    draw = ImageDraw.Draw(image)
-    for x in range(1, width - 1):
-        light = 1 - abs(x / width - 0.44) * 1.52
-        color = (round(184 + 55 * light), round(139 + 65 * light), round(132 + 65 * light), 255)
-        draw.line((x, 0, x, height - 1), fill=color)
-    return image
-
-
 def main() -> None:
     dress = Image.open(SOURCES / "makotsu-nightdress.webp").convert("RGBA")
     underwear = Image.open(SOURCES / "makotsu-intimates.webp").convert("RGBA")
@@ -48,14 +38,17 @@ def main() -> None:
             atlas.paste(piece.resize((208, height), Image.Resampling.LANCZOS), (216 * index, y))
     right_box = right.getchannel("A").point(lambda value: value if value >= 9 else 0).getbbox()
     atlas.paste(trim(right, right_box).resize((208, 472), Image.Resampling.LANCZOS), (648, 0))
-    atlas.paste(skin(29, 199), (648, 480))
-    atlas.paste(skin(42, 257), (688, 480))
     atlas.save(OBJECTS / "rig-sleepwear.webp", quality=94, alpha_quality=100, method=6)
 
     gloves = Image.open(OBJECTS / "rig-hand-grips.webp").convert("RGBA")
     gloves.putdata(
         [
-            (round(191 + 0.55 * r), round(143 + 0.66 * r), round(137 + 0.64 * r), a)
+            (
+                min(255, round(203 + 0.58 * r)),
+                min(255, round(176 + 0.62 * r)),
+                min(255, round(163 + 0.63 * r)),
+                a,
+            )
             for r, _, _, a in gloves.get_flattened_data()
         ]
     )

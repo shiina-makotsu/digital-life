@@ -39,7 +39,7 @@ function startRoomSet(canvas) {
   function ready(camera) {
     const names = Object.values(roomObjectSets[camera] || {}).map(item => item.art)
     if (camera === 'bed' || camera === 'full') names.push(camera === 'bed' ? 'bed-quilt' : 'wide-quilt',
-      'rig-sleepwear','rig-bare-hands')
+      'rig-sleepwear','rig-nightwear-body','rig-bare-hands')
     names.push('rig-actor-parts', 'rig-hand-grips')
     if (camera === 'washroom') names.push('bath-mirror', 'bath-fixtures', 'faucet-lever', 'door-leaf','door-plate','door-lever',
       ...bathroomReflectionFixtures.map(fixture => fixture.art))
@@ -429,8 +429,9 @@ function startRoomSet(canvas) {
     const { state, pose, arms, objects } = actor
     const body = available('rig-actor-parts')
     if (!body) return
-    const bare = pose.outfit !== 'coat'
+    const bare = pose.outfit !== 'coat' || pose.wardrobeLayers?.coat < 1
     const sleepwear = bare ? available('rig-sleepwear') : null
+    const fitted = bare ? available('rig-nightwear-body') : null
     const { point, scale, at } = pose
     if (!reflected) {
       if (state.walk) {
@@ -443,12 +444,12 @@ function startRoomSet(canvas) {
     const tailBehindChair = layout.camera==='desk' && objects.chair
     const tailOnBack = pose.rear && !reflected
     if (!tailBehindChair && !tailOnBack) paintRoomRig(ctx,body,pose,'tail',reflected)
-    paintRoomRig(ctx, body, pose, 'back', reflected)
+    paintRoomRig(ctx, body, pose, 'back', reflected,sleepwear,fitted)
     ctx.save()
     if (layout.camera === 'desk' && pose.seat > .34) {
       rectPolygon([[696,941],[696,712],[1051,491],[1672,491],[1672,941]])
     }
-    paintRoomRig(ctx, body, pose, 'lower', reflected,sleepwear)
+    paintRoomRig(ctx, body, pose, 'lower', reflected,sleepwear,fitted)
     ctx.restore()
 
     const paintArm = ({ name, joint, propArgs, holdsTowel }) => {
@@ -457,7 +458,7 @@ function startRoomSet(canvas) {
       const frontProp = held && (state.camera==='desk' || state.camera==='bed')
       if (propArgs && !holdsTowel && !frontProp) prop(...propArgs, state, at)
       paintHand(joint, false,bare)
-      paintRoomSleeve(ctx, body, joint, scale, side,pose.outfit,sleepwear)
+      paintRoomSleeve(ctx, body, joint, scale, side,pose.outfit,fitted,pose.wardrobeLayers)
       const grip = state.grips?.[name]
       if (grip?.name==='door' && grip.curl>.12 && state.door) {
         const {x,y}=joint.contact
@@ -495,11 +496,18 @@ function startRoomSet(canvas) {
 
     const behind = ({ name }) => pose.rear ? !reflected : pose.profile && name !== pose.nearArm
     paintArmLayer(arms.filter(behind))
-    paintRoomRig(ctx, body, pose, 'torso', reflected,sleepwear)
+    paintRoomRig(ctx, body, pose, 'torso', reflected,sleepwear,fitted)
     if (tailOnBack) paintRoomRig(ctx,body,pose,'tail')
     if (tailOnBack && sleepwear) paintRoomRig(ctx,body,pose,'wing-roots')
-    paintRoomRig(ctx, body, pose, 'front', reflected)
+    paintRoomRig(ctx, body, pose, 'front', reflected,sleepwear,fitted)
     paintArmLayer(arms.filter(arm => !behind(arm)))
+    if (state.garment) {
+      const {kind,point,angle,grip} = state.garment
+      const hand = arms.find(arm=>arm.name===grip)
+      const fabric = {coat:[141,252],shirt:[113,128],pajamas:[130,263],stocking:[43,94],boot:[63,62]}
+      paintWardrobeGarment(kind,hand?.joint.contact || point,...fabric[kind],angle,true)
+      if (hand) paintHand(hand.joint,true,bare)
+    }
     if (layout.camera === 'desk' && pose.seat >= .25 && objects.chairArm) {
       const arm = objects.chairArm
       const column = state.chairLoad?.column || 0
@@ -556,20 +564,57 @@ function startRoomSet(canvas) {
     }
   }
 
-  function paintWardrobeGarment(kind, point, width, height) {
+  function paintWardrobeGarment(kind, point, width, height, angle = 0, held = false) {
     const coat = kind === 'coat'
     const image = available(coat ? 'rig-actor-parts' : 'rig-sleepwear')
     if (!image) return
-    const draw = ([x,y,,,w,h],cx,cy,dw,dh) => ctx.drawImage(image,x,y,w,h,cx-dw/2,cy-dh/2,dw,dh)
-    if (coat) draw(roomRigParts.stand_coat_outer,point.x,point.y,width,height)
+    ctx.save()
+    ctx.translate(point.x,point.y)
+    ctx.rotate(angle)
+    if (held) ctx.translate(0,height*.43)
+    const draw = ([x,y,,,w,h],cx,cy,dw,dh,source=image) => ctx.drawImage(source,x,y,w,h,cx-dw/2,cy-dh/2,dw,dh)
+    if (coat) draw(roomRigParts.stand_coat_outer,0,0,width,height)
     else if (kind === 'pajamas') {
       const h = Math.min(height,width*2.25)
-      draw(roomNightwearRegion('dress','front'),point.x,point.y,h/2.25,h)
-    } else {
-      const w = Math.min(width,height*.78)
-      draw(roomNightwearRegion('bra','front'),point.x,point.y-w*.24,w,w*.85)
-      draw(roomNightwearRegion('briefs','front'),point.x,point.y+w*.46,w*.89,w*.47)
+      const fitted = available('rig-nightwear-body')
+      if (fitted) draw(roomFittedNightwear.looseDress,0,0,h/2.25,h,fitted)
+      else draw(roomNightwearRegion('dress','front'),0,0,h/2.25,h)
+    } else if (kind === 'boot') {
+      const rig = available('rig-actor-parts')
+      if (rig) draw(roomRigParts.walk_boot_right,0,0,width,height,rig)
+    } else if (kind === 'stocking') {
+      const stocking = available('rig-nightwear-body')
+      if (stocking) draw(roomFittedNightwear.stockings,0,0,width*.56,height,stocking)
+      ctx.fillStyle='#524a51'
+      ctx.fillRect(-width*.31,-height*.5,width*.62,6)
+      ctx.fillRect(-width*.21,height*.37,width*.44,8)
+    } else if (kind === 'shirt') {
+      const quarter=width*.25, neck=width*.12, top=-height/2
+      ctx.fillStyle='#36333a'
+      ctx.strokeStyle='#756c74'
+      ctx.lineWidth=1.6
+      ctx.beginPath()
+      ctx.moveTo(-neck,top)
+      ctx.quadraticCurveTo(0,top+13,neck,top)
+      ctx.lineTo(width*.46,top+height*.13)
+      ctx.lineTo(width*.49,top+height*.62)
+      ctx.lineTo(quarter,top+height*.68)
+      ctx.lineTo(quarter,height*.48)
+      ctx.lineTo(-quarter,height*.48)
+      ctx.lineTo(-quarter,top+height*.68)
+      ctx.lineTo(-width*.49,top+height*.62)
+      ctx.lineTo(-width*.46,top+height*.13)
+      ctx.closePath()
+      ctx.fill()
+      ctx.stroke()
+      ctx.fillStyle='#dbd0c4'
+      for (const y of [-.24,-.05,.14,.33]) {
+        ctx.beginPath()
+        ctx.arc(1,y*height,2.3,0,Math.PI*2)
+        ctx.fill()
+      }
     }
+    ctx.restore()
   }
 
   function paintWardrobe(open, outfit) {
@@ -748,7 +793,6 @@ function startRoomSet(canvas) {
       if (wideBed) ctx.transform(.58,0,0,.62,776,98)
       paintActor(actor)
       ctx.restore()
-      if (puppet.garment) paintWardrobeGarment(puppet.garment.kind,puppet.garment.point,84,91)
       if (['bed','full'].includes(camera) && puppet.quiltInFront) {
         paintQuilt(camera,opening,quilt,now)
         const hand = actor.arms.find(arm => arm.name === puppet.quiltGrip)
