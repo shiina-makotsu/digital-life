@@ -241,3 +241,4 @@ const roomRigParts = {
     271
   ]
 }
+const roomProfileCoatSeam = {"rows": [0, 198, 230, 270, 320, 370, 410], "columns": [177, 181, 179, 175, 169, 164, 160], "opening": 198, "overlapEnd": 215}

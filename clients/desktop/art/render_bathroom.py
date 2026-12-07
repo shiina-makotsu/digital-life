@@ -24,7 +24,9 @@ def render():
     walls = Image.open(ART / "sources" / "bathroom-wall.webp").convert("RGBA")
     rail = original.crop((1122, 373, 1329, 394)).convert("RGBA")
     alpha = Image.new("L", rail.size)
-    ImageDraw.Draw(alpha).rounded_rectangle((4, 2, rail.width - 5, rail.height - 3), radius=6, fill=255)
+    ImageDraw.Draw(alpha).rounded_rectangle(
+        (4, 2, rail.width - 5, rail.height - 3), radius=6, fill=255
+    )
     rail.putalpha(alpha.filter(ImageFilter.GaussianBlur(1)))
     walls.alpha_composite(rail.resize((178, 19), RESAMPLE), (1125, 546))
 
@@ -40,27 +42,71 @@ def render():
     # Continue the slab under the independently moving bowl and faucet.
     seam = original.crop((912, 517, 1025, 546)).resize((331, 29), RESAMPLE)
     cabinet_source.paste(seam, (542, 517))
-    vanity = rgba(cabinet_source,
-        [(226, 546), (268, 516), (1068, 516), (1098, 546), (1098, 807),
-         (1084, 813), (228, 813)], (224, 516, 1102, 813)).resize((725, 195), RESAMPLE)
-    bowl = rgba(original,
-        [(549, 486), (571, 476), (622, 472), (729, 472), (784, 478), (807, 487),
-         (806, 496), (794, 523), (771, 540), (729, 545), (620, 545), (576, 536),
-         (560, 516)], (548, 471, 809, 548)).resize((229, 57), RESAMPLE)
-    tap = rgba(original,
-        [(715, 441), (722, 417), (738, 399), (755, 391), (772, 390), (787, 395),
-         (801, 405), (811, 422), (812, 480), (845, 480), (854, 483), (854, 497),
-         (812, 498), (813, 527), (808, 532), (792, 531), (790, 477), (790, 425),
-         (784, 412), (774, 406), (759, 404), (745, 410), (735, 422), (728, 445)],
-        (711, 389, 855, 534)).resize((126, 106), RESAMPLE)
+    vanity = rgba(
+        cabinet_source,
+        [(226, 546), (268, 516), (1068, 516), (1098, 546), (1098, 807), (1084, 813), (228, 813)],
+        (224, 516, 1102, 813),
+    ).resize((725, 195), RESAMPLE)
+    bowl = rgba(
+        original,
+        [
+            (549, 486),
+            (571, 476),
+            (622, 472),
+            (729, 472),
+            (784, 478),
+            (807, 487),
+            (806, 496),
+            (794, 523),
+            (771, 540),
+            (729, 545),
+            (620, 545),
+            (576, 536),
+            (560, 516),
+        ],
+        (548, 471, 809, 548),
+    ).resize((229, 57), RESAMPLE)
+    tap = rgba(
+        original,
+        [
+            (715, 441),
+            (722, 417),
+            (738, 399),
+            (755, 391),
+            (772, 390),
+            (787, 395),
+            (801, 405),
+            (811, 422),
+            (812, 480),
+            (845, 480),
+            (854, 483),
+            (854, 497),
+            (812, 498),
+            (813, 527),
+            (808, 532),
+            (792, 531),
+            (790, 477),
+            (790, 425),
+            (784, 412),
+            (774, 406),
+            (759, 404),
+            (745, 410),
+            (735, 422),
+            (728, 445),
+        ],
+        (711, 389, 855, 534),
+    ).resize((126, 106), RESAMPLE)
     fixtures = Image.new("RGBA", original.size)
     fixtures.alpha_composite(vanity, (294, 647))
     fixtures.alpha_composite(bowl, (553, 617))
     fixtures.alpha_composite(tap, (693, 562))
     return {
         "bath-plate": walls.convert("RGB"),
-        "bath-mirror": mirror, "bath-fixtures": fixtures,
-        "bath-vanity": vanity, "bath-basin": bowl, "bath-tap": tap,
+        "bath-mirror": mirror,
+        "bath-fixtures": fixtures,
+        "bath-vanity": vanity,
+        "bath-basin": bowl,
+        "bath-tap": tap,
         "washcloth-rail": rail.resize((76, 15), RESAMPLE),
     }
 

@@ -112,7 +112,7 @@ function roomHemAxis(pose) {
     const bend = pose.hipTurn*(weight+(1-weight)*lying)+(motion-sweep-seated*(1-height/289))*(1-weight)
     const section = roomAxisLink(axis.at(-1), bind, bend, pose.rear)
     // Cloth across the lap turns away from the camera while the hem hangs down.
-    const compression = pose.seat*(pose.profile ? .27 : .46) + pose.stride*.09
+    const compression = pose.seat*(pose.profile ? .41 : .46) + pose.stride*.09
     section.joint.y -= compression * (height-previousHeight)
     section.compression = compression
     if (pose.profile) {
@@ -232,7 +232,9 @@ function roomActorPose(state, at) {
     const z = state.soleDepth?.[index] || 0
     const ankle = { x:sole.x + ankleOffset.x, y:sole.y + ankleOffset.y - z*depth, z }
     const front = (index === 0 ? -.09 : .09) * (1 - seat) + (index ? .12 : -.12) * seat
-    const forward = state.walk ? { x:Math.max(.36,Math.abs(state.walk.heading.x)),z:state.walk.heading.z }
+    const headingWeight = state.walk?.rest ? 1 - state.walk.finishing : 1
+    const forward = state.walk ? { x:1 - (1 - Math.max(.36,Math.abs(state.walk.heading.x))) * headingWeight,
+      z:state.walk.heading.z * headingWeight }
       : profile ? { x: 1, z: 0 } : { x: front, z: Math.sqrt(1 - front ** 2) }
     return { name, hip, sole, pitch, ankle, forward, depth,
       upper: roomLegSize.thigh, lower: roomLegSize.shin }
@@ -251,6 +253,7 @@ function roomActorPose(state, at) {
   pose.nearArm = profile && facing < 0 ? 'left' : 'right'
   pose.spine = roomSpineAxis(pose)
   pose.hem = roomHemAxis(pose)
+  pose.trousers = legs.map(leg => roomTrouserMesh(leg, drop, profile ? 29 : 28))
   pose.neck = pose.spine[0].joint
   pose.head = roomHeadAttachment(pose)
   pose.mouth = place(roomHeadPoint(pose.head, roomRigMouth[view]))
@@ -349,48 +352,31 @@ function paintRoomWashcloth(ctx, image, position, at, motion, wet) {
   paintRoomGrid(ctx, image, [0, 0, 0, 0, w, h], vertices, rows.map(t => t * h), columns.map(t => t * w), .43)
   ctx.restore()
 }
-function paintRoomSkin(ctx, atlas, name, root, joint, end, startPad, endPad, halfWidth = 24) {
-  const region = roomRigParts[name]
-  const [sx, sy, , , w, h] = region
-  const upper = clothAxis(root, joint)
-  const lower = clothAxis(joint, end)
-  const reach = objectDistance(root, joint) + startPad
-  const fore = objectDistance(joint, end) + endPad
-  const a = Math.atan2(upper.y, upper.x)
-  const b = Math.atan2(lower.y, lower.x)
-  const turn = Math.atan2(Math.sin(b - a), Math.cos(b - a))
-  const radius = halfWidth * .48
-  ctx.save()
-  ctx.translate(joint.x, joint.y)
-  ctx.rotate(a + turn * .5 - Math.PI / 2)
-  ctx.beginPath()
-  ctx.arc(0, 0, radius, 0, Math.PI * 2)
-  ctx.clip()
-  ctx.drawImage(atlas, sx + w * .28, sy + h * .41, w * .44, h * .15,
-    -radius, -radius, radius * 2, radius * 2)
-  ctx.restore()
-  const rows = [0, .14, .28, .40, .49, .57, .66, .80, .90, 1]
+function roomTrouserMesh(leg, drop, halfWidth) {
+  const { hip, knee } = solveRoomKnee(leg, drop)
+  const onPlate = p => objectPoint(p.x, p.y + p.z * leg.depth)
+  const joint = onPlate(knee), ankle = onPlate(leg.ankle)
+  const upper = clothAxis(hip, joint), lower = clothAxis(joint, ankle)
+  const thigh = objectDistance(hip, joint), shin = objectDistance(joint, ankle)
+  const angle = Math.acos(objectClamp(upper.x * lower.x + upper.y * lower.y, -1, 1))
+  const radius = Math.max(.001, Math.min(halfWidth * (1.1 + .68 * angle), .48 * Math.min(thigh, shin)))
+  const before = objectPoint(joint.x - radius * upper.x, joint.y - radius * upper.y)
+  const after = objectPoint(joint.x + radius * lower.x, joint.y + radius * lower.y)
+  const rows = [0, .14, .28, .36, .43, .49, .54, .60, .67, .78, .90, 1]
   const vertices = rows.map(t => {
-    const weight = objectEase((t - .38) / .26)
-    const alongUpper = (t - .51) * reach / .51
-    const alongLower = (t - .51) * fore / .49
-    const x = joint.x + upper.x * alongUpper * (1 - weight) + lower.x * alongLower * weight
-    const y = joint.y + upper.y * alongUpper * (1 - weight) + lower.y * alongLower * weight
-    const angle = a + turn * weight
-    // Keep the cloth's cross-section through the joint while both bones
-    // influence the centerline. The atlas carries the original cuff and folds.
-    const nx = halfWidth * Math.sin(angle)
-    const ny = -halfWidth * Math.cos(angle)
+    const offset = (t - .51) * (t < .51 ? (thigh + 21) / .51 : (shin + 18) / .49)
+    const bend = objectClamp((offset + radius) / (2 * radius))
+    // Follow a rounded knee between the two straight seams. A tangent-based
+    // cross section keeps the near fold continuous through the seated bend.
+    const a = objectBlend(before, joint, bend), b = objectBlend(joint, after, bend)
+    const tangent = clothAxis(a, b)
+    const center = objectBlend(a, b, bend)
+    const extension = offset + radius * (1 - 2 * bend)
+    const x = center.x + tangent.x * extension, y = center.y + tangent.y * extension
+    const nx = halfWidth * tangent.y, ny = -halfWidth * tangent.x
     return [objectPoint(x - nx, y - ny), objectPoint(x + nx, y + ny)]
   })
-  for (let i = 1; i < rows.length; i++) {
-    const [left, right] = vertices[i - 1]
-    const [downLeft, downRight] = vertices[i]
-    const start = rows[i - 1] * h
-    const end = rows[i] * h
-    clothTriangle(ctx, atlas, region, [left, right, downLeft], objectPoint(0, start), end - start)
-    clothTriangle(ctx, atlas, region, [downRight, downLeft, right], objectPoint(w, end), start - end)
-  }
+  return { rows, vertices, hip, knee:joint, ankle }
 }
 
 function roomSleeveMesh({ shoulder, elbow, wrist }, scale, width = 48, height = 199) {
@@ -426,10 +412,10 @@ function paintRoomSleeve(ctx, atlas, arm, scale, side = 'left') {
 
 function paintRoomLeg(ctx, atlas, pose, index) {
   const leg = pose.legs[index]
-  const { hip, knee: joint } = solveRoomKnee(leg, pose.drop)
-  const onPlate = p => objectPoint(p.x, p.y + p.z * leg.depth)
-  paintRoomSkin(ctx, atlas, pose.view + '_trouser_' + leg.name,hip,onPlate(joint),onPlate(leg.ankle),
-    21,18,pose.profile?29:28)
+  const region = roomRigParts[pose.view + '_trouser_' + leg.name]
+  const [, , , , w, h] = region
+  const { rows, vertices } = pose.trousers[index]
+  paintRoomGrid(ctx, atlas, region, vertices, rows.map(t => t * h), [0, w], .8)
   ctx.save()
   ctx.translate(leg.sole.x, leg.sole.y)
   ctx.rotate(leg.pitch)
@@ -442,20 +428,100 @@ function paintRoomLeg(ctx, atlas, pose, index) {
   ctx.restore()
 }
 
-function paintRoomSpineMesh(ctx, atlas, name, axis, rear) {
-  const region = roomRigParts[name]
-  const [, , x, y, w, h] = region
+function roomSpineRows(axis, y, h) {
   const rows = [0, .09, .18, .28, .34, .39, .44, .50, .56, .62, .68, .76, .85, 1].map(t => h * t)
   for (const node of axis) {
     const knot = node.bind.y - y
     if (knot > 2 && knot < h - 2 && rows.every(row => Math.abs(row - knot) > 2)) rows.push(knot)
   }
-  rows.sort((a, b) => a - b)
+  return rows.sort((a, b) => a - b)
+}
+
+function paintRoomSpineMesh(ctx, atlas, name, axis, rear) {
+  const region = roomRigParts[name]
+  const [, , x, y, w, h] = region
+  const rows = roomSpineRows(axis, y, h)
   const vertices = rows.map(offset => [
     roomAxisPoint(axis, objectPoint(x, y + offset), rear),
     roomAxisPoint(axis, objectPoint(x + w, y + offset), rear),
   ])
   paintRoomGrid(ctx, atlas, region, vertices, rows, [0, w], 1.3)
+}
+
+function roomTrouserFront(vertices, y) {
+  let front = -Infinity
+  for (let i = 1; i < vertices.length; i++) {
+    for (const side of [0, 1]) {
+      const a = objectBlend(vertices[i - 1][side], vertices[i - 1][1 - side], .08)
+      const b = objectBlend(vertices[i][side], vertices[i][1 - side], .08)
+      if ((a.y <= y && y < b.y) || (b.y <= y && y < a.y)) {
+        front = Math.max(front, a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y))
+      }
+    }
+  }
+  return front
+}
+
+function roomProfileCoatMesh(pose, region) {
+  const [, , x, y, w, h] = region
+  const rows = roomSpineRows(pose.hem, y, h)
+  const columns = [0, .50, .72, .82, .90, 1].map(u => u * w)
+  const seam = roomProfileCoatSeam
+  const vertices = rows.map(row => {
+    const [a, b, t] = roomMeshInterval(seam.rows, row)
+    const trim = seam.columns[a] + (seam.columns[b] - seam.columns[a]) * t
+    const onAxis = column => roomAxisPoint(pose.hem, objectPoint(x + column, y + row), false)
+    const lapY = onAxis(.64 * w).y
+    const level = pose.seat * objectEase((row - 112) / 110)
+    const place = column => {
+      const point = onAxis(column)
+      point.y += (lapY - point.y) * level
+      return point
+    }
+    const flex = objectEase((row - 175) / 63)
+    if (!flex) return columns.map(place)
+    const near = place(trim), far = place(w - 4)
+    const nearLeg = roomTrouserFront(pose.trousers[1].vertices, near.y)
+    const farLeg = Math.max(...pose.trousers.map(leg => roomTrouserFront(leg.vertices, far.y)))
+    const nearPush = flex * Math.max(0, nearLeg - near.x - 6 - 10 * pose.seat)
+    const gapReduction = (far.x - near.x) * .56 * flex
+    const farPush = Math.max(nearPush - gapReduction, flex * Math.max(0, farLeg - far.x + 3))
+    return columns.map(column => {
+      const point = place(column)
+      // Ease the outer coat over the near thigh. Keep the far edge past both
+      // knees so a leading trouser leg appears between the two cloth panels.
+      const overThigh = objectEase((column - .50 * w) / (trim - .50 * w - 12))
+      const acrossOpening = objectClamp((column - trim - 5) / (w - trim - 5))
+      point.x += nearPush * overThigh + (farPush - nearPush) * acrossOpening
+      return point
+    })
+  })
+  return { rows, columns, vertices }
+}
+
+function paintRoomProfileCoat(ctx, atlas, pose, name) {
+  const region = roomRigParts[name]
+  const { rows, columns, vertices } = pose.profileCoat ??= roomProfileCoatMesh(pose, region)
+  const seam = roomProfileCoatSeam
+  const allColumns = columns.map((_, i) => i)
+  const paint = (start, end, indices) => paintRoomGrid(ctx, atlas, region,
+    vertices.slice(start, end + 1).map(points => indices.map(i => points[i])),
+    rows.slice(start, end + 1), indices.map(i => columns[i]), .65)
+  if (name === 'walk_coat_lining') {
+    // Only the fabric beyond the opening occupies these rows and columns.
+    const row = rows.findLastIndex(y => y <= seam.opening)
+    const col = columns.findIndex(x => x >= Math.min(...seam.columns) - 2) - 1
+    paint(row, rows.length - 1, allColumns.slice(col))
+  } else {
+    // The upper rows bend with the torso. Only the lap and the opening need
+    // the extra columns that follow the trousers.
+    const flexStart = rows.findLastIndex(y => y <= 175)
+    const split = rows.findIndex(y => y >= seam.overlapEnd)
+    const outerEnd = columns.findIndex(x => x > Math.max(...seam.columns) + 1)
+    paint(0, flexStart, [0, columns.length - 1])
+    paint(flexStart, split, allColumns)
+    paint(split, rows.length - 1, allColumns.slice(0, outerEnd + 1))
+  }
 }
 
 function roomAttachment(ctx, bind, posed, turn) {
@@ -561,14 +627,16 @@ function paintRoomRig(ctx, atlas, pose, layer, reflected = false) {
       paintRoomProfileNeck(ctx,atlas,pose)
     }
   } else if (layer === 'lower') {
-    if (!showBack && !profile) paintRoomSpineMesh(ctx, atlas, view + '_coat_lining', pose.hem, rear)
+    if (profile) paintRoomProfileCoat(ctx, atlas, pose, 'walk_coat_lining')
+    else if (!showBack) paintRoomSpineMesh(ctx, atlas, view + '_coat_lining', pose.hem, rear)
     ctx.save()
     roomAttachment(ctx, pose.bindPelvis, roomHipPoint(pose, pose.bindPelvis), rear ? 0 : pose.hipTurn)
     paintRoomPart(ctx, atlas, view + '_trouser_seat')
     ctx.restore()
     for (let i = 0; i < 2; i++) paintRoomLeg(ctx, atlas, pose, i)
   } else if (layer === 'torso') {
-    paintRoomSpineMesh(ctx, atlas, showBack ? 'rear_coat_outer' : view + '_coat_outer', pose.hem, rear)
+    if (profile) paintRoomProfileCoat(ctx, atlas, pose, 'walk_coat_outer')
+    else paintRoomSpineMesh(ctx, atlas, showBack ? 'rear_coat_outer' : view + '_coat_outer', pose.hem, rear)
   } else {
     roomAttachment(ctx, pose.head.bind, pose.head.joint, pose.head.turn)
     if (pose.head.pitch) {
@@ -612,7 +680,8 @@ function roomWalkingState(state, camera) {
       head:-.052*(1-blend)+(rest?.head||0)*blend},
     soles:walk.feet.map(foot=>objectPoint(foot.ground.x,foot.ground.y-foot.lift*scale)),
     solePitch:walk.feet.map(foot=>foot.pitch),
-    soleDepth:walk.feet.map(foot=>(foot.ground.y-floor.y)*stride/(roomFloorDepth*scale)),
+    soleDepth:walk.feet.map((foot, i) => (foot.ground.y - floor.y) * stride / (roomFloorDepth * scale)
+      + (walk.rest?.soleDepth?.[i] || 0) * blend),
   }
 }
 

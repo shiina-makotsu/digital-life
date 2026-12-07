@@ -8,6 +8,17 @@ from scipy import ndimage
 
 SOURCES = Path(__file__).with_name("sources")
 LANCZOS = Image.Resampling.LANCZOS
+PROFILE_COAT_OPENING = 198
+PROFILE_COAT_OVERLAP = 17
+PROFILE_COAT_SEAM = (
+    (0, 177),
+    (198, 181),
+    (230, 179),
+    (270, 175),
+    (320, 169),
+    (370, 164),
+    (410, 160),
+)
 
 
 def source(name):
@@ -30,8 +41,9 @@ def island(image, box):
 
 def samples(image, x, y):
     pixels = np.asarray(image, dtype=float)
-    rgba = np.stack([ndimage.map_coordinates(pixels[:, :, c], [y, x], order=1)
-                     for c in range(4)], axis=-1)
+    rgba = np.stack(
+        [ndimage.map_coordinates(pixels[:, :, c], [y, x], order=1) for c in range(4)], axis=-1
+    )
     return Image.fromarray(np.rint(np.clip(rgba, 0, 255)).astype(np.uint8))
 
 
@@ -46,8 +58,7 @@ def rear_parts():
 
     coat = island(art, (825, 53, 1348, 995))
     y, x = np.indices((406, 216), dtype=float)
-    sy = np.interp(y, (0, 20, 39, 63, 129, 203, 309, 405),
-                   (0, 47, 104, 176, 270, 467, 710, 941))
+    sy = np.interp(y, (0, 20, 39, 63, 129, 203, 309, 405), (0, 47, 104, 176, 270, 467, 710, 941))
     yield "rear_coat_outer", samples(coat, x * (coat.width - 1) / 215, sy), (171, 130)
 
 
@@ -64,20 +75,40 @@ def coat_parts():
             y, x = np.indices((size[1], size[0]), dtype=float)
             top = np.interp(y, (0, 12, 44, 72, 410), (-12, 0, 37, 72, 410))
             coat = samples(coat, x, top)
+            # The pale near piping stays on the outer panel. The fabric past
+            # this seam hangs behind the trousers and has its own painted edge.
+            rows, columns = zip(*PROFILE_COAT_SEAM)
+            edge = np.interp(y, rows, columns)
+            opening = np.clip((y - PROFILE_COAT_OPENING) / PROFILE_COAT_OVERLAP, 0, 1)
+            outside = np.clip(x - edge + 0.5, 0, 1)
+            rgba = np.array(coat)
+            lining = rgba.copy()
+            underlap = np.clip((y - PROFILE_COAT_OPENING) / 3, 0, 1)
+            lining[:, :, 3] = np.rint(rgba[:, :, 3] * underlap * np.clip(x - edge + 1.5, 0, 1))
+            rgba[:, :, 3] = np.rint(rgba[:, :, 3] * (1 - opening * outside))
+            yield "walk_coat_outer", Image.fromarray(rgba), anchor
+            yield "walk_coat_lining", Image.fromarray(lining), anchor
+            continue
         yield f"{view}_coat_outer", coat, anchor
         liner = Image.new("RGBA", size)
-        ImageDraw.Draw(liner).polygon([(size[0] * .33, 156), (size[0] * .67, 156),
-            (size[0] * .82, size[1] - 20), (size[0] * .18, size[1] - 20)], fill="#28252e")
+        ImageDraw.Draw(liner).polygon(
+            [
+                (size[0] * 0.33, 156),
+                (size[0] * 0.67, 156),
+                (size[0] * 0.82, size[1] - 20),
+                (size[0] * 0.18, size[1] - 20),
+            ],
+            fill="#28252e",
+        )
         yield f"{view}_coat_lining", liner, anchor
 
 
 def trouser_parts():
     art = source("trousers")
-    boxes = [(177, 18, 405, 876), (555, 18, 784, 876),
-             (985, 18, 1205, 876), (1379, 18, 1594, 876)]
+    boxes = [(177, 18, 405, 876), (555, 18, 784, 876), (985, 18, 1205, 876), (1379, 18, 1594, 876)]
     pieces = [island(art, box) for box in boxes]
     for index, view in enumerate(("stand", "walk")):
-        left, right = pieces[index * 2:index * 2 + 2]
+        left, right = pieces[index * 2 : index * 2 + 2]
         for name, part in (("left", left), ("right", right)):
             yield f"{view}_trouser_{name}", fit(part, 64 if index else 58, 249), (0, 0)
         if view == "walk":
@@ -122,7 +153,7 @@ def profile_piece(art, points, *, hair_only=False, trim_collar=False):
             silver = np.where(cutoff <= 257, 1, silver)
         coverage *= silver
     rgba[:, :, 3] = np.rint(alpha * coverage).astype(np.uint8)
-    scale = .468
+    scale = 0.468
     registered = fit(Image.fromarray(rgba), round(part.width * scale), round(part.height * scale))
     return registered, (round(334 + (left - 481) * scale), round(151 + (top - 270) * scale))
 
@@ -134,12 +165,22 @@ def profile_neck(art):
     y, x = np.indices((height, width), dtype=float)
     warm = np.array(art.getpixel((477, 249))[:3], dtype=float)
     lit = np.array(art.getpixel((538, 246))[:3], dtype=float)
-    light = np.clip((x - 3) / 29, 0, 1) * (.8 - y * .010)
+    light = np.clip((x - 3) / 29, 0, 1) * (0.8 - y * 0.010)
     rgba = np.zeros((height, width, 4), dtype=np.uint8)
     rgba[:, :, :3] = np.rint(warm + (lit - warm) * light[:, :, None]).astype(np.uint8)
     mask = Image.new("L", (width * 4, height * 4))
-    outline = [(5, 2), (17, 0), (35, 6), (34, 12), (29, 18), (28, 25),
-               (34, 31), (3, 31), (6, 22), (6, 14)]
+    outline = [
+        (5, 2),
+        (17, 0),
+        (35, 6),
+        (34, 12),
+        (29, 18),
+        (28, 25),
+        (34, 31),
+        (3, 31),
+        (6, 22),
+        (6, 14),
+    ]
     ImageDraw.Draw(mask).polygon([(x * 4, y * 4) for x, y in outline], fill=255)
     rgba[:, :, 3] = np.asarray(mask.resize((width, height), LANCZOS))
     return Image.fromarray(rgba)
@@ -147,16 +188,63 @@ def profile_neck(art):
 
 def profile_parts():
     art = source("walk-parts")
-    head, origin = profile_piece(art, [(430, 24), (540, 24), (578, 42), (604, 76),
-        (614, 123), (615, 180), (597, 206), (590, 232), (566, 256), (548, 259),
-        (547, 309), (496, 318), (489, 287), (474, 267), (456, 265), (439, 245),
-        (426, 221), (417, 191), (415, 154), (411, 91)], trim_collar=True)
+    head, origin = profile_piece(
+        art,
+        [
+            (430, 24),
+            (540, 24),
+            (578, 42),
+            (604, 76),
+            (614, 123),
+            (615, 180),
+            (597, 206),
+            (590, 232),
+            (566, 256),
+            (548, 259),
+            (547, 309),
+            (496, 318),
+            (489, 287),
+            (474, 267),
+            (456, 265),
+            (439, 245),
+            (426, 221),
+            (417, 191),
+            (415, 154),
+            (411, 91),
+        ],
+        trim_collar=True,
+    )
     yield "walk_head", head, origin
     yield "walk_neck", profile_neck(art), (319, 132)
-    hair, origin = profile_piece(art, [(430, 29), (513, 20), (502, 67), (459, 207), (460, 265),
-        (431, 324), (422, 389), (443, 441), (412, 579), (404, 747), (365, 863),
-        (307, 908), (224, 858), (194, 782), (230, 679), (257, 579), (282, 484),
-        (296, 431), (328, 363), (354, 291), (381, 215), (390, 148), (397, 59)], hair_only=True)
+    hair, origin = profile_piece(
+        art,
+        [
+            (430, 29),
+            (513, 20),
+            (502, 67),
+            (459, 207),
+            (460, 265),
+            (431, 324),
+            (422, 389),
+            (443, 441),
+            (412, 579),
+            (404, 747),
+            (365, 863),
+            (307, 908),
+            (224, 858),
+            (194, 782),
+            (230, 679),
+            (257, 579),
+            (282, 484),
+            (296, 431),
+            (328, 363),
+            (354, 291),
+            (381, 215),
+            (390, 148),
+            (397, 59),
+        ],
+        hair_only=True,
+    )
     yield "walk_long_hair", hair, origin
     for side, box in (("left", (756, 849, 936, 1030)), ("right", (992, 849, 1171, 1030))):
         yield f"walk_boot_{side}", fit(island(art, box), 63, 64), (-23, -64)
@@ -172,19 +260,46 @@ def appendages():
 
     # Trace the original centerline to the turned tip. Cross sections follow
     # its normal, so the last few sections retain the painted taper.
-    centers = np.array([(1281,777), (1235,774), (1172,778), (1116,778), (1064,784),
-                        (1015,798), (965,821), (916,849), (857,874), (801,884),
-                        (749,887), (693,879), (642,863), (590,840), (539,824),
-                        (489,815), (437,816), (391,828), (349,849), (316,875),
-                        (291,907), (276,942), (272,966), (272,975)], dtype=float)
+    centers = np.array(
+        [
+            (1281, 777),
+            (1235, 774),
+            (1172, 778),
+            (1116, 778),
+            (1064, 784),
+            (1015, 798),
+            (965, 821),
+            (916, 849),
+            (857, 874),
+            (801, 884),
+            (749, 887),
+            (693, 879),
+            (642, 863),
+            (590, 840),
+            (539, 824),
+            (489, 815),
+            (437, 816),
+            (391, 828),
+            (349, 849),
+            (316, 875),
+            (291, 907),
+            (276, 942),
+            (272, 966),
+            (272, 975),
+        ],
+        dtype=float,
+    )
     length = np.r_[0, np.cumsum(np.linalg.norm(np.diff(centers, axis=0), axis=1))]
     distance = np.linspace(0, length[-1], 384)
     x, y = (np.interp(distance, length, axis) for axis in centers.T)
     dx, dy = np.gradient(x), np.gradient(y)
     speed = np.hypot(dx, dy)
     across = np.linspace(-58, 58, 64)
-    strip = samples(art, x[:, None] - dy[:, None] / speed[:, None] * across,
-                    y[:, None] + dx[:, None] / speed[:, None] * across)
+    strip = samples(
+        art,
+        x[:, None] - dy[:, None] / speed[:, None] * across,
+        y[:, None] + dx[:, None] / speed[:, None] * across,
+    )
     yield "dragon_tail", strip, (0, 0)
 
 

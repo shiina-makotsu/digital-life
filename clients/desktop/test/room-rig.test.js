@@ -10,7 +10,8 @@ const rig = vm.runInNewContext(source +
   'deskSeatPose,roomWalkingState,roomHipPoint,roomTailMesh,roomWingAttachment,roomAxisPoint,' +
   'bathroomDoorAction,roomDoorHandle,solveRoomArm,bathroomAction,roomPitchedHeadPoint,roomWipeFace,roomWipeRear,' +
   'paintRoomRig,roomRigParts,roomSleeveMesh,roomArmSize,roomWalkArmSwing,roomSwingArm,' +
-  'roomProfileNeckPoint,roomHeadPoint,roomScaleAt})')
+  'roomProfileNeckPoint,roomHeadPoint,roomScaleAt,deskActivity,deskChairPoint,deskSeatContactAt,' +
+  'roomProfileCoatMesh,roomTrouserFront})')
 
 function length(a, b) {
   return Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0))
@@ -86,6 +87,55 @@ test('坐下时髋膝踝保持固定骨长', () => {
     }
   }
   assert.equal(scales.size, 1)
+})
+
+test('坐稳后两膝抵达坐垫前沿，小腿从椅沿外垂下', () => {
+  const contact = rig.deskWalkDuration + rig.deskSeatContactAt
+  const moved = { ...rig.deskSet, chair:{ ...rig.deskSet.chair, x:1044, y:634 } }
+  for (const objects of [rig.deskSet, moved]) {
+    const seat = rig.deskSeatPose(objects)
+    for (const state of [rig.deskApproach(contact, objects), rig.deskApproach(contact + 122, objects),
+      seat, rig.deskActivity('draft', 11000, objects)]) {
+      const pose = rig.roomActorPose(state, 0)
+      for (const [i, uv] of [[.03,.574], [.047,.643]].entries()) {
+        const lip = rig.deskChairPoint(objects.chair, ...uv, state.chairLoad)
+        const { hip, knee, ankle } = pose.trousers[i]
+        const front = pose.place(knee), bottom = pose.place(ankle)
+        assert.ok(front.x >= lip.x - 26 && front.x <= lip.x + 6)
+        assert.ok(front.y >= lip.y - 20 && front.y <= lip.y + 3)
+        assert.ok(pose.place(hip).x - front.x > 110)
+        assert.ok(bottom.y - front.y > 3 * Math.abs(bottom.x - front.x))
+        assert.ok(length(pose.place(pose.legs[i].sole), seat.soles[i]) < 1e-8)
+      }
+    }
+  }
+})
+
+test('毛巾步态的外袍与内衬绕开裤腿，俯身时布面也不翻折', () => {
+  const region = rig.roomRigParts.walk_coat_outer
+  const states = [
+    ...[24400, 24804, 25100, 25350].map(at => [at, rig.roomWalkingState(rig.bathroomAction(at), 'washroom')]),
+    ...[3700, 4733, 6250, 11000].map(at => [at, rig.deskActivity('draft', at)]),
+  ]
+  const cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+  for (const [at, state] of states) {
+    const pose = rig.roomActorPose(state, at + 10000)
+    const { vertices } = rig.roomProfileCoatMesh(pose, region)
+    for (let i = 1; i < vertices.length; i++) {
+      for (let j = 1; j < vertices[i].length; j++) {
+        const [a, b] = vertices[i - 1].slice(j - 1, j + 1)
+        const [c, d] = vertices[i].slice(j - 1, j + 1)
+        assert.ok(cross(a, b, c) > 0 && cross(d, c, b) > 0, `frame ${at}, row ${i}, column ${j}`)
+      }
+    }
+    if (at !== 24804) continue
+    const leg = pose.trousers[1]
+    const edge = vertices.map(row => row.at(-1))
+    const i = edge.findIndex(point => point.y >= leg.knee.y)
+    const a = edge[i - 1], b = edge[i]
+    const edgeX = a.x + (b.x - a.x) * (leg.knee.y - a.y) / (b.y - a.y)
+    assert.ok(edgeX - rig.roomTrouserFront(leg.vertices, leg.knee.y) > 4)
+  }
 })
 
 test('走到椅前时髋部连续移动，收步和落座共用两处鞋底接触点', () => {
