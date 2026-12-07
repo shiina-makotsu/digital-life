@@ -160,7 +160,7 @@ void app.whenReady().then(async () => {
   await window.webContents.executeJavaScript(`(() => {
     const avatar = document.querySelector('#pet-avatar');
     const observer = new MutationObserver(() => {
-      if (avatar.dataset.clip === 'eating') {
+      if (avatar.dataset.clip === 'desktop_icon_bite') {
         avatar.dataset.smokeEating = 'seen';
         observer.disconnect();
       }

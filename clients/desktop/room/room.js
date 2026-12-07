@@ -30,7 +30,9 @@ let quietSince = sampledAt
 let nextStrollAt = 0
 let motionTimer
 let desktopFileClip
-let desktopGreeting = false
+let desktopFileLeft
+let desktopPose
+let desktopReaction
 let desktopNight
 
 function updateMotion(restart = false) {
@@ -39,20 +41,24 @@ function updateMotion(restart = false) {
   const preferredClip = root.dataset.surface === 'room' && everydayMotions.has(preview.value) ? preview.value : null
   const keepStill = staticFrame || document.hidden || reducedMotion.matches
   const connected = projection?.connection === 'connected' && snapshot?.runtime_status === 'running'
-  const paused = keepStill || (!desktopFileClip && !desktopGreeting && !preferredClip && !connected)
   const desktop = ['desktop', 'desktop-preview'].includes(root.dataset.surface)
+  const gesture = desktopFileClip || desktopPose?.clip || desktopReaction?.clip
+  const paused = keepStill || (!gesture && !preferredClip && !connected)
   const night = desktop ? desktopNightClip(desktopNight, performance.now(), paused) : null
-  const greeting = desktopGreeting && !night
   let sceneClip = sceneMotionClip()
-  let clip = sceneClip || desktopFileClip || night?.clip || (greeting ? 'wave' : null)
+  let clip = sceneClip || night?.clip || gesture
     || preferredClip || petClipFor(snapshot)
+  if (desktop) {
+    const flipped = desktopFileClip ? desktopFileLeft : desktopPose?.left ?? desktopReaction?.left
+    root.dataset.fileFacing = !night && flipped ? 'left' : 'right'
+  }
   if (night?.wait) motionTimer = setTimeout(updateMotion, Math.ceil(night.wait))
   previewLabel.hidden = !preferredClip
   if (preferredClip) {
     const label = `预览 · ${everydayMotions.get(preferredClip)}`
     if (previewLabel.textContent !== label) previewLabel.textContent = label
   }
-  if (!sceneClip && !desktopFileClip && !night && !greeting && !preferredClip && !paused && canUseEverydayMotion(snapshot)) {
+  if (!sceneClip && !gesture && !night && !preferredClip && !paused && canUseEverydayMotion(snapshot)) {
     const now = performance.now()
     const startDelay = 2400 - (now - quietSince)
     if (now - quietSince > 19_000 && now >= nextStrollAt && strollBedroom(() => updateMotion(true), pet.setFrame)) {
@@ -69,7 +75,7 @@ function updateMotion(restart = false) {
   }
   const sampledWorldTime = Date.parse(snapshot?.world_time)
   const currentWorldTime = () => sampledWorldTime + (paused ? 0 : Math.max(0, performance.now() - sampledAt))
-  const noodles = !sceneClip && !desktopFileClip && !night && !greeting && !preferredClip
+  const noodles = !sceneClip && !gesture && !night && !preferredClip
     ? noodlePhase(snapshot, currentWorldTime()) : null
   const bedroom = Boolean(snapshot?.scene?.bedroom)
   const layered = root.dataset.bedroom === 'true'
@@ -228,25 +234,50 @@ if (surface === 'desktop' && bridge) {
   const canvas = element('pet-avatar')
   const bubble = element('desktop-bubble')
   const held = element('desktop-held-file')
+  const fileIcon = held.querySelector('img')
+  const placeholder = held.querySelector('span')
   const tap = element('desktop-file-tap')
+  pet.preload('desktop_held', 'desktop_walk')
   let press
   let bubbleTimeout
-  let greetingTimeout
+  let reactionTimeout
+  let clickTimeout
+  let clickSequence = 0
   let lastHit
+  let lastCursor
+  let lastReactAt = -Infinity
+  let lastStartledAt = -Infinity
+  let reachNext = true
   function showBubble(text, persistent = false) {
     clearTimeout(bubbleTimeout)
     bubble.textContent = text
     bubble.hidden = !text
     if (!persistent && text) bubbleTimeout = setTimeout(() => { bubble.hidden = true }, 4800)
   }
-  bridge.onFileMotion(({clip, label, carrying, clicking, left, persistent}) => {
-    desktopFileClip = ['walk', 'wave', 'pick_up', 'eating', 'adjust_coat', 'look_around'].includes(clip) ? clip : undefined
-    root.dataset.fileFacing = desktopFileClip === 'walk' && left ? 'left' : 'right'
+  bridge.onFileMotion(({clip, label, carrying, clicking, left, persistent, icon, origin, snack}) => {
+    const supported = ['walk', 'wave', 'pick_up', 'eating', 'adjust_coat', 'look_around']
+    desktopFileClip = supported.includes(clip) || Object.hasOwn(desktopInteractionFrames, clip) ? clip : undefined
+    desktopFileLeft = left
+    const actualIcon = typeof icon === 'string' && icon.startsWith('data:image/png;base64,')
+    if (actualIcon && fileIcon.getAttribute('src') !== icon) fileIcon.src = icon
+    fileIcon.hidden = !actualIcon
+    placeholder.hidden = actualIcon
+    placeholder.textContent = snack ? '🍪' : '▤'
+    held.dataset.clip = desktopFileClip || ''
+    if (origin) {
+      held.style.setProperty('--icon-start-x', origin.x + '%')
+      held.style.setProperty('--icon-start-y', origin.y + '%')
+    }
     held.hidden = !carrying
     tap.hidden = !clicking
-    if (!desktopFileClip) lastHit = undefined
-    held.classList.toggle('swallowing', clip === 'eating')
+    lastHit = undefined
     showBubble(label, Boolean(desktopFileClip) || persistent)
+    updateMotion(true)
+  })
+  bridge.onPetMotion(({clip, left, speech = ''}) => {
+    desktopPose = clip === 'desktop_walk' || Object.hasOwn(desktopInteractionFrames, clip) ? {clip, left} : undefined
+    lastHit = undefined
+    if (desktopPose) showBubble(speech)
     updateMotion(true)
   })
   const hit = (value) => {
@@ -267,42 +298,97 @@ if (surface === 'desktop' && bridge) {
       return false
     }
   }
-  bridge.onPointer(({ x, y }) => {
-    if (!press) hit(hitsAvatar(x, y))
-  })
-  function greet() {
-    if (desktopFileClip) return
+  function react(clip, ms, speech = '', left = false) {
+    if (desktopFileClip || desktopPose || press) return
     const night = desktopNightClip(desktopNight, performance.now(), false)
-    if (night) return showBubble(night.clip.endsWith('_rest') ? '唔……' : '你好。')
-    showBubble('你好呀。')
-    desktopGreeting = true
-    clearTimeout(greetingTimeout)
+    if (night) {
+      if (speech) showBubble(night.clip.endsWith('_rest') ? '唔……' : '你好。')
+      return
+    }
+    if (speech) showBubble(speech)
+    lastReactAt = performance.now()
+    desktopReaction = {clip, left}
+    clearTimeout(reactionTimeout)
     updateMotion(true)
-    greetingTimeout = setTimeout(() => { desktopGreeting = false; updateMotion(true) }, 1080)
+    reactionTimeout = setTimeout(() => { desktopReaction = undefined; updateMotion(true) }, ms)
   }
+  bridge.onPointer(({ x, y, near }) => {
+    if (press) return
+    const onCharacter = hitsAvatar(x, y)
+    hit(onCharacter)
+    if (!near) { lastCursor = undefined; return }
+    const now = performance.now()
+    const close = Math.abs(x / canvas.clientWidth - .5) < .43
+      && y / canvas.clientHeight >= .08 && y / canvas.clientHeight <= .76
+    const dx = x - (lastCursor?.x ?? x)
+    const changed = close && (!lastCursor || Math.hypot(dx, y - lastCursor.y) > 4)
+    const startled = onCharacter && Math.abs(dx) >= 19 && Math.sign(dx) === -Math.sign(lastCursor?.dx)
+    lastCursor = {x, y, dx: dx || lastCursor?.dx || 0}
+    if (!changed || clickTimeout) return
+    if (startled && now - lastStartledAt >= 1700
+      && (!desktopReaction || desktopReaction.clip.startsWith('desktop_look'))) {
+      lastStartledAt = now
+      const reaching = reachNext
+      reachNext = !reachNext
+      react(reaching ? 'desktop_reach_cursor' : 'desktop_startled', 530, '', x > canvas.clientWidth / 2)
+      return
+    }
+    if (now - lastReactAt < 1500 || desktopReaction) return
+    if (Math.abs(x / canvas.clientWidth - .5) > .07) {
+      react(x < canvas.clientWidth / 2 ? 'desktop_look_left' : 'desktop_look_right', 580)
+    }
+  })
+  const greet = () => react('wave', 1080, '你好呀。')
   bridge.onPetGreeting(greet)
   const view = document.querySelector('.view')
   view.addEventListener('contextmenu', (event) => {
     if (!hitsAvatar(event.clientX, event.clientY)) return
     event.preventDefault()
+    clickSequence++
+    clearTimeout(clickTimeout)
+    clickTimeout = undefined
     void bridge.openPetMenu()
   })
   view.addEventListener('dblclick', async (event) => {
     if (!hitsAvatar(event.clientX, event.clientY)) return
+    clickSequence++
+    clearTimeout(clickTimeout)
+    clickTimeout = undefined
     if (await bridge.chatAvailable()) void bridge.openChat()
     else showBubble('对话暂不可用。')
   })
+  view.addEventListener('auxclick', (event) => {
+    if (event.button === 1 && hitsAvatar(event.clientX, event.clientY)) react('desktop_startled', 530)
+  })
+  view.addEventListener('wheel', (event) => {
+    if (!hitsAvatar(event.clientX, event.clientY)) return
+    event.preventDefault()
+    if (performance.now() - lastReactAt > 620) {
+      react(event.deltaY < 0 || event.deltaX < 0 ? 'desktop_look_left' : 'desktop_look_right', 580)
+    }
+  }, {passive:false})
   view.addEventListener('pointerdown', (event) => {
     if (event.button !== 0 || press || !hitsAvatar(event.clientX, event.clientY)) return
-    press = { id:event.pointerId, started:bridge.beginPetDrag() }
+    clearTimeout(clickTimeout)
+    clickTimeout = undefined
+    const x = event.clientX
+    const y = event.clientY
+    const head = Math.abs(x / canvas.clientWidth - .5) <= .108 && y / canvas.clientHeight < .38
+    press = { id:event.pointerId, head, sequence:++clickSequence, started:bridge.beginPetDrag({x, y}) }
     view.setPointerCapture(event.pointerId)
   })
   async function finishPress(event, commit) {
     if (!press || event.pointerId !== press.id) return
-    const {started} = press
+    const {started, head, sequence} = press
     press = null
     lastHit = undefined
-    if (await started && await bridge.endPetDrag(commit) === false) greet()
+    if (await started && await bridge.endPetDrag(commit) === false && sequence === clickSequence) {
+      clickTimeout = setTimeout(() => {
+        clickTimeout = undefined
+        if (head) react('desktop_petted', 720, '嗯？')
+        else greet()
+      }, 250)
+    }
   }
   view.addEventListener('pointerup', event => void finishPress(event, true))
   view.addEventListener('pointercancel', event => void finishPress(event, false))

@@ -25,11 +25,18 @@ from digital_life.adapters.storage.outbox import Outbox, bound_sources_are_curre
 from digital_life.adapters.storage.personas import effective_persona, persona_revision
 from digital_life.cognition.persona import Persona, utf8_prefix
 from digital_life.cognition.persona_fields import DEFAULT_FIELDS
+from digital_life.config import FIXTURE_DESKTOP, FIXTURE_DESKTOP_PRIVATE
 from digital_life.errors import ApplicationError
 from digital_life.plugins.skills import matching_instructions
 from digital_life.runtime.store import RuntimeTransaction
 
 OUTPUT_TOKENS = 384
+DESKTOP_MOUSE_INSTRUCTIONS = """对方在本机请求编排鼠标。用对方提供的屏幕坐标、按键和动作生成步骤；
+缺少定位信息就询问，禁止猜测坐标。只用一个 desktop-mouse 围栏代码块，内容为 JSON 数组，最多 10 步。
+各步用 kind 和 at:[x,y]。kind 可用 move、click、double、triple、hold、drag、scroll、wait。
+按键动作写 button（0 左、1 右、2 中、3 后退、4 前进）；hold 用 duration（250–5000 毫秒）；
+drag 写 to:[x,y]，可用 via:[[x,y],...] 指定途中点；scroll 用 direction（up/down/left/right）和 steps（1–20）。
+wait 只写 kind 和 duration（100–3000 毫秒）。本机由用户确认后执行。"""
 
 
 class ConfiguredChat:
@@ -86,9 +93,14 @@ class ConfiguredChat:
                     "conversation": row["conversation_id"],
                 },
             ).scalar_one_or_none()
-            profile = resolve_model_binding(connection, character, "main") if managed else None
+            desktop = (row["channel_id"], row["conversation_id"]) == (
+                FIXTURE_DESKTOP,
+                FIXTURE_DESKTOP_PRIVATE,
+            )
+            if not managed and not desktop:
+                return None
             cue = (row["memory_binding"] or {}).get("cue")
-            if not profile or not cue:
+            if not cue:
                 return None
             raw = connection.execute(
                 text("""
@@ -104,6 +116,12 @@ class ConfiguredChat:
             ).scalar_one_or_none()
             if not raw or not raw.strip():
                 return None
+            mouse_task = desktop and raw.startswith("/鼠标 ")
+            if not managed and not mouse_task:
+                return None
+            profile = resolve_model_binding(connection, character, "main")
+            if not profile:
+                return None
             mode = tx.state["mode"]
             input_budget = min(4200, POLICIES[mode].context_limit * 2)
             persona_limit = input_budget // 3
@@ -112,7 +130,7 @@ class ConfiguredChat:
                 connection, character, self.fallback_persona
             )
             persona = current_persona.chat_context(
-                "private" if managed == "private" else "group",
+                "private" if managed == "private" or desktop else "group",
                 persona_limit - (len(skill.encode()) + 2 if skill else 0),
             )
             if skill:
@@ -121,6 +139,10 @@ class ConfiguredChat:
                 attach_room_evidence(tx, utf8_prefix(raw, input_budget // 2)),
                 input_budget - len(persona.encode()),
             )
+            if mouse_task:
+                persona = "\n\n".join(
+                    part for part in (persona, DESKTOP_MOUSE_INSTRUCTIONS) if part
+                )
             try:
                 secret = self.cipher.decrypt(profile["key_ciphertext"]).decode()
             except InvalidToken:

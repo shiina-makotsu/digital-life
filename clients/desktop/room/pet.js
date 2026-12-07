@@ -5,6 +5,24 @@ const desktopNightStep = 80
 const desktopFrameClips = new Map([
   ['desktop_walk', {asset:'pet-walk.webp', grid:[8, 3], frames:22, stepMs:40, originalSize:[256, 256]}],
 ])
+const desktopInteractionFrames = {
+  desktop_look_left: [0, 580],
+  desktop_look_right: [1, 580],
+  desktop_petted: [2, 550, 170],
+  desktop_startled: [3, 190, 340],
+  desktop_held: [4, 135, 600],
+  desktop_fall: [6, 350],
+  desktop_land: [7, 290],
+  desktop_peek: [1, 500],
+  desktop_reach_cursor: [8, 480],
+  desktop_icon_take: [8, 245, 275],
+  desktop_icon_bite: [10, 270],
+  desktop_icon_done: [11, 410],
+}
+for (const [clip, [first, ...frameDurations]] of Object.entries(desktopInteractionFrames)) {
+  desktopFrameClips.set(clip, {asset:'pet-interactions.webp', grid:[4, 3], originalSize:[256, 256],
+    first, frameDurations, once:true})
+}
 for (const outfit of ['pajamas', 'underwear']) {
   const base = {asset:`pet-nightwear-${outfit}.webp`, grid:[8, 10], originalSize:[256, 256]}
   desktopFrameClips.set(`${outfit}_idle`, {...base, first:0, frames:4, frameDurations:[1300, 120, 120, 600]})
@@ -453,7 +471,10 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
   }
 
   function preload(...names) {
-    for (const name of names) void load((smoothPetClips[name] || petClips.get(name)).asset)
+    for (const name of names) {
+      const clip = smoothPetClips[name] || petClips.get(name) || desktopFrameClips.get(name)
+      if (clip) void load(clip.asset)
+    }
   }
 
   return { select, setFrame, setPaused, setProps, setRoomLayout, preload }

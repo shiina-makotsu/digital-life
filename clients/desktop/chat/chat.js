@@ -3,6 +3,7 @@ const messages = document.querySelector('#messages')
 const status = document.querySelector('#chat-status')
 const draft = document.querySelector('#draft')
 const submit = document.querySelector('#submit')
+const mouseTask = document.querySelector('#mouse-task')
 const transcript = new Map()
 let outgoing
 let sending = false
@@ -10,6 +11,12 @@ let receiving = false
 let denied = false
 
 document.querySelector('#close').addEventListener('click', () => void bridge.close())
+mouseTask.addEventListener('click', () => {
+  if (!draft.value.startsWith('/鼠标 ')) draft.value = '/鼠标 ' + draft.value
+  status.textContent = '描述动作和目标坐标，也可以粘贴鼠标步骤。'
+  draft.focus()
+})
+void bridge.mouseProgramsAvailable().then(available => { mouseTask.hidden = !available }).catch(() => {})
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !event.isComposing) void bridge.close()
 })
@@ -28,6 +35,23 @@ function record(message, sender) {
   const label = document.createElement('small')
   label.textContent = sender === 'self' ? '我' : 'Makotsu'
   bubble.append(label, document.createTextNode(message.text))
+  if (message.mouseProgram) {
+    const button = document.createElement('button')
+    button.className = 'mouse-program'
+    button.textContent = '查看并执行'
+    button.addEventListener('click', async () => {
+      button.disabled = true
+      const result = await bridge.reviewMouseProgram(message.mouseProgram).catch(() => null)
+      button.disabled = Boolean(result?.done || result?.ran)
+      if (result?.done) button.textContent = '已执行'
+      else if (!result?.cancelled) {
+        status.textContent = result?.error === 'mouse_permission_required' ? '请在鼠标操作中授予系统控制权限。'
+          : result?.error === 'mouse_invalid' ? '鼠标步骤或坐标已失效。'
+          : '鼠标操作已停止。'
+      }
+    })
+    bubble.append(button)
+  }
   messages.append(bubble)
   transcript.set(message.id, bubble)
   if (transcript.size > 50) {
@@ -66,10 +90,10 @@ document.querySelector('#composer').addEventListener('submit', async (event) => 
     const result = await bridge.send(outgoing)
     if (denied) return
     if (result.error) return report(result.error)
-    record(outgoing, 'self')
+    record({...outgoing, ...result.value}, 'self')
     outgoing = undefined
     draft.value = ''
-    status.textContent = '已进入收件箱。'
+    status.textContent = result.value?.mouseProgram ? '鼠标步骤已就绪。' : '已进入收件箱。'
   } catch {
     if (!denied) report('unavailable')
   } finally {

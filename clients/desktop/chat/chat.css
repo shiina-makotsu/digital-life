@@ -3,6 +3,8 @@ body { margin: 0; padding: 0; height: 100vh; }
 .chat { display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; height: 100%; padding: 12px; gap: 8px; }
 .chat header { margin: 0; padding: 0 2px 8px; border-bottom: 1px solid #e1d9ea; -webkit-app-region: drag; }
 .chat h1 { margin: 0; font-size: 16px; font-weight: 650; }
+.chat-controls { display: flex; align-items: center; gap: 6px; -webkit-app-region: no-drag; }
+#mouse-task, .mouse-program { padding: 3px 7px; font-size: 11px; }
 #close { padding: 0; width: 28px; height: 28px; border-color: transparent; border-radius: 7px; background: transparent; font-size: 19px; }
 #close:hover { background: #e8e0f0; }
 #messages { min-height: 0; padding: 3px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
@@ -10,6 +12,7 @@ body { margin: 0; padding: 0; height: 100vh; }
 .message[data-sender='self'] { align-self: flex-end; background: #e7e8fa; }
 .message[data-sender='makotsu'] { align-self: flex-start; }
 .message small { display: block; margin-bottom: 2px; font-size: 11px; color: #655779; }
+.mouse-program { display: block; margin-top: 5px; }
 #chat-status { margin: 0 3px; color: #655779; font-size: 11px; line-height: 1.35; }
 #chat-status:empty { display: none; }
 #composer { display: flex; align-items: flex-end; gap: 8px; }

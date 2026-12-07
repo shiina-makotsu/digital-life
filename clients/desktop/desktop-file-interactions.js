@@ -6,19 +6,21 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { DesktopFiles, petBesideIcon } from './desktop-files.js'
 import { DesktopFilePermits } from './desktop-file-permits.js'
 import { portableMove, windowsFiles } from './desktop-files-native.js'
-import { containsPoint, mouseRequest, nearPoint, runMouseGesture } from './desktop-mouse.js'
+import { containsPoint, mouseProgram, mouseRequest, nearPoint, runMouseGesture } from './desktop-mouse.js'
 import { mouseExecutable, mousePlatform, openMouseBridge } from './desktop-mouse-native.js'
 
 const motionNames = {open: '打开', run: '运行', trash: '吃掉', place: '拖动', move: '拖动'}
 const knownFileErrors = /^(desktop|mouse)_[a-z_]+$/
 
-export async function startDesktopFileInteractions({roomPath, petWindow, available, signal}) {
+export async function startDesktopFileInteractions({roomPath, petWindow, available, signal, offerSnack}) {
   const native = process.platform === 'win32'
     ? windowsFiles(fileURLToPath(new URL('./DesktopFilesBridge.exe', import.meta.url)), screen)
     : {moveFile: portableMove(process.platform)}
   const mouseUnavailable = mousePlatform()
   const helper = mouseExecutable(join(dirname(roomPath), '..', '..'), dirname(fileURLToPath(import.meta.url)))
-  const catalog = new DesktopFiles(app.getPath('desktop'), {shell, ...native})
+  const desktopRoot = app.getPath('desktop')
+  const catalog = new DesktopFiles(desktopRoot, {shell, ...native})
+  const observer = native.layout ? new DesktopFiles(desktopRoot, {shell, ...native}) : null
   const local = app.getPath('userData')
   const permits = new DesktopFilePermits(join(local, 'desktop-files.json'))
   let permissionError
@@ -32,6 +34,7 @@ export async function startDesktopFileInteractions({roomPath, petWindow, availab
   const preferences = {preload: join(dirname(actionPage), 'preload.cjs'),
     sandbox: true, contextIsolation: true, nodeIntegration: false}
   const pickerWindows = new Set()
+  const mousePlans = new Map()
   let pane
   let pickResolve
   let working
@@ -150,7 +153,8 @@ export async function startDesktopFileInteractions({roomPath, petWindow, availab
   }
 
   function motionDuration(clip) {
-    return {wave: 850, pick_up: 860, eating: 980, adjust_coat: 700}[clip]
+    return {wave: 850, pick_up: 860, adjust_coat: 700,
+      desktop_icon_take: 520, desktop_icon_bite: 270, desktop_icon_done: 410}[clip]
   }
 
   async function gesture(clip, text, sign, carrying = false) {
@@ -180,9 +184,69 @@ export async function startDesktopFileInteractions({roomPath, petWindow, availab
     if (!seen && available()) show()
   }
 
+  async function nearby(bounds) {
+    if (!observer || busy || pane?.isVisible() || !available()) return null
+    await observer.list()
+    const match = observer.nearest({x:bounds.x + bounds.width / 2, y:bounds.y + bounds.height * .82},
+      {min: 110, max: 370})
+    if (!match) return null
+    const point = await observer.position(await observer.item(match.id))
+    if (!point || !inDesktop(point)) return null
+    return {name:match.name, position:petBesideIcon(bounds, screen.getDisplayNearestPoint(point).workArea, point)}
+  }
+
+  async function eatIcon() {
+    if (!available() || busy) return
+    if (sleeping()) { publish(null, '等我醒了再给我吧……'); return }
+    try {
+      const shown = await exclusive(async sign => {
+        const {usesDesktopIcons} = await catalog.list()
+        if (!usesDesktopIcons) return false
+        const point = await waitForPoint('eat-icon')
+        assertReady(sign)
+        const match = catalog.nearest(point, {max: 46})
+        if (!match) throw new Error('desktop_icon_unavailable')
+        const current = await catalog.position(await catalog.item(match.id))
+        if (!current || !nearPoint(current, point, 46)) throw new Error('desktop_icon_unavailable')
+        await perform({kind:'trash', id:match.id}, sign)
+        return true
+      })
+      if (!shown) show()
+    } catch (error) {
+      if (fileError(error) !== 'desktop_cancelled') publish(null, '图标操作未完成，请在桌面物件里重新选择。')
+    }
+  }
+
+  async function feed() {
+    if (!offerSnack || busy || !available()) return
+    if (!isAwake()) { publish(null, '唔……'); return }
+    if (latest.snapshot.activity?.status === 'running') {
+      publish(null, '等我做完手头的事。')
+      return
+    }
+    try {
+      await exclusive(async sign => {
+        for (const clip of ['desktop_icon_take', 'desktop_icon_bite']) {
+          assertReady(sign)
+          publish(clip, '', {carrying:true, snack:true, origin:{x:32, y:49}})
+          await delay(motionDuration(clip), undefined, {signal:sign})
+        }
+        assertReady(sign)
+        const result = await offerSnack(sign)
+        if (sign.aborted) return
+        publish('desktop_icon_done', result.accepted ? '谢谢。' : '我吃饱了。')
+        await delay(motionDuration('desktop_icon_done'), undefined, {signal:sign})
+        publish(null, result.accepted ? '谢谢。' : '我吃饱了。')
+      })
+    } catch (error) {
+      if (error.name !== 'AbortError') publish(null, '这次没能收下。')
+    }
+  }
+
   async function perform(request, sign, automatic = false) {
-    assertReady(sign)
+    const pet = assertReady(sign)
     if (!Object.hasOwn(motionNames, request.kind)) throw new Error('desktop_action_unsupported')
+    if (request.kind === 'trash' && sleeping()) throw new Error('desktop_sleeping')
     const item = await catalog.item(request.id)
     const target = request.kind === 'move' ? await catalog.item(request.targetId) : null
     if (target && (target.view.kind !== 'directory' || target.path === item.path)) {
@@ -191,7 +255,7 @@ export async function startDesktopFileInteractions({roomPath, petWindow, availab
     if (!automatic && (request.kind === 'trash' || request.kind === 'run'
       || (request.kind === 'open' && item.view.kind === 'program'))) {
       const verb = request.kind === 'trash' ? '送入回收站' : request.kind === 'open' ? '打开程序或快捷方式' : '运行程序'
-      const choice = await dialog.showMessageBox(pane, {
+      const choice = await dialog.showMessageBox(pane?.isVisible() ? pane : pet, {
         type:'question', message:`让 Makotsu ${verb}？`,
         detail: item.view.name, buttons:['取消', '继续'], defaultId:0, cancelId:0,
       })
@@ -206,8 +270,21 @@ export async function startDesktopFileInteractions({roomPath, petWindow, availab
       : target ? await catalog.position(target) ?? (automatic ? null : await waitForPoint('destination')) : null
     await toPoint(source, '走向 · ' + name, sign)
     if (request.kind === 'trash') {
-      await gesture('pick_up', '捡起 · ' + name, sign, true)
-      await gesture('eating', label, sign, true)
+      const bounds = pet.getBounds()
+      const graphic = await app.getFileIcon(item.path, {size:'normal'}).catch(() => null)
+      const icon = graphic?.isEmpty() === false ? graphic.toDataURL() : undefined
+      const left = source?.x > bounds.x + bounds.width / 2
+      const origin = source ? {
+        x: Math.max(5, Math.min(95, (source.x - bounds.x) / bounds.width * 100)),
+        y: Math.max(10, Math.min(90, (source.y - bounds.y) / bounds.height * 100)),
+      } : undefined
+      const displayIcon = {carrying:true, icon, origin, left}
+      assertReady(sign)
+      publish('desktop_icon_take', '', displayIcon)
+      await delay(motionDuration('desktop_icon_take'), undefined, {signal:sign})
+      assertReady(sign)
+      publish('desktop_icon_bite', '', displayIcon)
+      await delay(motionDuration('desktop_icon_bite'), undefined, {signal:sign})
     } else if (request.kind === 'place' || request.kind === 'move') {
       await gesture('pick_up', '拿起 · ' + name, sign, true)
       await toPoint(destination, label, sign, true)
@@ -216,6 +293,7 @@ export async function startDesktopFileInteractions({roomPath, petWindow, availab
       await gesture('wave', label, sign)
     }
     assertReady(sign)
+    if (request.kind === 'trash' && sleeping()) throw new Error('desktop_sleeping')
     if (automatic) {
       if (!isAwake()) throw new Error('desktop_cancelled')
       await permits.consume(request.grantId)
@@ -223,9 +301,11 @@ export async function startDesktopFileInteractions({roomPath, petWindow, availab
     }
     const receipt = await catalog.execute({...request, point: destination})
     const result = {...receipt, source: automatic ? 'autonomous' : 'manual'}
+    if (request.kind === 'trash') publish('desktop_icon_done', '')
     if (!permissionError) {
       try { await permits.record(result) } catch { publish(null, '操作已完成，记录未能保存'); return }
     }
+    if (request.kind === 'trash') await delay(motionDuration('desktop_icon_done'), undefined, {signal:sign}).catch(() => {})
     publish(null, request.kind === 'trash' ? '已进回收站 · ' + name
       : request.kind === 'open' || request.kind === 'run' ? '已交给系统 · ' + name : '已放好 · ' + name)
   }
@@ -255,41 +335,44 @@ export async function startDesktopFileInteractions({roomPath, petWindow, availab
     return screen.getAllDisplays().some(display => containsPoint(display.bounds, point))
   }
 
-  async function useMouse(input, sign) {
+  async function withMouse(sign, run) {
     if (mouseUnavailable) throw new Error(mouseUnavailable)
-    const request = mouseRequest(input)
     if (!globalShortcut.register('Escape', () => { working?.abort(); finishPick(null) })) {
       throw new Error('mouse_shortcut_unavailable')
     }
     let mouse
-    let observingDisplays = false
     const cancelOnDisplayChange = () => { working?.abort(); finishPick(null) }
     try {
       mouse = await openMouseBridge(helper)
       assertReady(sign)
-      pane.hide()
-      const source = await selectMousePoint(request.kind === 'drag' ? 'mouse-start' : 'mouse-target', request.aim)
-      assertReady(sign)
-      const target = request.kind === 'drag' ? await selectMousePoint('mouse-drop', request.aim) : null
-      assertReady(sign)
-      if (!inDesktop(source) || (target && !inDesktop(target))) throw new Error('mouse_invalid')
-      if (target && nearPoint(source, target, 4)) throw new Error('mouse_same_point')
+      for (const event of ['display-removed', 'display-metrics-changed']) screen.on(event, cancelOnDisplayChange)
+      return await run(mouse)
+    } finally {
+      for (const event of ['display-removed', 'display-metrics-changed']) screen.removeListener(event, cancelOnDisplayChange)
+      globalShortcut.unregister('Escape')
+      await mouse?.close()
+    }
+  }
 
-      let expected = target || source
+  async function driveMouse(steps, mouse, sign, expected, label) {
+    const convert = point => process.platform === 'darwin' ? point : screen.dipToScreenPoint(point)
+    for (const request of steps) {
+      const {source, target, via = []} = request
       const guard = () => {
         assertReady(sign)
         if (!nearPoint(expected, screen.getCursorScreenPoint())) throw new Error('mouse_cursor_moved')
       }
-      const convert = point => process.platform === 'darwin' ? point : screen.dipToScreenPoint(point)
-      for (const event of ['display-removed', 'display-metrics-changed']) screen.on(event, cancelOnDisplayChange)
-      observingDisplays = true
-      // 取点层销毁后，给系统把输入焦点交还给下方窗口的时间。
-      if (request.aim === 'screen') await delay(140, undefined, {signal: sign})
-      await toPoint(source, request.label + ' · Esc 停止', sign, false, guard)
+      guard()
+      if (request.kind !== 'wait') {
+        if (![source, ...(target ? [target, ...via] : [])].every(inDesktop)) throw new Error('mouse_invalid')
+        await toPoint(source, request.label + ' · Esc 停止', sign, false, guard)
+      }
       guard()
       if ((await mouse.state()).busy) throw new Error('mouse_button_busy')
-      publish(request.kind === 'drag' ? 'walk' : 'wave', request.label + ' · Esc 停止',
-        {left: (target?.x ?? source.x) < source.x, clicking: !['move', 'drag'].includes(request.kind)})
+      const travelling = request.kind === 'drag'
+      publish(travelling ? 'walk' : request.kind === 'wait' ? null : 'wave',
+        (request.label || '等待') + ' · Esc 停止', {persistent:true,
+          left:travelling && target.x < source.x, clicking:!['move','drag','wait'].includes(request.kind)})
       await runMouseGesture(request, source, target, {
         guard, signal: sign, down: mouse.down, up: mouse.up, scroll: mouse.scroll,
         move: async point => {
@@ -312,18 +395,73 @@ export async function startDesktopFileInteractions({roomPath, petWindow, availab
           pet.setPosition(position.x, position.y)
         },
       })
-      if (!permissionError) {
-        await permits.record({kind: 'mouse', name: request.label, source: 'manual',
-          at: new Date().toISOString()}).catch(() => {})
-      }
-      publish(null, '已发送鼠标操作')
-    } finally {
-      if (observingDisplays) {
-        for (const event of ['display-removed', 'display-metrics-changed'])
-          screen.removeListener(event, cancelOnDisplayChange)
-      }
-      globalShortcut.unregister('Escape')
-      await mouse?.close()
+    }
+    if (!permissionError) {
+      await permits.record({kind:'mouse', name:label, source:'manual', at:new Date().toISOString()}).catch(() => {})
+    }
+    publish(null, '已发送鼠标操作')
+  }
+
+  async function useMouse(input, sign) {
+    const request = mouseRequest(input)
+    await withMouse(sign, async mouse => {
+      pane.hide()
+      const source = await selectMousePoint(request.kind === 'drag' ? 'mouse-start' : 'mouse-target', request.aim)
+      assertReady(sign)
+      const target = request.kind === 'drag' ? await selectMousePoint('mouse-drop', request.aim) : null
+      assertReady(sign)
+      if (target && nearPoint(source, target, 4)) throw new Error('mouse_same_point')
+      // 取点层销毁后，给系统把输入焦点交还给下方窗口的时间。
+      if (request.aim === 'screen') await delay(140, undefined, {signal:sign})
+      await driveMouse([{...request, source, target}], mouse, sign, target || source, request.label)
+    })
+  }
+
+  function stageMouseProgram(id, script) {
+    if (mouseUnavailable || typeof id !== 'string' || !/^[a-z0-9-]{1,128}$/i.test(id)) return false
+    try {
+      if (mousePlans.has(id)) return Boolean(mousePlans.get(id))
+      mousePlans.set(id, mouseProgram(script))
+    } catch { return false }
+    if (mousePlans.size > 24) mousePlans.delete(mousePlans.keys().next().value)
+    return true
+  }
+
+  async function reviewMouseProgram(id, chat) {
+    const steps = mousePlans.get(id)
+    if (!steps) return {error:'mouse_invalid'}
+    const point = ({x, y}) => `(${x}, ${y})`
+    const detail = steps.map(step => {
+      if (step.kind === 'wait') return `等 ${step.duration} 毫秒`
+      const suffix = step.kind === 'scroll' ? ` · 纵向 ${step.y} 格，横向 ${step.x} 格`
+        : step.kind === 'hold' ? ` · ${step.duration} 毫秒` : ''
+      const route = [step.source, ...(step.via ?? []), ...(step.target ? [step.target] : [])].map(point)
+      return step.label + ' ' + route.join(' → ') + suffix
+    }).join('\n')
+    try {
+      return await exclusive(async sign => {
+        assertReady(sign)
+        const {response} = await dialog.showMessageBox(chat, {
+          type:'question', message:'执行这些鼠标步骤？', detail: detail + '\n\n按 Esc 停止。',
+          buttons:['取消','执行'], defaultId:0, cancelId:0,
+        })
+        if (response !== 1) return {cancelled:true}
+        assertReady(sign)
+        const points = steps.flatMap(step => [step.source, step.target, ...(step.via ?? [])].filter(Boolean))
+        if (!points.every(inDesktop)) throw new Error('mouse_invalid')
+        await withMouse(sign, async mouse => {
+          mousePlans.set(id, null)
+          const expected = screen.getCursorScreenPoint()
+          chat.hide()
+          pane?.hide()
+          await delay(140, undefined, {signal:sign})
+          await driveMouse(steps, mouse, sign, expected, `鼠标编排 · ${steps.length} 步`)
+        })
+        return {done:true}
+      })
+    } catch (error) {
+      publish(null, '鼠标操作已停止')
+      return {error:fileError(error), ran:!mousePlans.get(id)}
     }
   }
 
@@ -416,6 +554,10 @@ export async function startDesktopFileInteractions({roomPath, petWindow, availab
       && latest.snapshot?.runtime_status === 'running' && latest.snapshot.sleep_phase === 'awake'
   }
 
+  function sleeping() {
+    return ['sleeping', 'forced_sleep'].includes(latest?.snapshot?.sleep_phase)
+  }
+
   function observe(value) {
     latest = value
     if (!permits.canPropose || busy || pending || pane?.isVisible() || !isAwake() || !available()
@@ -450,5 +592,6 @@ export async function startDesktopFileInteractions({roomPath, petWindow, availab
     clearInterval(monitor)
     if (pane && !pane.isDestroyed()) pane.destroy()
   }, {once: true})
-  return {show, lookNearby, observe, cancel, busy: () => busy}
+  return {show, lookNearby, eatIcon, feed, nearby, observe, cancel, stageMouseProgram, reviewMouseProgram,
+    mouseProgramsAvailable: !mouseUnavailable, busy: () => busy, panelOpen: () => pane?.isVisible()}
 }

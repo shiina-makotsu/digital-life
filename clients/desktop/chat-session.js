@@ -12,13 +12,13 @@ export function createFixtureChat(environment, signal, fetchApi = fetch) {
   let pending
   let receiving = false
 
-  async function request(path, body) {
+  async function request(path, body, signalOverride = signal) {
     let response
     try {
       response = await fetchApi(`${config.endpoint}${path}`, {
         method: 'POST', redirect: 'error', cache: 'no-store',
         headers: { Authorization: `Bearer ${config.token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(body), signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]),
+        body: JSON.stringify(body), signal: AbortSignal.any([signal, signalOverride, AbortSignal.timeout(4000)]),
       })
     } catch {
       throw new Error('unavailable')
@@ -91,5 +91,5 @@ export function createFixtureChat(environment, signal, fetchApi = fetch) {
     }
   }
 
-  return { send, receive, acknowledge }
+  return {send, receive, acknowledge, offerSnack: sign => request('/life/desktop-snack', {}, sign)}
 }

@@ -407,10 +407,25 @@ if (!app.requestSingleInstanceLock()) {
     action('room:chat-available', () => Boolean(fixtureChat))
     action('room:open-chat', () => showSurface('chat'))
     if (fixtureChat) {
-      chatAction('chat:send', fixtureChat.send)
-      chatAction('chat:receive', fixtureChat.receive)
+      action('chat:mouse-programs', () => fileInteractions?.mouseProgramsAvailable === true, true)
+      chatAction('chat:send', async message => {
+        const program = /^\/鼠标\s+(\[[\s\S]*)$/u.exec(message?.text?.trim() || '')
+        if (program) {
+          if (!fileInteractions?.stageMouseProgram(message.id, program[1])) throw new Error('invalid')
+          return {mouseProgram:message.id}
+        }
+        return fixtureChat.send(message)
+      })
+      chatAction('chat:receive', async () => {
+        const reply = await fixtureChat.receive()
+        const program = reply && /(?:^|\n)```desktop-mouse[ \t]*\r?\n([\s\S]+?)\r?\n```(?=\s|$)/u.exec(reply.text)
+        if (!program || !fileInteractions?.stageMouseProgram(reply.id, program[1])) return reply
+        const text = reply.text.replace(program[0], '').trim()
+        return {...reply, text, mouseProgram:reply.id}
+      })
       chatAction('chat:acknowledge', fixtureChat.acknowledge)
       action('chat:close', (_, surface, window) => { if (surface === 'chat') window.hide() }, true)
+      action('chat:mouse-program', (id, _, window) => fileInteractions?.reviewMouseProgram(id, window), true)
     }
     screen.on('display-removed', () => {
       const pet = windows.get(legacy ? 'pet' : 'desktop')
@@ -433,7 +448,7 @@ if (!app.requestSingleInstanceLock()) {
         const { startDesktopPet } = await loadPlugin('desktop-pet')
         const { startDesktopFileInteractions } = await loadPlugin('desktop-file-interactions')
         fileInteractions = await startDesktopFileInteractions({
-          roomPath, petWindow: () => windows.get('desktop'), signal: stop.signal,
+          roomPath, petWindow: () => windows.get('desktop'), signal: stop.signal, offerSnack: fixtureChat?.offerSnack,
           available: () => {
             const projection = projectionFor('desktop')
             return !locked && projection.connection === 'connected' && projection.snapshot?.environment === 'desktop'
@@ -441,11 +456,21 @@ if (!app.requestSingleInstanceLock()) {
         })
         pointerTimer = startDesktopPet({ action, windows, roomPath,
           isLocked: () => locked || fileInteractions.busy(), isClickThrough: () => clickThrough,
+          canRoam: () => {
+            const {connection, snapshot} = projectionFor('desktop')
+            return connection === 'connected' && snapshot?.environment === 'desktop'
+              && snapshot.runtime_status === 'running' && snapshot.sleep_phase === 'awake'
+              && snapshot.activity?.status !== 'running' && !fileInteractions.panelOpen()
+              && !windows.get('chat')?.isVisible()
+          },
+          nearby: fileInteractions.nearby,
           menuItems: () => [
             {label: '打招呼', click: () => windows.get('desktop')?.webContents.send('room:pet-greeting')},
+            ...(fixtureChat ? [{label:'递点吃的', click: () => void fileInteractions.feed()}] : []),
             ...(fixtureChat ? [{label: '聊天…', click: () => showSurface('chat')}] : []),
             {type: 'separator'},
             {label: '看看附近的桌面物件', click: () => void fileInteractions.lookNearby()},
+            {label: '吃掉桌面图标…', click: () => void fileInteractions.eatIcon()},
             {label: '桌面物件…', click: () => fileInteractions.show()},
             {label: '鼠标操作…', click: () => fileInteractions.show('mouse')},
             {type: 'separator'},

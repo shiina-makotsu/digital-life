@@ -11,7 +11,13 @@
 </head>
 <body>
   <main class="chat" aria-labelledby="chat-title">
-    <header><h1 id="chat-title">Makotsu</h1><button type="button" id="close" aria-label="关闭对话">×</button></header>
+    <header>
+      <h1 id="chat-title">Makotsu</h1>
+      <div class="chat-controls">
+        <button type="button" id="mouse-task" title="请 Makotsu 编排鼠标动作" hidden>鼠标任务</button>
+        <button type="button" id="close" aria-label="关闭对话">×</button>
+      </div>
+    </header>
     <section id="messages" role="log" aria-label="聊天记录" tabindex="0"></section>
     <p id="chat-status" role="status"></p>
     <form id="composer">

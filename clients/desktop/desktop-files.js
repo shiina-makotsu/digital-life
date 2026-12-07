@@ -111,13 +111,13 @@ export class DesktopFiles {
     return item
   }
 
-  nearest(point) {
+  nearest(point, {min = 0, max = Infinity} = {}) {
     let match
-    let distance = Infinity
+    let distance = max
     for (const item of this.#items.values()) {
       if (!item.point) continue
       const length = Math.hypot(item.point.x - point.x, item.point.y - point.y)
-      if (length < distance) {
+      if (length >= min && length < distance) {
         match = item.view
         distance = length
       }

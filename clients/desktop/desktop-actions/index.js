@@ -6,6 +6,7 @@ const kinds = {program: '程序', directory: '目录', file: '文件'}
 const messages = {
   desktop_busy: 'Makotsu 正在执行另一项桌面操作。', desktop_item_changed: '文件已变化，请刷新再选择。',
   desktop_unavailable: '桌宠暂停或当前不可见。', desktop_icon_unavailable: '图标已移走，请刷新。',
+  desktop_sleeping: 'Makotsu 睡着了，醒来后再递给她。',
   desktop_open_failed: '系统未能打开文件。', desktop_run_failed: '系统未能启动程序。',
   desktop_trash_failed: '系统未能将文件放进回收站。', desktop_auto_arrange: '桌面正在自动排列图标。',
   desktop_move_conflict: '目标目录已有同名文件，原文件没有移动。',
@@ -27,6 +28,7 @@ if (options.get('view') === 'pick') {
   pick.hidden = false
   const prompts = {
     source: '点一下目标图标旁边，让 Makotsu 走过去。Esc 取消。',
+    'eat-icon': '点一下要喂给 Makotsu 的桌面图标。Esc 取消。',
     destination: '点一下要放置图标的位置。Esc 取消。',
     'mouse-target': '点一下鼠标目标。Esc 取消。',
     'mouse-start': '点一下拖拽起点。Esc 取消。',

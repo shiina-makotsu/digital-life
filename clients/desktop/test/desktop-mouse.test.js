@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { containsPoint, mouseRequest, runMouseGesture } from '../desktop-mouse.js'
+import { containsPoint, mouseProgram, mouseRequest, runMouseGesture } from '../desktop-mouse.js'
 import { mousePlatform } from '../desktop-mouse-native.js'
 
 const origin = {x: -120, y: 420}
@@ -48,4 +48,20 @@ test('drag sends system motion while held and drops at the exact second point', 
   await runMouseGesture(mouseRequest({kind: 'drag', aim: 'screen', button: 1}), origin, destination, port)
   assert.deepEqual(port.events.slice(0, 2), [['move', origin], ['down', 1, 1]])
   assert.deepEqual(port.events.slice(-3), [['move', destination], ['slide', destination], ['up']])
+})
+
+test('程序拖拽经过指定弯道并且只按下、松开各一次', async () => {
+  const [drag, wait] = mouseProgram(JSON.stringify([
+    {kind:'drag', button:0, at:[-120,420], via:[[60,260]], to:[320,450]},
+    {kind:'wait', duration:200},
+  ]))
+  const port = fakeMouse()
+  await runMouseGesture(drag, drag.source, drag.target, port)
+  await runMouseGesture(wait, undefined, undefined, port)
+  assert.equal(port.events.filter(event => event[0] === 'down').length, 1)
+  assert.equal(port.events.filter(event => event[0] === 'up').length, 1)
+  assert(port.events.some(([kind, point]) => kind === 'move' && point.x === 60 && point.y === 260))
+  assert.deepEqual(port.events.at(-3), ['move', destination])
+  assert.throws(() => mouseProgram('process.exit()'), /mouse_invalid/)
+  assert.throws(() => mouseProgram('[{"kind":"click","at":[10,20],"button":6}]'), /mouse_invalid/)
 })

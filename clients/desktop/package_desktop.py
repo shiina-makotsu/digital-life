@@ -23,6 +23,7 @@ ENTRY_FILES = (
 PLUGINS = {
     "desktop": (
         "desktop-pet.js",
+        "desktop-pet-motion.js",
         "desktop-files.js",
         "desktop-file-permits.js",
         "desktop-file-interactions.js",

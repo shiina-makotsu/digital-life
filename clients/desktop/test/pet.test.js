@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import vm from 'node:vm'
+import { petPosition, petRelease, petTravel, pickupDelay, pickupDistance } from '../desktop-pet-motion.js'
 
 const source = readFileSync(new URL('../room/pet.js', import.meta.url), 'utf8')
 const smooth = readFileSync(new URL('../room/motion-frames.js', import.meta.url), 'utf8')
@@ -23,35 +24,71 @@ test('桌宠夜间使用天气选中的服装，起床后才换回日常帧', ()
   assert.equal(pet.desktopNightClip(cold, 0, true).clip, 'pajamas_rest')
 })
 
-test('桌宠拖出窗口后继续跟随全局光标，跨屏松手保留位置', () => {
+test('桌宠跟随全局光标跨屏，按住时悬空，松手后落地', () => {
   const handlers = new Map()
+  const motions = []
+  const bounds = {x:-1200,y:0,width:1200,height:900}
+  const display = {id:1, bounds, workArea:bounds}
   let cursor = {x:150,y:200}
+  let now = 0
   let position = [100, 170]
   let ignored
   let poll
-  const window = {isVisible:()=>true, getPosition:()=>position,
+  const window = {isVisible:()=>true, isDestroyed:()=>false, getPosition:()=>position,
     setPosition:(x,y)=>{position=[x,y]}, setIgnoreMouseEvents:value=>{ignored=value},
+    webContents:{send:(name, value)=>{ if (name === 'room:pet-motion') motions.push(value.clip) }},
     getBounds:()=>({x:position[0],y:position[1],width:240,height:240})}
   const desktop = readFileSync(new URL('../desktop-pet.js', import.meta.url), 'utf8')
     .replace(/^import .+\r?\n/gm, '').replace('export function', 'function')
   const start = vm.runInNewContext(`${desktop}\nstartDesktopPet`, {
     screen:{getCursorScreenPoint:()=>cursor,
-      getDisplayNearestPoint:()=>({workArea:{x:-1200,y:0,width:1200,height:900}})},
+      getDisplayNearestPoint:()=>display, getAllDisplays:()=>[display]},
+    performance:{now:()=>now}, petPosition, petRelease, petTravel, pickupDelay, pickupDistance,
     setInterval:tick=>{poll=tick},
   })
   start({action:(key,fn)=>handlers.set(key,fn), windows:new Map([['desktop',window]]),
     isLocked:()=>false, isClickThrough:()=>false})
   const send = (name,input) => handlers.get('room:'+name)(input,'desktop',window)
-  assert.equal(send('begin-pet-drag'), true)
+  assert.equal(send('begin-pet-drag',{x:50,y:30}), true)
   cursor = {x:-600,y:415}
   send('hit-test',false)
   assert.equal(ignored, false)
   poll()
   assert.deepEqual(position, [-650,385])
+  assert.deepEqual(motions, ['desktop_held'])
   assert.equal(send('end-pet-drag',true), true)
   assert.deepEqual(position, [-650,385])
-  assert.equal(send('begin-pet-drag'), true)
+  now = 150
+  poll()
+  assert.ok(position[1] > 385 && position[1] < 471)
+  now = 400
+  poll()
+  assert.deepEqual(position, [-650,471])
+  assert.deepEqual(motions, ['desktop_held','desktop_fall','desktop_land'])
+  now = 800
+  poll()
+  cursor = {x:-600,y:501}
+  assert.equal(send('begin-pet-drag',{x:50,y:30}), true)
   assert.equal(send('end-pet-drag',true), false)
+  assert.equal(send('begin-pet-drag',{x:50,y:30}), true)
+  now += pickupDelay
+  poll()
+  assert.equal(motions.at(-1), 'desktop_held')
+  assert.equal(send('end-pet-drag',true), true)
+  assert.equal(motions.at(-1), 'desktop_fall')
+  assert.equal(send('begin-pet-drag',{x:50,y:30}), true)
+  cursor = {x:-1192,y:506}
+  poll()
+  assert.equal(send('end-pet-drag',true), true)
+  now += 300
+  poll()
+  assert.deepEqual(position, [-1302,476])
+  assert.equal(motions.at(-1), 'desktop_peek')
+  cursor = {x:-1182,y:506}
+  assert.equal(send('begin-pet-drag',{x:120,y:30}), true)
+  assert.equal(send('end-pet-drag',true), false)
+  assert.deepEqual(position, [-1200,476])
+  assert.equal(motions.at(-1), null)
 })
 
 test('Makotsu defaults to the front-facing eight-frame idle', () => {
