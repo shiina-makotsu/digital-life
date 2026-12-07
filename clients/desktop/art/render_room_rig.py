@@ -6,8 +6,13 @@ import json
 from pathlib import Path
 
 import numpy as np
+from makotsu_parts import (
+    PROFILE_COAT_OPENING,
+    PROFILE_COAT_OVERLAP,
+    PROFILE_COAT_SEAM,
+    painted_parts,
+)
 from PIL import Image, ImageDraw
-from makotsu_parts import PROFILE_COAT_OPENING, PROFILE_COAT_OVERLAP, PROFILE_COAT_SEAM, painted_parts
 
 ROOM = Path(__file__).resolve().parents[1] / "room"
 OUT = ROOM / "assets" / "objects" / "rig-actor-parts.webp"
@@ -127,6 +132,7 @@ UPRIGHT = {
     ],
 }
 
+
 def polygon(points):
     result = Image.new("L", (TILE, TILE))
     ImageDraw.Draw(result).polygon(points, fill=255)
@@ -156,20 +162,70 @@ def wipe_head_parts(pieces):
     joined = Image.new("RGBA", (TILE, TILE))
     for name in ("head", "hair_left", "hair_right"):
         joined.alpha_composite(pieces[name])
-    moving = polygon([
-        (233, 17), (337, 17), (341, 35), (341, 79), (351, 122),
-        (362, 153), (372, 194), (421, 263), (419, 309), (401, 341),
-        (359, 341), (368, 308), (360, 271), (351, 234), (348, 193),
-        (345, 162), (342, 150), (336, 141), (329, 137), (321, 135),
-        (316, 136), (312, 144), (307, 153), (300, 157), (300, 143),
-        (302, 122), (293, 129), (285, 133), (277, 137), (267, 134),
-        (257, 129), (253, 126), (255, 140), (250, 151), (247, 159),
-        (245, 179), (238, 202), (229, 225), (212, 271), (212, 297), (186, 301),
-        (185, 250), (216, 221), (227, 197), (233, 181), (238, 165),
-        (239, 153), (239, 141), (238, 129), (235, 117), (231, 108),
-        (229, 99), (225, 89), (225, 80), (227, 72), (230, 64),
-        (234, 56), (238, 48), (241, 43), (245, 36),
-    ])
+    moving = polygon(
+        [
+            (233, 17),
+            (337, 17),
+            (341, 35),
+            (341, 79),
+            (351, 122),
+            (362, 153),
+            (372, 194),
+            (421, 263),
+            (419, 309),
+            (401, 341),
+            (359, 341),
+            (368, 308),
+            (360, 271),
+            (351, 234),
+            (348, 193),
+            (345, 162),
+            (342, 150),
+            (336, 141),
+            (329, 137),
+            (321, 135),
+            (316, 136),
+            (312, 144),
+            (307, 153),
+            (300, 157),
+            (300, 143),
+            (302, 122),
+            (293, 129),
+            (285, 133),
+            (277, 137),
+            (267, 134),
+            (257, 129),
+            (253, 126),
+            (255, 140),
+            (250, 151),
+            (247, 159),
+            (245, 179),
+            (238, 202),
+            (229, 225),
+            (212, 271),
+            (212, 297),
+            (186, 301),
+            (185, 250),
+            (216, 221),
+            (227, 197),
+            (233, 181),
+            (238, 165),
+            (239, 153),
+            (239, 141),
+            (238, 129),
+            (235, 117),
+            (231, 108),
+            (229, 99),
+            (225, 89),
+            (225, 80),
+            (227, 72),
+            (230, 64),
+            (234, 56),
+            (238, 48),
+            (241, 43),
+            (245, 36),
+        ]
+    )
     rgba = np.asarray(joined)
     return {
         "stand_wipe_face": (Image.fromarray(np.where(moving[:, :, None], rgba, 0)), (0, 0)),
@@ -194,8 +250,11 @@ def build():
     for name, (part, (ox, oy)) in images.items():
         bounds = (
             (0, 0, *part.size)
-            if "_coat_" in name or "_trouser_" in name or name.startswith("sleeve_")
-            or name == "dragon_tail" else part.getbbox()
+            if "_coat_" in name
+            or "_trouser_" in name
+            or name.startswith("sleeve_")
+            or name == "dragon_tail"
+            else part.getbbox()
         )
         cropped = part.crop(bounds)
         if x + cropped.width + 3 > width:
@@ -213,8 +272,14 @@ def build():
         manifest, indent=2
     )
     rows, columns = zip(*PROFILE_COAT_SEAM)
-    seam = json.dumps({"rows": rows, "columns": columns, "opening": PROFILE_COAT_OPENING,
-                       "overlapEnd": PROFILE_COAT_OPENING + PROFILE_COAT_OVERLAP})
+    seam = json.dumps(
+        {
+            "rows": rows,
+            "columns": columns,
+            "opening": PROFILE_COAT_OPENING,
+            "overlapEnd": PROFILE_COAT_OPENING + PROFILE_COAT_OVERLAP,
+        }
+    )
     return stream.getvalue(), manifest_js + "\nconst roomProfileCoatSeam = " + seam + "\n"
 
 
