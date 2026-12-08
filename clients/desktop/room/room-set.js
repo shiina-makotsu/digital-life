@@ -1,5 +1,5 @@
 /* Render the staged actor and the same room objects under one camera transform. */
-function startRoomSet(canvas) {
+function startRoomSet(canvas, {actorOnly = false} = {}) {
   const { width, height } = objectSceneSize
   const ctx = canvas.getContext('2d')
   const root = document.documentElement
@@ -448,7 +448,7 @@ function startRoomSet(canvas) {
     return { state:posed, pose, arms, objects }
   }
 
-  function paintActor(actor, reflected = false, shadows = true) {
+  function paintActor(actor, reflected = false, shadows = true, drawHeld) {
     const { state, pose, arms, objects } = actor
     const body = available('rig-actor-parts')
     if (!body) return
@@ -496,6 +496,7 @@ function startRoomSet(canvas) {
       ctx.restore()
       paintRoomSleeve(ctx,body,joint,scale,side,pose.outfit,fitted,sleeves,pose.profile,section)
       paintDesktopArm(ctx,pose,joint)
+      if (drawHeld?.(ctx,name,joint)) paintHand(joint,true,bare,pose.profile)
       const grip = state.grips?.[name]
       if (grip?.name==='door' && grip.curl>.12 && state.door) {
         const {x,y}=joint.contact
@@ -583,12 +584,14 @@ function startRoomSet(canvas) {
     }
   }
 
-  async function renderActorFrame(state, at) {
+  async function readyActor(wardrobe = false) {
     const textures = ['rig-actor-parts', 'rig-hand-grips', 'rig-bare-hands', 'rig-sleepwear', 'rig-nightwear-body']
-    if (state.desktopWardrobe) textures.push('rig-desktop-wardrobe')
+    if (wardrobe) textures.push('rig-desktop-wardrobe')
     await Promise.all(textures.map(name => picture(name).decoded))
-    ctx.setTransform(canvas.width / width,0,0,canvas.height / height,0,0)
-    ctx.clearRect(0,0,width,height)
+    return textures.every(available)
+  }
+
+  function isolatedPose(state, at) {
     const actor = stageActor(state, {}, at, [], state.camera)
     if (state.desktopWardrobe) {
       const parts = roomDesktopWardrobeRegions[state.desktopWardrobe]
@@ -596,7 +599,20 @@ function startRoomSet(canvas) {
       if (!parts || !art) throw new Error('missing_wardrobe_art')
       actor.pose.desktopWardrobe = {id:state.desktopWardrobe, parts, art}
     }
-    paintActor(actor, false, false)
+    return actor
+  }
+
+  function paintIsolated(actor, view, drawHeld) {
+    ctx.setTransform(1,0,0,1,0,0)
+    ctx.clearRect(0,0,canvas.width,canvas.height)
+    ctx.setTransform(...view)
+    paintActor(actor, false, false, drawHeld)
+  }
+
+  async function renderActorFrame(state, at) {
+    await readyActor(Boolean(state.desktopWardrobe))
+    const actor = isolatedPose(state, at)
+    paintIsolated(actor,[canvas.width/width,0,0,canvas.height/height,0,0])
     return { image: canvas.toDataURL(), point: actor.pose.point, scale: actor.pose.scale }
   }
 
@@ -993,6 +1009,8 @@ function startRoomSet(canvas) {
       ctx.strokeRect(o.x-o.w/2-3,o.y-o.h/2-3,o.w+6,o.h+6)
     ctx.restore()
   }
+
+  if (actorOnly) return {readyActor, isolatedPose, paintIsolated}
 
   function pointer(event) {
     const box=canvas.getBoundingClientRect()

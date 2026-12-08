@@ -57,7 +57,8 @@ function desktopLocalPeriod(now = new Date()) {
 
 function desktopLocalOutfit(snapshot, now = new Date(), mode = 'auto', choices = {}) {
   if (Object.values(desktopWardrobeGroups).some(group => group.includes(mode))) return mode
-  const family = desktopLocalPeriod(now) === 'day' ? 'coat'
+  const asleep = ['sleeping','forced_sleep'].includes(snapshot?.sleep_phase)
+  const family = desktopLocalPeriod(now) === 'day' && !asleep ? 'coat'
     : snapshot?.sleep_outfit === 'underwear' ? 'underwear' : 'pajamas'
   return desktopWardrobeGroups[family].includes(choices?.[family]) ? choices[family] : family
 }
@@ -368,6 +369,7 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
   let transform
   let roomLayout = false
   let walkFoot
+  let stageActive = false
 
   function load(name) {
     let image = images.get(name)
@@ -386,6 +388,7 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
   }
 
   function draw() {
+    if (stageActive) return
     const { sprite, clip, name, base } = current
     const [columns, rows] = clip.grid
     const frames = current.ends.length
@@ -439,7 +442,7 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
   }
 
   function schedule() {
-    if (paused || !current || current.still || current.controlled || timer !== undefined || paint !== undefined) return
+    if (stageActive || paused || !current || current.still || current.controlled || timer !== undefined || paint !== undefined) return
     const { clip, ends } = current
     if (clip.once && cursor === ends.length - 1) return
     const elapsed = Math.max(0, performance.now() - startedAt)
@@ -503,7 +506,7 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
     startedAt = performance.now()
     pausedAt = startedAt
     draw()
-    canvas.dataset.clip = active
+    if (!stageActive) canvas.dataset.clip = active
     canvas.hidden = false
     canvas.previousElementSibling.hidden = true
     schedule()
@@ -531,6 +534,17 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
     roomLayout = value
   }
 
+  function setStageActive(value) {
+    if (stageActive === value) return
+    stageActive = value
+    stop()
+    if (!value && current) {
+      draw()
+      canvas.dataset.clip = current.name
+      schedule()
+    }
+  }
+
   function preload(...names) {
     for (const name of names) {
       const clip = smoothPetClips[name] || petClips.get(name) || desktopFrameClips.get(name)
@@ -538,5 +552,5 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
     }
   }
 
-  return { select, setFrame, setPaused, setProps, setRoomLayout, preload }
+  return { select, setFrame, setPaused, setProps, setRoomLayout, setStageActive, preload }
 }

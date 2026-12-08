@@ -215,7 +215,7 @@ function roomHeadPoint({ bind, joint, turn, pitch }, point) {
 }
 
 function roomActorPose(state, at) {
-  const scale = roomScaleAt(state.camera, state.floorY ?? state.point.y, state.point.x)
+  const scale = state.actorScale ?? roomScaleAt(state.camera, state.floorY ?? state.point.y, state.point.x)
   const seat = objectClamp(state.seat || 0)
   const nightwear = Boolean(state.outfit && state.outfit!=='coat' || state.wardrobeLayers?.coat<1)
   const profile = Boolean(state.profile)

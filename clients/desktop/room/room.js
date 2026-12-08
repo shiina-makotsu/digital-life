@@ -8,6 +8,7 @@ const consoleFrame = query.get('embed') === 'console' && location.origin !== 'nu
 root.dataset.surface = staticFrame || consoleFrame ? 'wallpaper' : ['pet', 'desktop', 'wallpaper'].includes(surface) ? surface : 'room'
 if (consoleFrame) root.dataset.embed = 'console'
 const pet = startPetPlayer(element('pet-avatar'), surface === 'desktop' && bridge?.readSprite ? bridge.readSprite : undefined)
+const desktopStage = startDesktopPropStage(element('pet-avatar'), pet.setStageActive)
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const preview = element('preview-motion')
 const replay = element('replay-motion')
@@ -81,7 +82,7 @@ function updateMotion(restart = false) {
   }
   const sampledWorldTime = Date.parse(snapshot?.world_time)
   const currentWorldTime = () => sampledWorldTime + (paused ? 0 : Math.max(0, performance.now() - sampledAt))
-  const noodles = !sceneClip && !gesture && !night && !preferredClip
+  const noodles = !desktop && !sceneClip && !gesture && !night && !preferredClip
     ? noodlePhase(snapshot, currentWorldTime()) : null
   const bedroom = Boolean(snapshot?.scene?.bedroom)
   const layered = root.dataset.bedroom === 'true'
@@ -113,8 +114,12 @@ function updateMotion(restart = false) {
   root.dataset.noodlePhase = noodles?.key || ''
   root.dataset.noodleProduct = noodles?.product.id || ''
   root.dataset.noodlePackage = noodles?.product.package || ''
+  const stage = desktop && !gesture ? desktopPropRequest(snapshot,clip,outfit,desktopNight) : null
+  const stageReady = desktopStage.sync(stage,{paused,interrupt:!desktop || Boolean(gesture),currentWorldTime})
+  // The bed scene owns both the character and the bedding through the rise.
+  if (desktop && !gesture && (stage || night)) clip = 'idle'
   if (desktop && clip === 'walk') clip = 'desktop_walk'
-  if (desktop && !night) clip = desktopDressedClip(clip, outfit)
+  if (desktop) clip = desktopDressedClip(clip, outfit)
   const lying = night?.clip.endsWith('_rest')
   const thermalMotion = !gesture && !sceneClip ? thermal : ''
   if (thermalMotion && !night) clip = `${outfit}_${thermal}`
@@ -138,7 +143,7 @@ function updateMotion(restart = false) {
   const frame = pet.select(clip, { restart, frame: sceneMotionFrame(), still: keepStill })
   root.dataset.paused = String(paused)
   pet.setPaused(Boolean(paused))
-  return frame
+  return stageReady ? Promise.all([frame,stageReady]) : frame
 }
 
 function show(value) {
@@ -308,6 +313,7 @@ if (surface === 'desktop' && bridge) {
     if (root.dataset.fileFacing === 'left') column = canvas.width - 1 - column
     const row = Math.floor((y - bounds.top) * canvas.height / bounds.height)
     try {
+      if (desktopStage.active()) return desktopStage.hit(column,row)
       return canvas.getContext('2d').getImageData(column, row, 1, 1).data[3] > 40
     } catch {
       return false
