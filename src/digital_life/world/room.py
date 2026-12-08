@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -14,6 +14,7 @@ from digital_life.adapters.storage.repository import utc_text
 from digital_life.cognition.policy import Affect
 from digital_life.runtime.store import RuntimeTransaction, json_value, read_alarm
 from digital_life.world.care import CARE_ACTIONS, EXERTION, HYGIENE_ACTIONS, care_effect, clean_body
+from digital_life.world.diary import DIARY_ACTIVITIES, recall_reference, write_diary_revision
 from digital_life.world.domestic import (
     assemble,
     care_for_cat,
@@ -50,6 +51,7 @@ class ActivityIntent:
     key: str = ""
     resume: dict | None = None
     interrupt: dict | None = None
+    content: dict | None = None
 
 
 @dataclass
@@ -371,6 +373,12 @@ class Room:
                 "total": len(DRAFT_NOTES),
                 "unit": "checkpoints",
             }
+        if activity["kind"] in DIARY_ACTIVITIES:
+            result["progress"] = {
+                "current": int(activity["status"] == "completed"),
+                "total": 1,
+                "unit": "pages",
+            }
         if activity["kind"] == "game" and self.objects["game"]:
             match = game_view(self.objects["game"])
             result["game"] = match
@@ -399,6 +407,7 @@ class Room:
             self.tx.state["sleep_phase"] != "awake"
             or not self.allows(kind)
             or not self.available(kind, releasing=releasing)
+            or (kind in DIARY_ACTIVITIES and intent.resume is None and intent.content is None)
         ):
             return False
         if intent.resume is not None:
@@ -428,14 +437,26 @@ class Room:
             self.pause(intent.interrupt)
         if intent.resume is not None:
             return self.resume(intent.resume, decision_id=decision_id, goal_id=goal_id)
-        started = self.start(intent.kind, intent.key, decision_id=decision_id, goal_id=goal_id)
+        started = self.start(
+            intent.kind,
+            intent.key,
+            decision_id=decision_id,
+            goal_id=goal_id,
+            content=intent.content,
+        )
         if started and intent.kind in LEISURE:
             local = self.tx.now.astimezone(ZoneInfo(self.tx.state["world_timezone"]))
             self.objects["leisure_slot"] = f"{local.date().isoformat()}:{local.hour // 2}"
         return started
 
     def start(
-        self, kind: str, key: str, *, decision_id: str | None = None, goal_id: str | None = None
+        self,
+        kind: str,
+        key: str,
+        *,
+        decision_id: str | None = None,
+        goal_id: str | None = None,
+        content: dict | None = None,
     ) -> bool:
         spec = ACTIVITIES[kind]
         first_assembly = kind == "assemble_model" and self.objects["model_kit"] is None
@@ -444,6 +465,7 @@ class Room:
             or not self.available(kind)
             or not has_materials(self.inventory, kind)
             or (first_assembly and self.inventory["model_kits"] == 0)
+            or (kind in DIARY_ACTIVITIES and content is None)
         ):
             return False
         activity = (
@@ -451,9 +473,9 @@ class Room:
                 text("""
             INSERT INTO room_activities (
                 character_id, activity_id, action_key, kind, lane, status, started_at,
-                due_at, location_id, decision_id, goal_id
+                due_at, location_id, decision_id, goal_id, content
             ) VALUES (:character, :activity, :key, :kind, :lane, 'running', :now, :due,
-                :location, :decision, :goal)
+                :location, :decision, :goal, CAST(:content AS jsonb))
             ON CONFLICT (character_id, action_key) DO NOTHING RETURNING *
             """),
                 {
@@ -467,6 +489,7 @@ class Room:
                     "location": self.activity_location(kind),
                     "decision": decision_id,
                     "goal": goal_id,
+                    "content": json_value(content),
                 },
             )
             .mappings()
@@ -491,6 +514,14 @@ class Room:
             self.save_activity_content(activity, self.open_device_content(details["application"]))
         if kind == "read":
             self.save_activity_content(activity, bookshelf_entry(self.objects["read_page"]))
+        if kind == "write_diary":
+            page = write_diary_revision(
+                self.tx,
+                date.fromisoformat(content["diary_day"]),
+                ZoneInfo(content["timezone"]),
+                finalized=False,
+            )
+            self.save_activity_content(activity, {**content, **page})
         if kind == "draft" and not self.project["checkpoints"]:
             self.tx.emit(
                 "room.goal_selected",
@@ -557,7 +588,7 @@ class Room:
             },
         )
         self.claim(activity)
-        activity.update(status="running", location_id=location)
+        activity.update(status="running", location_id=location, due_at=self.tx.now + duration)
         if decision_id is not None:
             activity["decision_id"] = decision_id
         if goal_id is not None:
@@ -765,6 +796,22 @@ class Room:
             )
             self.tx.emit("room.draft_checkpoint", {"project_id": self.project["id"], **checkpoint})
             return checkpoint["text"]
+        if kind == "write_diary":
+            content = activity["content"]
+            page = write_diary_revision(
+                self.tx,
+                date.fromisoformat(content["diary_day"]),
+                ZoneInfo(content["timezone"]),
+                finalized=content["finalize"],
+            )
+            self.save_activity_content(activity, {**content, **page})
+            return f"保存了 {page['diary_day']} 的日记"
+        if kind == "read_diary":
+            content = activity["content"]
+            self.objects["diary_recall"] = recall_reference(
+                content, activity["activity_id"], self.tx.now
+            )
+            return f"翻看了 {content['diary_day']} 的日记"
         if kind in ("eat_noodles", "eat_meal"):
             self.body["hunger"] = max(0, self.body["hunger"] - 55)
             self.objects["meal_day"] = day
@@ -901,6 +948,8 @@ def advance_room(
     )
     local = tx.now.astimezone(ZoneInfo(tx.state["world_timezone"]))
     day = local.date().isoformat()
+    if plan is not None:
+        room.objects["diary_first_day"] = min(room.objects.get("diary_first_day", day), day)
     room.meter(cat_enabled=cat_enabled)
     running = room.activities("primary")
     active = running[0] if running else None
@@ -949,7 +998,7 @@ def advance_room(
                 and local.hour == 23
                 and local.minute < 15
                 and active
-                and active["kind"] == "draft"
+                and active["kind"] in ("draft", "write_diary")
                 and room.body["energy"] >= 45
                 and active["due_at"] <= local.replace(minute=15, second=0, microsecond=0)
             )
@@ -959,6 +1008,8 @@ def advance_room(
                         room.finish(active, day)
                     else:
                         room.pause(active)
+                if plan is not None and local.hour == 23:
+                    write_diary_revision(tx, local.date(), local.tzinfo, finalized=False)
                 tx.sleep("sleeping")
             else:
                 advance_awake(

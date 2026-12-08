@@ -15,6 +15,7 @@ test('桌宠为不同活动选择对应道具组，停下的活动不继续占�
     ['drink_water','water'], ['drink_coffee','coffee'], ['brew_coffee','coffee'],
     ['draft','work'], ['use_computer','work'], ['eat_meal','meal'], ['prepare_noodles','meal'],
     ['eat_noodles','meal'], ['read','desk'], ['use_phone','phone'], ['wash_up','wash'],
+    ['write_diary','work'], ['read_diary','desk'],
   ]) {
     const activity = {kind,status:'running'}
     assert.equal(desktopPropRequest({...desktop,activity},'idle','coat')?.group,group)

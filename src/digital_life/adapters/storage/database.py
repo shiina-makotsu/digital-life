@@ -1,7 +1,7 @@
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
-SCHEMA_REVISION = "0023_life_motivation"
+SCHEMA_REVISION = "0024_life_diary"
 
 
 def make_engine(url: str) -> Engine:
