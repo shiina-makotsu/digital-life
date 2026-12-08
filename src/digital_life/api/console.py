@@ -72,9 +72,14 @@ SCENE_FILES = {
     "room-arm.js": "application/javascript",
     "room-rig-parts.js": "application/javascript",
     "room-nightwear-art.js": "application/javascript",
+    "room-wardrobe-art.js": "application/javascript",
     "room-sleepwear.js": "application/javascript",
+    "room-wardrobe.js": "application/javascript",
     "room-actor.js": "application/javascript",
     "room-set.js": "application/javascript",
+    "desktop-props-art.js": "application/javascript",
+    "desktop-props.js": "application/javascript",
+    "desktop-prop-actions.js": "application/javascript",
     "motion-frames.js": "application/javascript",
     "pet.js": "application/javascript",
     "noodles.js": "application/javascript",
@@ -320,7 +325,11 @@ def mount_console(
     def room_asset(asset: str) -> Response:
         root = scene_root()
         media_type = SCENE_IMAGES.get(asset)
-        if re.fullmatch(r"assets/makotsu/(?:motion-[a-z_]{1,32}|room-walk)\.webp", asset):
+        if re.fullmatch(
+            r"assets/makotsu/(?:motion-[a-z_]{1,32}|room-walk|pet-walk|pet-interactions|"
+            r"pet-night(?:wear|-actions)-(?:coat|underwear|pajamas)(?:-[a-z]{3,7})?)\.webp",
+            asset,
+        ):
             if root.joinpath(*asset.split("/")).is_file():
                 media_type = "image/webp"
         if re.fullmatch(r"assets/objects/[a-z][a-z-]{1,35}\.webp", asset):
