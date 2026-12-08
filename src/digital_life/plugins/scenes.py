@@ -13,7 +13,7 @@ from digital_life.errors import ApplicationError
 from digital_life.plugins.bedroom import BEDROOM_ANCHORS, BEDROOM_SCALE, bedroom_view
 from digital_life.plugins.presentation import SCENES as SCENES
 from digital_life.plugins.scene_objects import BUILTIN_OBJECTS, OBJECTS
-from digital_life.plugins.weather import sleep_outfit
+from digital_life.plugins.weather import cached_temperature, outfit_for_temperature, sleep_outfit
 from digital_life.world.locations import DESKTOP_LOCATION, Locations
 
 SCENE_ID_PATTERN = r"^[a-z0-9][a-z0-9-]{0,39}$"
@@ -152,9 +152,12 @@ def scene_view(connection, character: str, life: dict, *, enabled: bool = True) 
             item for item in life["background_activities"] if current_location(item)
         ],
     }
-    if mode == "desktop" and life["sleep_phase"] in ("sleeping", "forced_sleep"):
+    if mode == "desktop":
         observed = datetime.fromisoformat(life.get("observed_at", life["world_time"]))
-        view["sleep_outfit"] = sleep_outfit(connection, character, observed)
+        temperature = cached_temperature(connection, character, observed)
+        view["sleep_outfit"] = outfit_for_temperature(temperature)
+        if temperature is not None:
+            view["desktop_temperature_c"] = temperature
     if mode != "scenes":
         return view
 

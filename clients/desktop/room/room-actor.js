@@ -494,6 +494,7 @@ function paintRoomBoot(ctx, atlas, pose, index) {
   ctx.save()
   ctx.translate(leg.sole.x, leg.sole.y)
   ctx.rotate(leg.pitch)
+  if (pose.desktopWardrobe?.id === 'coat-knit') ctx.scale(1,1.45)
   if (pose.profile) paintRoomPart(ctx, atlas, 'walk_boot_' + leg.name)
   else {
     const origin = roomBootOrigins[index]
@@ -527,7 +528,8 @@ function paintSleepLeg(ctx,fitted,atlas,pose,index) {
   const {hip,knee,ankle}=pose.trousers[index]
   const prefix=pose.profile?'side':'front'
   const mirror=!pose.profile && index===0
-  const stocking=pose.wardrobeLayers?.stockings[index]??1
+  const wardrobe=pose.desktopWardrobe
+  const stocking=desktopStockingStart[wardrobe?.id]??pose.wardrobeLayers?.stockings[index]??1
   const thigh=roomNightwearSegment(hip,knee,leg.upper)
   const calf=roomNightwearSegment(knee,ankle,leg.lower)
   ctx.save()
@@ -561,8 +563,11 @@ function paintSleepLeg(ctx,fitted,atlas,pose,index) {
       ctx.restore()
     }
   }
+  if (wardrobe) paintDesktopLegDetails(ctx,pose,index,thigh,covered)
   ctx.restore()
-  if (pose.wardrobeLayers?.boots[index]) paintRoomBoot(ctx,atlas,pose,index)
+  if (pose.wardrobeLayers?.boots[index] || ['coat-knit','coat-punk','coat-mesh'].includes(wardrobe?.id)) {
+    paintRoomBoot(ctx,atlas,pose,index)
+  }
 }
 
 function roomSpineRows(axis, y, h) {
@@ -820,6 +825,12 @@ function paintRoomRig(ctx, atlas, pose, layer, reflected = false, sleepwear, fit
     paintRoomWings(ctx,atlas,pose,true)
   } else if (layer === 'back') {
     paintRoomWings(ctx,atlas,pose)
+    if (pose.desktopWardrobe?.parts.veil) {
+      ctx.save()
+      roomAttachment(ctx, pose.head.bind, pose.head.joint, pose.head.turn)
+      paintDesktopHeadwear(ctx,pose,'veil')
+      ctx.restore()
+    }
     if (profile) {
       paintRoomProfileHair(ctx,atlas,pose)
       if (!body) paintRoomProfileNeck(ctx,atlas,pose)
@@ -843,7 +854,14 @@ function paintRoomRig(ctx, atlas, pose, layer, reflected = false, sleepwear, fit
     ctx.restore()
     for (let i = 0; i < 2; i++) paintRoomLeg(ctx, atlas, pose, i)
   } else if (layer === 'torso' && outfit) {
-    paintRoomNightwear(ctx,sleepwear,body,pose,reflected)
+    if (pose.desktopWardrobe) {
+      paintDesktopTorso(ctx,pose,reflected)
+      if (!profile && !showBack) {
+        const region = roomFittedNightwear.frontFringe
+        const {vertices,rows,columns} = roomNightwearTorso(pose,'front',region)
+        paintRoomGrid(ctx,body,region,vertices,rows,columns,.42)
+      }
+    } else paintRoomNightwear(ctx,sleepwear,body,pose,reflected)
     if (pose.wardrobeLayers?.coat > .01) paintWardrobeCoat(ctx,atlas,pose,pose.wardrobeLayers.coat)
   } else if (layer === 'torso') {
     if (profile) paintRoomProfileCoat(ctx, atlas, pose, 'walk_coat_outer')
@@ -867,6 +885,7 @@ function paintRoomRig(ctx, atlas, pose, layer, reflected = false, sleepwear, fit
         if (!body) for (const side of roomRigSides) paintRoomPart(ctx,atlas,view+'_hair_'+side)
       }
     }
+    if (pose.desktopWardrobe) paintDesktopHeadwear(ctx,pose,'hat')
   }
   ctx.restore()
 }

@@ -131,6 +131,17 @@ def test_desktop_snack_changes_the_shared_body_only_for_the_local_conversation(d
     root = f"/v1/characters/{FIXTURE_CHARACTER}"
     snack = root + "/life/desktop-snack"
     with start_http(settings, launch_worker=lambda _: None) as client:
+        clock = root + "/life/desktop-clock"
+        body = {"timezone": "America/Los_Angeles"}
+        assert client.post(clock, headers=fixture_header(2), json=body).status_code == 403
+        assert (
+            client.post(clock, headers=auth, json={"timezone": "No/Such_Zone"}).status_code == 422
+        )
+        assert client.post(clock, headers=auth, json=body).json() == body
+        assert (
+            client.get(root + "/state", headers=fixture_header(0)).json()["world_timezone"]
+            == body["timezone"]
+        )
         assert client.post(snack, headers=fixture_header(2)).status_code == 403
         assert client.post(snack, headers=auth).json() == {"accepted": True, "hunger": 4}
         with engine.begin() as connection:

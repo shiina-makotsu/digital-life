@@ -11143,6 +11143,9 @@
           "sleep_outfit": {
             "enum": ["pajamas", "underwear"]
           },
+          "desktop_temperature_c": {
+            "type": "number"
+          },
           "primary_activity": {
             "oneOf": [
               {

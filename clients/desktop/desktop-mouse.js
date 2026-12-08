@@ -13,9 +13,9 @@ function integer(value, min, max) {
 }
 
 export function mouseRequest(input) {
-  const {kind, aim} = input
-  if (!Object.hasOwn(verbs, kind) || !['screen', 'cursor'].includes(aim)) throw new Error('mouse_invalid')
-  const action = {kind, aim, label: verbs[kind]}
+  const {kind} = input
+  if (!Object.hasOwn(verbs, kind)) throw new Error('mouse_invalid')
+  const action = {kind, label: verbs[kind]}
   if (kind === 'move') return action
   if (kind === 'scroll') {
     if (!Object.hasOwn(directions, input.direction)) throw new Error('mouse_invalid')
@@ -43,15 +43,12 @@ function programPoint(value) {
   return {x:integer(value[0], -100_000, 100_000), y:integer(value[1], -100_000, 100_000)}
 }
 
-export function mouseProgram(text) {
-  if (typeof text !== 'string' || text.length > 4096) throw new Error('mouse_invalid')
-  let steps
-  try { steps = JSON.parse(text) } catch { throw new Error('mouse_invalid') }
+export function mouseSequence(steps) {
   if (!Array.isArray(steps) || !steps.length || steps.length > 10) throw new Error('mouse_invalid')
   return steps.map(step => {
     if (!step || typeof step !== 'object' || Array.isArray(step)) throw new Error('mouse_invalid')
     if (step.kind === 'wait') return {kind:'wait', duration:integer(step.duration, 100, 3000)}
-    const gesture = mouseRequest({...step, aim:'screen'})
+    const gesture = mouseRequest(step)
     const source = programPoint(step.at)
     if (gesture.kind !== 'drag') return {...gesture, source}
     const target = programPoint(step.to)
@@ -61,44 +58,6 @@ export function mouseProgram(text) {
     }
     return {...gesture, source, target, via:via.map(programPoint)}
   })
-}
-
-export function localMouseProgram(instruction) {
-  const clauses = instruction.split(/\s*(?:[；;\n]+|[，,]?\s*(?:然后|接着|再))\s*/u).filter(Boolean)
-  if (!clauses.length || clauses.length > 10) return null
-  const clicks = {单击:'click', 点击:'click', 点一下:'click', 双击:'double', 三击:'triple'}
-  const keys = {左键:0, 右键:1, 中键:2, 后退侧键:3, 前进侧键:4}
-  const scrollDirections = {上:'up', 下:'down', 左:'left', 右:'right'}
-  const program = []
-  let lastPoint
-  for (const part of clauses) {
-    const points = []
-    const plain = part.replace(/[（(]\s*(-?\d+)\s*[,，]\s*(-?\d+)\s*[)）]/gu, (_, x, y) => {
-      points.push([Number(x), Number(y)])
-      return '@'
-    }).replace(/[\s。]+/gu, '')
-    const at = points[0] ?? lastPoint
-    const click = /^(?:在@处?)?(左键|右键|中键|后退侧键|前进侧键)?(单击|点击|点一下|双击|三击)@?$/u.exec(plain)
-    const scroll = /^(?:向|往)([上下左右])滚(?:动)?(\d+)格@?$/u.exec(plain)
-    const hold = /^(?:在@)?(?:按住|长按)(左键|右键|中键|后退侧键|前进侧键)?@?(\d+)(毫秒|秒)$/u.exec(plain)
-    const wait = /^(?:等|等待)(\d+)(毫秒|秒)$/u.exec(plain)
-    const ms = (number, unit) => Number(number) * (unit === '秒' ? 1000 : 1)
-    if (points.length === 1 && /^(?:把鼠标)?(?:移动?|悬停)(?:鼠标)?(?:到|在)?@$/u.test(plain)) {
-      program.push({kind:'move', at})
-    } else if (click && at && points.length <= 1) {
-      program.push({kind:clicks[click[2]], button:keys[click[1]] ?? 0, at})
-    } else if (scroll && at) {
-      program.push({kind:'scroll', direction:scrollDirections[scroll[1]], steps:Number(scroll[2]), at})
-    } else if (hold && at && points.length <= 1) {
-      program.push({kind:'hold', button:keys[hold[1]] ?? 0, duration:ms(hold[2], hold[3]), at})
-    } else if (points.length >= 2 && /^(?:从)?@拖(?:拽|动)?(?:经@)*到@$/u.test(plain)) {
-      program.push({kind:'drag', button:0, at, via:points.slice(1,-1), to:points.at(-1)})
-    } else if (wait) {
-      program.push({kind:'wait', duration:ms(wait[1],wait[2])})
-    } else return null
-    lastPoint = points.at(-1) ?? lastPoint
-  }
-  return JSON.stringify(program)
 }
 
 export async function runMouseGesture(action, source, target, {move, down, up, scroll, guard, signal,

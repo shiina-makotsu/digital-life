@@ -9,6 +9,7 @@ import { mouseExecutable, openMouseBridge } from './desktop-mouse-native.js'
 
 const temp = await mkdtemp(join(tmpdir(), 'dl-desktop-mouse-'))
 app.setPath('userData', temp)
+app.setPath('desktop', temp)
 app.on('window-all-closed', () => {})
 const stop = new AbortController()
 const output = join('dist', 'acceptance')
@@ -83,96 +84,67 @@ async function smoke() {
   const target = {x: bounds.x + 386, y: bounds.y + 127}
   const readEvents = () => window.webContents.executeJavaScript('window.events')
   const convert = p => process.platform === 'darwin' ? p : screen.dipToScreenPoint(p)
-  let panel
-
-  async function launch(kind, button = 0, direction = 'down', duration = 500) {
-    await waitFor(() => !interactions.busy(), 'mouse action to finish')
-    interactions.show('mouse')
-    panel = await waitFor(() => BrowserWindow.getAllWindows().find(candidate =>
-      candidate.isVisible() && !candidate.webContents.isLoadingMainFrame()
-      && candidate.webContents.getURL().endsWith('/desktop-actions/index.html?view=mouse')), 'mouse panel')
-    const evaluate = script => panel.webContents.executeJavaScript(script)
-    await waitFor(() => evaluate('!document.getElementById("mouse-start").disabled'), 'mouse controls')
-    await evaluate(`(() => {
-      document.getElementById('mouse-kind').value = ${JSON.stringify(kind)};
-      document.getElementById('mouse-kind').dispatchEvent(new Event('change'));
-      document.getElementById('mouse-button').value = '${button}';
-      document.getElementById('mouse-direction').value = '${direction}';
-      document.getElementById('mouse-duration').value = '${duration}';
-      document.getElementById('mouse-start').click();
-    })()`)
-  }
-
-  async function choose(point, phase, clear = true) {
-    const picker = await waitFor(() => BrowserWindow.getAllWindows().find(w =>
-      w.isVisible() && !w.webContents.isLoadingMainFrame()
-      && w.webContents.getURL().includes('purpose=' + phase)), 'visible point picker')
-    await pilot.move(convert(point))
-    if (clear) await window.webContents.executeJavaScript('window.events.length = 0')
-    await delay(120)
-    await pilot.down(0, 1)
-    await delay(40)
-    await pilot.up()
-    await waitFor(() => picker.isDestroyed(), 'picker handing off to the native gesture')
+  const at = [source.x, source.y]
+  const to = [target.x, target.y]
+  async function run(action) {
+    await window.webContents.executeJavaScript('window.events.length = 0')
+    return interactions.runAgentMouse([{...action, at}])
   }
 
   if (!pilot) {
-    await launch('click')
-    await waitFor(() => panel.webContents.executeJavaScript(
-      'document.getElementById("notice").textContent.includes("授予鼠标控制权限")'), 'macOS permission prompt')
+    await assert.rejects(run({kind:'move'}), /mouse_permission_required/)
     assert.deepEqual(await readEvents(), [])
     return
   }
 
-  await launch('double')
-  await choose(source, 'mouse-target')
+  await run({kind:'double', button:0})
   await waitFor(async () => (await readEvents()).find(event =>
     event.trusted && event.type === 'dblclick' && event.id === 'source'), 'real double click')
   result.native.push('double-click')
-  await launch('click', 1)
-  await choose(source, 'mouse-target')
+  await run({kind:'click', button:1})
   await waitFor(async () => (await readEvents()).find(event =>
     event.trusted && event.type === 'contextmenu' && event.id === 'source'), 'real right click')
   result.native.push('right-click')
-  await launch('click', 2)
-  await choose(source, 'mouse-target')
+  await run({kind:'click', button:2})
   await waitFor(async () => (await readEvents()).find(event =>
     event.trusted && event.type === 'auxclick' && event.button === 1 && event.id === 'source'), 'real middle click')
   result.native.push('middle-click')
-  await launch('scroll', 0, 'down')
-  await choose(source, 'mouse-target')
+  await run({kind:'scroll', direction:'down', steps:3})
   await waitFor(async () => (await readEvents()).find(event =>
     event.trusted && event.type === 'wheel' && event.y > 0 && event.id === 'source'), 'real vertical wheel')
   result.native.push('vertical-scroll')
-  await launch('scroll', 0, 'right')
-  await choose(source, 'mouse-target')
+  await run({kind:'scroll', direction:'right', steps:3})
   await waitFor(async () => (await readEvents()).find(event =>
     event.trusted && event.type === 'wheel' && event.x > 0 && event.id === 'source'), 'real horizontal wheel')
   result.native.push('horizontal-scroll')
-  await launch('drag')
-  await choose(source, 'mouse-start')
-  await choose(target, 'mouse-drop')
+  await run({kind:'drag', button:0, to, via:[[at[0]+112,at[1]+24]]})
   await waitFor(async () => {
     const events = await readEvents()
     return events.some(event => event.trusted && event.type === 'mousedown' && event.id === 'source')
       && events.some(event => event.trusted && event.type === 'mouseup' && event.id === 'target')
   }, 'real down, move, up from source to target')
   result.native.push('drag')
-  await launch('hold', 0, 'down', 5000)
-  await choose(source, 'mouse-target')
-  await waitFor(async () => (await readEvents()).find(event =>
-    event.trusted && event.type === 'mousedown' && event.id === 'source'), 'start hold')
+  const hold = run({kind:'hold', button:0, duration:5000})
+  let earlyError
+  void hold.catch(error => { earlyError = error })
+  const stopped = assert.rejects(hold, /mouse_cursor_moved/)
+  await waitFor(async () => {
+    if (earlyError) throw earlyError
+    return (await pilot.state()).busy
+  }, 'start hold')
   await pilot.move(convert({x: source.x + 34, y: source.y + 15}))
   // 原生拖动可以让窗口放弃 DOM mouseup。用系统键态判定，且必须早于五秒长按自然结束。
   await waitFor(async () => !(await pilot.state()).busy, 'automatic release on pointer takeover', 1800)
-  await waitFor(() => !interactions.busy(), 'hold cancellation')
-  await waitFor(() => panel.webContents.executeJavaScript(
-    'document.getElementById("notice").textContent.includes("光标位置变化")'), 'takeover notice')
+  await stopped
   result.native.push('hold-cancel-release')
+  interactions.show()
+  const panel = await waitFor(() => BrowserWindow.getAllWindows().find(candidate =>
+    candidate.isVisible() && !candidate.webContents.isLoadingMainFrame()
+    && candidate.webContents.getURL().endsWith('/desktop-actions/index.html')), 'file receipts')
   await waitFor(() => panel.webContents.executeJavaScript(
     'document.getElementById("receipts").textContent.includes("拖拽")'), 'recorded mouse gesture')
   if (process.platform === 'win32') {
-    // 使用真实操作面板留存截图。只截取导航、动作及最近的操作记录。
+    // 使用真实操作面板留存截图。留存原生输入产生的自主操作记录。
     const height = await panel.webContents.executeJavaScript(
       'Math.ceil(document.getElementById("receipts").getBoundingClientRect().top + 120)')
     const image = await panel.webContents.capturePage({x: 0, y: 0, width: panel.getContentBounds().width,

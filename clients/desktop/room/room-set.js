@@ -490,8 +490,12 @@ function startRoomSet(canvas) {
       const held = state.held?.some(item=>item.hand===name)
       const frontProp = held && (state.camera==='desk' || state.camera==='bed')
       if (propArgs && !holdsTowel && !frontProp) prop(...propArgs, state, at)
+      ctx.save()
+      if (pose.desktopWardrobe?.id === 'coat-punk') ctx.filter = 'brightness(.23) saturate(.2)'
       paintHand(joint,false,bare,pose.profile)
+      ctx.restore()
       paintRoomSleeve(ctx,body,joint,scale,side,pose.outfit,fitted,sleeves,pose.profile,section)
+      paintDesktopArm(ctx,pose,joint)
       const grip = state.grips?.[name]
       if (grip?.name==='door' && grip.curl>.12 && state.door) {
         const {x,y}=joint.contact
@@ -581,10 +585,17 @@ function startRoomSet(canvas) {
 
   async function renderActorFrame(state, at) {
     const textures = ['rig-actor-parts', 'rig-hand-grips', 'rig-bare-hands', 'rig-sleepwear', 'rig-nightwear-body']
+    if (state.desktopWardrobe) textures.push('rig-desktop-wardrobe')
     await Promise.all(textures.map(name => picture(name).decoded))
     ctx.setTransform(canvas.width / width,0,0,canvas.height / height,0,0)
     ctx.clearRect(0,0,width,height)
     const actor = stageActor(state, {}, at, [], state.camera)
+    if (state.desktopWardrobe) {
+      const parts = roomDesktopWardrobeRegions[state.desktopWardrobe]
+      const art = available('rig-desktop-wardrobe')
+      if (!parts || !art) throw new Error('missing_wardrobe_art')
+      actor.pose.desktopWardrobe = {id:state.desktopWardrobe, parts, art}
+    }
     paintActor(actor, false, false)
     return { image: canvas.toDataURL(), point: actor.pose.point, scale: actor.pose.scale }
   }

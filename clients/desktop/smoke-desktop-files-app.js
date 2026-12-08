@@ -91,7 +91,7 @@ void app.whenReady().then(async () => {
   const {startDesktopFileInteractions} = await import(options)
   const interactions = await startDesktopFileInteractions({roomPath, petWindow:() => window,
     available:() => true, signal:stop.signal})
-  const initial = {protocol_version:1, connection:'connected', snapshot:{environment:'desktop',
+  const initial = {protocol_version:1, connection:'connected', outfit_mode:'coat', snapshot:{environment:'desktop',
     world_time:'2026-12-04T08:00:00Z', sleep_phase:'awake', runtime_status:'running', state_revision:1}}
   for (const [key, result] of [['room:projection', initial], ['room:chat-available', false]]) {
     ipcMain.handle(key, () => result)

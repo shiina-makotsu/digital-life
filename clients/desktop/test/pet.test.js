@@ -8,7 +8,45 @@ const source = readFileSync(new URL('../room/pet.js', import.meta.url), 'utf8')
 const smooth = readFileSync(new URL('../room/motion-frames.js', import.meta.url), 'utf8')
 const pet = vm.runInNewContext(`${smooth}\n${source}\n;({ firstEditionPet, petClipFor, petClips, smoothPetClips,
   everydayMotions, everydayMotionAt, canUseEverydayMotion, sleepMotionAt, petFrameEnds, petFrameAt,
-  desktopNightTransition, desktopNightClip })`)
+  desktopNightTransition, desktopNightClip, desktopLocalPeriod, desktopLocalOutfit,
+  desktopDressedClip, desktopThermalState })`)
+
+test('桌宠按本机时刻和气温换装，手动装束独立于昼夜', () => {
+  const snapshot = {world_timezone:'UTC', world_period:'day', sleep_outfit:'underwear'}
+  const time = (hour, minute = 0) => new Date(2026, 11, 8, hour, minute)
+  assert.equal(pet.desktopLocalOutfit(snapshot, time(6, 59)), 'underwear')
+  assert.equal(pet.desktopLocalOutfit(snapshot, time(7)), 'coat')
+  assert.equal(pet.desktopLocalOutfit(snapshot, time(18, 59)), 'coat')
+  assert.equal(pet.desktopLocalOutfit(snapshot, time(19)), 'underwear')
+  assert.equal(pet.desktopLocalOutfit(null, time(20)), 'pajamas')
+  assert.equal(pet.desktopLocalOutfit(snapshot, time(14), 'pajamas'), 'pajamas')
+  assert.equal(pet.desktopLocalPeriod(time(14)), 'day')
+  assert.equal(pet.desktopLocalOutfit(snapshot, time(22), 'coat'), 'coat')
+  assert.equal(pet.desktopDressedClip('desktop_walk', 'underwear'), 'underwear_desktop_walk')
+  assert.equal(pet.desktopDressedClip('desktop_icon_bite', 'pajamas'), 'pajamas_desktop_icon_bite')
+  assert.equal(pet.desktopDressedClip('wave', 'coat'), 'wave')
+  assert.equal(pet.desktopThermalState('pajamas', 24), 'hot')
+  assert.equal(pet.desktopThermalState('underwear', 18), 'cold')
+  assert.equal(pet.desktopThermalState('underwear', 18.1), '')
+  assert.equal(pet.desktopThermalState('pajamas', null), '')
+})
+
+test('自动换装保留各类装束的偏好，手动换装覆盖本机时刻和气温', () => {
+  const choices = {coat:'coat-knit', pajamas:'pajamas-robe', underwear:'underwear-bone'}
+  const warm = {sleep_outfit:'underwear'}
+  const cool = {sleep_outfit:'pajamas'}
+  const morning = new Date(2026, 11, 8, 8)
+  const night = new Date(2026, 11, 8, 20)
+  assert.equal(pet.desktopLocalOutfit(warm, morning, 'auto', choices), 'coat-knit')
+  assert.equal(pet.desktopLocalOutfit(warm, night, 'auto', choices), 'underwear-bone')
+  assert.equal(pet.desktopLocalOutfit(cool, night, 'auto', choices), 'pajamas-robe')
+  assert.equal(pet.desktopLocalOutfit(cool, night, 'coat-mesh', choices), 'coat-mesh')
+  assert.equal(pet.desktopLocalOutfit(warm, night, 'auto', {...choices, underwear:'pajamas-slip'}), 'underwear')
+  assert.equal(pet.desktopDressedClip('desktop_walk', 'coat-mesh'), 'coat-mesh_desktop_walk')
+  assert.equal(pet.desktopDressedClip('wave', 'pajamas-shirt'), 'pajamas-shirt_wave')
+  assert.equal(pet.desktopThermalState('pajamas-shorts', 28), 'hot')
+  assert.equal(pet.desktopThermalState('underwear-veil', 14), 'cold')
+})
 
 test('桌宠夜间使用天气选中的服装，起床后才换回日常帧', () => {
   const awake = {environment:'desktop', sleep_phase:'awake'}

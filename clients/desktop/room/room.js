@@ -42,13 +42,19 @@ function updateMotion(restart = false) {
   const keepStill = staticFrame || document.hidden || reducedMotion.matches
   const connected = projection?.connection === 'connected' && snapshot?.runtime_status === 'running'
   const desktop = ['desktop', 'desktop-preview'].includes(root.dataset.surface)
+  const localTime = new Date()
+  const outfit = desktop ? desktopLocalOutfit(snapshot, localTime, projection?.outfit_mode, projection?.outfit_choices) : 'coat'
+  const thermal = desktop ? desktopThermalState(outfit, snapshot?.desktop_temperature_c) : ''
   const gesture = desktopFileClip || desktopPose?.clip || desktopReaction?.clip
   const paused = keepStill || (!gesture && !preferredClip && !connected)
-  const night = desktop ? desktopNightClip(desktopNight, performance.now(), paused) : null
+  const night = desktop ? desktopNightClip(desktopNight, performance.now(), paused, outfit) : null
   let sceneClip = sceneMotionClip()
   let clip = sceneClip || night?.clip || gesture
     || preferredClip || petClipFor(snapshot)
   if (desktop) {
+    root.dataset.desktopOutfit = outfit
+    root.dataset.desktopThermal = thermal
+    root.dataset.worldPeriod = desktopLocalPeriod(localTime)
     const flipped = desktopFileClip ? desktopFileLeft : desktopPose?.left ?? desktopReaction?.left
     root.dataset.fileFacing = !night && flipped ? 'left' : 'right'
   }
@@ -108,18 +114,27 @@ function updateMotion(restart = false) {
   root.dataset.noodleProduct = noodles?.product.id || ''
   root.dataset.noodlePackage = noodles?.product.package || ''
   if (desktop && clip === 'walk') clip = 'desktop_walk'
+  if (desktop && !night) clip = desktopDressedClip(clip, outfit)
+  const lying = night?.clip.endsWith('_rest')
+  const thermalMotion = !gesture && !sceneClip ? thermal : ''
+  if (thermalMotion && !night) clip = `${outfit}_${thermal}`
+  if (thermalMotion === 'cold' && lying) clip = `${outfit}_cold_rest`
   if (noodles) {
     const [base, accent] = noodlePackageStyle(noodles.product)
     root.style.setProperty('--noodle-pack-base', base)
     root.style.setProperty('--noodle-pack-accent', accent)
   }
   pet.setRoomLayout(root.dataset.bedroom === 'true')
-  pet.setProps(noodles && !layered ? (ctx, cursor) => drawNoodleProps(ctx, noodles, {
+  const props = noodles && !layered ? (ctx, cursor) => drawNoodleProps(ctx, noodles, {
     cursor,
     bedroom,
     progress: paused ? 0.7 : Math.max(0.08, Math.min(1, (currentWorldTime() - noodles.since) / 1600)),
-  }) : !layered && clip === 'bed_desk_writing' ? drawDeskWriting : null,
-  sleepPose?.roll ? (ctx) => rotateSleepingSprite(ctx, sleepPose.roll) : null)
+  }) : !layered && clip === 'bed_desk_writing' ? drawDeskWriting : null
+  pet.setProps(thermalMotion === 'hot' && (!night || lying) ? (ctx, cursor) => {
+    props?.(ctx, cursor)
+    drawDesktopSweat(ctx, cursor, lying)
+  } : props, clip === 'underwear_cold_rest' ? (ctx, cursor) => ctx.translate(Math.sin(cursor*Math.PI/2)*1.4, 0)
+    : sleepPose?.roll ? ctx => rotateSleepingSprite(ctx, sleepPose.roll) : null)
   const frame = pet.select(clip, { restart, frame: sceneMotionFrame(), still: keepStill })
   root.dataset.paused = String(paused)
   pet.setPaused(Boolean(paused))
@@ -300,7 +315,8 @@ if (surface === 'desktop' && bridge) {
   }
   function react(clip, ms, speech = '', left = false) {
     if (desktopFileClip || desktopPose || press) return
-    const night = desktopNightClip(desktopNight, performance.now(), false)
+    const outfit = desktopLocalOutfit(projection?.snapshot, new Date(), projection?.outfit_mode, projection?.outfit_choices)
+    const night = desktopNightClip(desktopNight, performance.now(), false, outfit)
     if (night) {
       if (speech) showBubble(night.clip.endsWith('_rest') ? '唔……' : '你好。')
       return
@@ -396,3 +412,12 @@ if (surface === 'desktop' && bridge) {
 }
 document.addEventListener('visibilitychange', () => updateMotion())
 reducedMotion.addEventListener('change', () => updateMotion())
+if (surface === 'desktop' || consoleFrame || surface === 'wallpaper') {
+  setInterval(() => {
+    const now = new Date()
+    if (!document.hidden && ['desktop','desktop-preview'].includes(root.dataset.surface)
+      && (root.dataset.worldPeriod !== desktopLocalPeriod(now)
+        || root.dataset.desktopOutfit !== desktopLocalOutfit(
+          projection?.snapshot, now, projection?.outfit_mode, projection?.outfit_choices))) updateMotion()
+  }, 4000)
+}

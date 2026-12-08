@@ -50,6 +50,9 @@ class Locations:
         stock = self.inventories.get(location_id)
         if stock is None:
             return False
+        if self.mode == "desktop" and location_id == DESKTOP_LOCATION:
+            # 桌宠可以在自己的动画中使用虚拟家具和用品。
+            return True
         if "gaming_chair" in stock:
             stock = stock | {"chair"}
         requirements = REQUIREMENTS.get(kind)

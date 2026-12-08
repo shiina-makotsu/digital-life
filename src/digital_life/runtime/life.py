@@ -7,7 +7,6 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 
-from digital_life.adapters.models.binding import resolve_model_binding
 from digital_life.adapters.models.mock import BudgetedMockModel
 from digital_life.adapters.models.policy import LOCAL_ACK
 from digital_life.adapters.storage.channel_evidence import (
@@ -223,14 +222,6 @@ def _incoming_reply(
                 reply = f"你说过{'不再偏好' if item['plan_state'] == 'cancelled' else '更偏好'}「{value}」。"
         else:
             reply = "这点我还没记准，你指的是哪一类习惯？"
-    elif (
-        target.channel_id == FIXTURE_DESKTOP
-        and target.conversation_id == FIXTURE_DESKTOP_PRIVATE
-        and person_id == OWNER_VISITOR
-        and phrase.startswith("/鼠标 ")
-        and not resolve_model_binding(tx.connection, tx.character, "main")
-    ):
-        reply = "请配置主模型来编排鼠标，也可以在对话框里粘贴鼠标步骤。"
     elif target.channel_id != FIXTURE_DESKTOP or person_id == OWNER_VISITOR:
         summary, diagnostic = answer_connection_question(
             tx, target.channel_id, target.conversation_id, phrase

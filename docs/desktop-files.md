@@ -12,15 +12,11 @@
 
 桌宠在 Windows 用 Explorer 的图标位置走到文件旁。Windows 若开启自动排列，可拖进目录。macOS、Linux 和无法查询 Explorer 布局的环境可在操作前点出图标位置。部分 Wayland 环境限制应用移动窗口。文件打开、回收和同卷移动使用系统操作。自主操作在无位置数据时会在桌宠当前位置播放动作。 [Windows Explorer 图标位置](https://devblogs.microsoft.com/oldnewthing/20211122-00/?p=105948) · [Electron 本机文件操作](https://www.electronjs.org/docs/latest/api/shell) · [macOS FileManager](https://developer.apple.com/documentation/foundation/filemanager/moveitem%28atpath%3Atopath%3A%29)
 
-## 系统鼠标操作
+## Makotsu 的鼠标工具
 
-右键 Makotsu，切到「鼠标操作」，也可从托盘直接进入。选定动作后点击画面取点，或者把光标停在目标上按 F8 取点。拖拽依次选起点和终点。F8 取点适合已经打开的菜单和弹出窗口。
+系统鼠标由桌宠的活动调用。自主处理已授权的桌面文件时，Makotsu 可把光标移到已定位的图标旁。原生接口支持移动、五键点击、长按、沿途经点拖拽和横竖滚轮。按 Esc 或移动自己的鼠标可以接管，正在按住的键会释放。
 
-- 左键、右键、中键和前进、后退侧键都可以单击、双击、三击、按住或拖拽。移动和悬停、纵向和横向滚动也会产生真实的系统鼠标输入。
-- Makotsu 会走到目标旁再动手，拖拽时沿实际光标路径移动。按 Esc 或挪动自己的鼠标可以停止，正在按住的键会释放。
-- Windows 受系统输入完整性检查约束。macOS 需先从面板申请鼠标控制权限。Linux 支持 X11，Wayland 会话会提示当前系统接口不可用。 [Win32 输入](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) · [macOS Core Graphics](https://developer.apple.com/documentation/coregraphics/cgeventpost) · [X11 XTEST](https://www.x.org/docs/Xext/xtestlib.pdf)
-
-系统鼠标操作由本机界面逐次启动。操作记录只确认已向系统发送鼠标输入，操作结果以目标窗口显示为准。自主整理、回收和运行继续使用针对具体文件的一次性授权。
+Windows 使用原生输入，macOS 的原生鼠标需要系统辅助功能许可，Linux 的原生鼠标使用 X11。桌面操作记录会显示已执行的自主输入。 [Win32 输入](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) · [macOS Core Graphics](https://developer.apple.com/documentation/coregraphics/cgeventpost) · [X11 XTEST](https://www.x.org/docs/Xext/xtestlib.pdf)
 
 ## 自主授权
 

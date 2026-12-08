@@ -2,6 +2,11 @@ const firstEditionPet = 'Makotsu'
 
 const desktopNightFrames = 64
 const desktopNightStep = 80
+const desktopWardrobeGroups = {
+  coat: ['coat', 'coat-elegant', 'coat-punk', 'coat-knit', 'coat-mesh'],
+  underwear: ['underwear', 'underwear-bow', 'underwear-cross', 'underwear-bone', 'underwear-veil'],
+  pajamas: ['pajamas', 'pajamas-robe', 'pajamas-shorts', 'pajamas-slip', 'pajamas-shirt'],
+}
 const desktopFrameClips = new Map([
   ['desktop_walk', {asset:'pet-walk.webp', grid:[8, 3], frames:22, stepMs:40, originalSize:[256, 256]}],
 ])
@@ -23,13 +28,69 @@ for (const [clip, [first, ...frameDurations]] of Object.entries(desktopInteracti
   desktopFrameClips.set(clip, {asset:'pet-interactions.webp', grid:[4, 3], originalSize:[256, 256],
     first, frameDurations, once:true})
 }
-for (const outfit of ['pajamas', 'underwear']) {
+for (const outfit of Object.values(desktopWardrobeGroups).flat().filter(value => value !== 'coat')) {
   const base = {asset:`pet-nightwear-${outfit}.webp`, grid:[8, 10], originalSize:[256, 256]}
   desktopFrameClips.set(`${outfit}_idle`, {...base, first:0, frames:4, frameDurations:[1300, 120, 120, 600]})
   desktopFrameClips.set(`${outfit}_rest`, {...base, first:4, frames:12, stepMs:320})
   const rise = {...base, first:16, frames:desktopNightFrames, stepMs:desktopNightStep, once:true}
   desktopFrameClips.set(`${outfit}_rise`, rise)
   desktopFrameClips.set(`${outfit}_lie_down`, {...rise, reverse:true})
+  const actions = {asset:`pet-night-actions-${outfit}.webp`, grid:[8, 6], originalSize:[256, 256]}
+  for (const [clip, [first, ...frameDurations]] of Object.entries(desktopInteractionFrames)) {
+    desktopFrameClips.set(`${outfit}_${clip}`, {...actions, first, frameDurations, once:true})
+  }
+  desktopFrameClips.set(`${outfit}_wave`, {...actions, first:12, frameDurations:[170, 250, 380, 260], once:true})
+  if (desktopWardrobeGroups.pajamas.includes(outfit)) {
+    desktopFrameClips.set(`${outfit}_hot`, {...actions, first:16, frameDurations:[480, 410, 430, 720]})
+  }
+  if (desktopWardrobeGroups.underwear.includes(outfit)) {
+    desktopFrameClips.set(`${outfit}_cold`, {...actions, first:16, frameDurations:[110, 95, 150, 490]})
+    desktopFrameClips.set(`${outfit}_cold_rest`, {...base, first:4, frames:12, stepMs:150})
+  }
+  desktopFrameClips.set(`${outfit}_desktop_walk`, {...actions, first:20, frames:22, stepMs:40})
+}
+
+function desktopLocalPeriod(now = new Date()) {
+  const hour = now.getHours()
+  return hour >= 7 && hour < 19 ? 'day' : 'night'
+}
+
+function desktopLocalOutfit(snapshot, now = new Date(), mode = 'auto', choices = {}) {
+  if (Object.values(desktopWardrobeGroups).some(group => group.includes(mode))) return mode
+  const family = desktopLocalPeriod(now) === 'day' ? 'coat'
+    : snapshot?.sleep_outfit === 'underwear' ? 'underwear' : 'pajamas'
+  return desktopWardrobeGroups[family].includes(choices?.[family]) ? choices[family] : family
+}
+
+function desktopThermalState(outfit, temperature) {
+  if (!Number.isFinite(temperature)) return ''
+  if (desktopWardrobeGroups.pajamas.includes(outfit) && temperature >= 24) return 'hot'
+  if (desktopWardrobeGroups.underwear.includes(outfit) && temperature <= 18) return 'cold'
+  return ''
+}
+
+function drawDesktopSweat(ctx, frame, lying) {
+  const x = lying ? 72 : 146
+  const y = (lying ? 138 : 66) + (frame % 4) * 2.5
+  ctx.save()
+  ctx.globalAlpha = .85 - (frame % 4) * .12
+  ctx.fillStyle = '#a5d5eb'
+  ctx.strokeStyle = '#557c9e'
+  ctx.lineWidth = .65
+  ctx.beginPath()
+  ctx.moveTo(x, y - 4)
+  ctx.bezierCurveTo(x + 2, y - 1, x + 4, y + 1, x + 2, y + 4)
+  ctx.bezierCurveTo(x - 2, y + 6, x - 3, y + 1, x, y - 4)
+  ctx.fill()
+  ctx.stroke()
+  ctx.restore()
+}
+
+function desktopDressedClip(clip, outfit) {
+  if (outfit === 'coat') return clip
+  const uses = {pick_up:'desktop_icon_take', eating:'desktop_icon_bite', look_around:'desktop_look_right'}
+  const dressed = `${outfit}_${uses[clip] || clip}`
+  return desktopFrameClips.has(dressed) ? dressed : `${outfit}_idle`
 }
 
 function desktopNightTransition(night, previous, current, now) {
@@ -45,9 +106,9 @@ function desktopNightTransition(night, previous, current, now) {
   return night?.phase === 'rise' ? night : null
 }
 
-function desktopNightClip(night, now, still) {
-  if (!night) return null
-  const { outfit, phase } = night
+function desktopNightClip(night, now, still, outfit = night?.outfit) {
+  if (!night || outfit === 'coat') return null
+  const { phase } = night
   const age = now - night.at
   const movement = desktopNightFrames * desktopNightStep
   const hold = 1300
@@ -358,7 +419,7 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
       ctx.translate(-left, -top)
     }
     ctx.save()
-    if (transform) transform(ctx)
+    if (transform) transform(ctx, pose)
     if (clip.originalSize) {
       ctx.drawImage(sprite, x, y, width, height, 0, 0, canvas.width, canvas.height)
     } else {
