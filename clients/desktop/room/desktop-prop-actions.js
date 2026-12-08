@@ -75,7 +75,7 @@ function desktopStream(ctx, from, to, age, coffee, opacity) {
 function desktopBedAction(frame) {
   const {request, ctx, prop, elapsed, closing, still, exit, exitPose, cover} = frame
   const sleeping = request.closeEyes
-  const prone = request.action === 'prone_rest' || request.action === 'short_rest'
+  const prone = ['prone_rest','short_rest','care_rest'].includes(request.action)
   const t = exit !== undefined ? objectClamp(exitPose+closing/desktopBedMovement) : desktopBedPoseAt(request,elapsed)
   const thermal = desktopThermalState(request.outfit,request.temperature)
   const motion = {roll:(thermal === 'cold' ? .18*Math.sin(frame.age/86) : .10*Math.sin(frame.age/1100))}
@@ -196,9 +196,9 @@ function desktopDrinkAction(frame) {
   const coffee = request.group === 'coffee'
   const water = request.group === 'water'
   const boiling = request.group === 'kettle'
-  const drinking = ['drink_water','drink_coffee','drink_tea'].includes(request.action)
+  const drinking = ['drink_water','drink_coffee','drink_tea','drink_milk'].includes(request.action)
   const cycle = age%7200
-  const needsPour = water || request.action === 'brew_coffee' || request.action === 'brew_tea'
+  const needsPour = water || ['brew_coffee','brew_tea','drink_milk'].includes(request.action)
   const press = needsPour || request.action === 'grind_coffee'
     ? desktopEase(cycle,350,640)*(1-desktopEase(cycle,1000,1400)) : 0
   const lift = drinking ? desktopEase(cycle,2990,3690)*(1-desktopEase(cycle,4830,5500)) : 0

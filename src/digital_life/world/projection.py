@@ -7,6 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection, RowMapping
 
 from digital_life.adapters.storage.repository import utc_text
+from digital_life.cognition.motivation import goal_projection
 from digital_life.cursors import CursorCodec, CursorScope
 from digital_life.errors import ApplicationError
 from digital_life.runtime.store import world_time_at
@@ -66,7 +67,7 @@ def life_event_view(row: RowMapping) -> dict:
     raw = row["data"]
     if kind in ("activity.changed", "room.background_changed"):
         data = activity_view(raw)
-    elif kind == "room.action_result":
+    elif kind in ("room.action_result", "life.goal_changed"):
         data = raw
     elif kind == "sleep.changed":
         data = {"phase": raw["phase"]}
@@ -106,7 +107,7 @@ def read_life_page(
         FROM events
         WHERE character_id = :character AND sequence > :position AND sequence <= :high
           AND channel_id IS NULL AND type IN ('activity.changed', 'room.background_changed', 'room.action_result',
-              'sleep.changed', 'runtime.status_changed', 'runtime.restored')
+              'sleep.changed', 'runtime.status_changed', 'runtime.restored', 'life.goal_changed')
         ORDER BY sequence {order} LIMIT :limit
         """),
             {"character": character, "position": position, "high": high, "limit": limit + 1},
@@ -128,6 +129,7 @@ def read_life_page(
         """),
         {"character": character},
     ).mappings()
+    goal = goal_projection(connection, character)
     return {
         "projection_version": 1,
         "character_id": character,
@@ -143,6 +145,7 @@ def read_life_page(
             else {}
         ),
         "body": read_body(connection, character, state),
+        **({"goal": goal} if goal else {}),
         "primary_activity": project_current_activity(connection, character, state["activity"])
         if state["activity"]
         else None,

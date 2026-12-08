@@ -18,8 +18,12 @@ POSTURES = {
     "eat_noodles": "seated",
     "eat_meal": "seated",
     "drink_water": "seated",
+    "drink_milk": "seated",
+    "care_rest": "lying",
+    "consult_clinic": "seated",
     "feed_cat": "crouching",
     "play_with_cat": "crouching",
+    "clean_litter": "crouching",
     "short_rest": "lying",
 }
 
@@ -49,7 +53,13 @@ def read_body(connection, character: str, state: Mapping) -> dict:
     meters = row["body"] or INITIAL_BODY
     return {
         **{name: meters.get(name, default) for name, default in INITIAL_BODY.items()},
-        "health": "fever" if temperature >= 38 else "ill" if row["unwell"] else "healthy",
+        "health": (
+            "fever"
+            if temperature >= 38
+            else "ill"
+            if row["unwell"] or meters.get("pain")
+            else "healthy"
+        ),
         "temperature_c": temperature,
         "posture": posture,
     }

@@ -22,8 +22,10 @@ OBJECTS = {
     "kettle": "烧水壶",
     "toilet": "坐便器",
     "sink": "盥洗台或水槽",
+    "shower": "淋浴设施",
     "cat": "猫",
     "cat_bowl": "猫食碗",
+    "cat_litter_box": "猫砂盆",
 }
 
 BUILTIN_OBJECTS = {
@@ -47,8 +49,10 @@ BUILTIN_OBJECTS = {
         "kettle",
         "toilet",
         "sink",
+        "shower",
         "cat",
         "cat_bowl",
+        "cat_litter_box",
     ],
     "corridor": [],
 }

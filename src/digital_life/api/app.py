@@ -37,6 +37,7 @@ from digital_life.api.presentation import mount_presentation_routes
 from digital_life.api.problem import problem_response
 from digital_life.api.scenes import mount_scene_routes
 from digital_life.api.social import mount_social_routes
+from digital_life.cognition.motivation import goal_projection
 from digital_life.cognition.runtime import maintain_memory
 from digital_life.config import FIXTURE_CHARACTER, Settings
 from digital_life.contracts import OPENAPI, PROFILE, accepts_schema
@@ -73,6 +74,7 @@ def normalize_inbound(payload: dict) -> dict:
         payload["kind"] == "created"
         and not (content["text"] or "").strip()
         and not content["media_refs"]
+        and not content.get("attachment_names")
     ):
         raise ApplicationError(422, "invalid_request")
     normalized = {
@@ -80,6 +82,8 @@ def normalize_inbound(payload: dict) -> dict:
     }
     normalized["occurred_at"] = utc_text(datetime.fromisoformat(payload["occurred_at"]))
     normalized["content"] = {"text": content["text"], "media_refs": content["media_refs"]}
+    if content.get("attachment_names"):
+        normalized["content"]["attachment_names"] = content["attachment_names"]
     if "reply_to_platform_message_id" in payload:
         normalized["reply_to_platform_message_id"] = payload["reply_to_platform_message_id"]
     return normalized
@@ -293,6 +297,7 @@ def create_app(
                 if settings.runtime_enabled and "character.admin" in grant["capabilities"]
                 else None
             )
+            goal = goal_projection(connection, character_id) if settings.life_enabled else None
             return {
                 "character_id": character_id,
                 "state_revision": state["state_revision"],
@@ -310,6 +315,7 @@ def create_app(
                     "cause": state["sleep_cause"],
                 },
                 "activity": state["activity"],
+                **({"goal": goal} if goal else {}),
                 "wake_alarm": alarm_view(alarm) if alarm is not None else None,
                 "last_state_at": utc_text(state["last_state_at"]),
             }
@@ -429,7 +435,7 @@ def create_app(
         app.include_router(mount_social_routes(repository, authenticated_subject, clock))
 
     if settings.life_enabled:
-        mount_body_routes(app, repository, authenticated_subject)
+        mount_body_routes(app, repository, authenticated_subject, clock)
         mount_presentation_routes(app, repository, codec, authenticated_subject, clock)
         scene_vision = (
             SceneVision(

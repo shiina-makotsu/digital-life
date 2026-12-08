@@ -17,6 +17,7 @@ from digital_life.adapters.storage.channel_evidence import (
     diagnostic_audience,
 )
 from digital_life.adapters.storage.outbox import DRAFT_PURPOSE, SOCIAL_AGENDA_PREFIX, Outbox
+from digital_life.adapters.storage.personas import persona_revision
 from digital_life.cognition.policy import Affect
 from digital_life.config import FIXTURE_OWNER
 from digital_life.contracts import BASELINE
@@ -251,11 +252,12 @@ def _discover(tx, contacts, affect):
             )
 
 
-def _move(tx, row, status, reason, *, ready_at=None, delivery_id=None):
+def _move(tx, row, status, reason, *, ready_at=None, delivery_id=None, persona=None):
     tx.connection.execute(
         text("""
         UPDATE social_agenda SET status=:status,reason=:reason,ready_at=COALESCE(:ready,ready_at),
-          delivery_id=:delivery,selected_sequence=:selected,changed_at=:now,revision=revision+1
+          delivery_id=:delivery,selected_sequence=:selected,persona_revision=:persona,
+          changed_at=:now,revision=revision+1
         WHERE character_id=:character AND agenda_id=:agenda
     """),
         {
@@ -264,6 +266,7 @@ def _move(tx, row, status, reason, *, ready_at=None, delivery_id=None):
             "ready": ready_at,
             "delivery": delivery_id,
             "selected": tx.position if delivery_id else None,
+            "persona": persona,
             "now": tx.now,
             "character": tx.character,
             "agenda": row["agenda_id"],
@@ -361,6 +364,10 @@ def delivery_agenda_valid(tx, delivery):
         row
         and row["status"] == "queued"
         and not row["incoming_now"]
+        and (
+            row["persona_revision"] is None
+            or row["persona_revision"] == persona_revision(tx.connection, tx.character)
+        )
         and tx.now < row["expires_at"]
         and not _quiet_until(tx)
         and _topic(tx, row)
@@ -400,7 +407,7 @@ def _cooldown(tx, row):
     return max(deadlines)
 
 
-def _delay_reason(tx, row, affect, incoming):
+def _delay_reason(tx, row, affect, incoming, *, prefers_chat=False):
     if quiet := _quiet_until(tx):
         return "quiet_hours", quiet
     if tx.state["sleep_phase"] != "awake":
@@ -415,7 +422,8 @@ def _delay_reason(tx, row, affect, incoming):
     ]
     if affect.social_energy < minimum or affect.fatigue >= 0.78 or affect.pressure >= 0.75:
         return "low_social_energy", tx.now + REEVALUATE
-    if row["kind"] == "relationship" and affect.boredom < 0.55:
+    threshold = 0.48 if prefers_chat else 0.55
+    if row["kind"] == "relationship" and affect.boredom < threshold:
         return "occupied", tx.now + REEVALUATE
     cooldown = _cooldown(tx, row)
     return ("cooldown", cooldown) if cooldown > tx.now else None
@@ -478,7 +486,14 @@ def _queue_connection_notice(tx, outbox, contacts, affect, incoming):
         return
 
 
-def advance_social(tx: RuntimeTransaction, *, incoming: bool) -> None:
+def advance_social(
+    tx: RuntimeTransaction,
+    *,
+    incoming: bool,
+    prefers_chat=False,
+    persona: int | None = None,
+    agreements_only: bool = False,
+) -> str | None:
     # 复用认知重评节律，未配置主动渠道时只做一次小查询。
     enabled = tx.connection.execute(
         text("""
@@ -487,7 +502,7 @@ def advance_social(tx: RuntimeTransaction, *, incoming: bool) -> None:
         {"character": tx.character},
     ).scalar_one_or_none()
     if not enabled:
-        return
+        return None
     values = tx.connection.execute(
         text("""
         SELECT state FROM cognition_state WHERE character_id=:character
@@ -498,6 +513,23 @@ def advance_social(tx: RuntimeTransaction, *, incoming: bool) -> None:
     contacts = _contacts(tx)
     if contacts:
         _discover(tx, contacts, affect)
+    if prefers_chat and affect.boredom >= 0.48 and not incoming and not _quiet_until(tx):
+        for contact in sorted(
+            contacts, key=lambda value: (value.days, value.heard_at), reverse=True
+        ):
+            route = {"channel_id": contact.channel_id, "conversation_id": contact.conversation_id}
+            if _cooldown(tx, {**route, "contact_event_id": contact.event_id}) > tx.now:
+                continue
+            key = f"boredom:{contact.event_id}"
+            already_planned = tx.connection.execute(
+                text(
+                    "SELECT 1 FROM social_agenda WHERE character_id=:character AND topic_key=:key"
+                ),
+                {"character": tx.character, "key": key},
+            ).scalar_one_or_none()
+            if not already_planned:
+                _add(tx, contact, "relationship", key, tx.now, tx.now + ACTIVITY_WINDOW)
+                break
     tx.connection.execute(
         text("""
         UPDATE social_agenda SET status='expired',reason='topic_expired',
@@ -511,10 +543,11 @@ def advance_social(tx: RuntimeTransaction, *, incoming: bool) -> None:
             text("""
         SELECT * FROM social_agenda WHERE character_id=:character AND ready_at<=:now
           AND expires_at>:now AND status IN ('waiting','deferred')
+          AND (NOT :agreements_only OR kind='agreement')
         ORDER BY CASE kind WHEN 'agreement' THEN 0 WHEN 'activity' THEN 1 ELSE 2 END,ready_at,agenda_id
         LIMIT 12
     """),
-            {"character": tx.character, "now": tx.now},
+            {"character": tx.character, "now": tx.now, "agreements_only": agreements_only},
         )
         .mappings()
         .all()
@@ -533,7 +566,7 @@ def advance_social(tx: RuntimeTransaction, *, incoming: bool) -> None:
         if topic is None:
             _move(tx, row, "cancelled", "evidence_changed")
             continue
-        if delay := _delay_reason(tx, row, affect, incoming):
+        if delay := _delay_reason(tx, row, affect, incoming, prefers_chat=prefers_chat):
             _defer(tx, row, *delay)
             continue
         content, scope, refs = topic
@@ -557,10 +590,12 @@ def advance_social(tx: RuntimeTransaction, *, incoming: bool) -> None:
                 raise
             _move(tx, row, "cancelled", "evidence_changed")
             continue
-        _move(tx, row, "queued", "selected", delivery_id=draft["delivery_id"])
+        _move(tx, row, "queued", "selected", delivery_id=draft["delivery_id"], persona=persona)
         # 每次认知重评最多取一个计划，即使两个会话同时有话题。
-        return
-    _queue_connection_notice(tx, outbox, contacts, affect, incoming)
+        return draft["delivery_id"]
+    if persona is None:
+        _queue_connection_notice(tx, outbox, contacts, affect, incoming)
+    return None
 
 
 def control_agenda(tx: RuntimeTransaction, agenda_id: str, revision: int, action: str, until=None):

@@ -8145,12 +8145,14 @@
             "kettle",
             "toilet",
             "sink",
+            "shower",
             "cat",
-            "cat_bowl"
+            "cat_bowl",
+            "cat_litter_box"
           ]
         },
         "uniqueItems": true,
-        "maxItems": 23
+        "maxItems": 25
       },
       "SceneSlot": {
         "type": "object",
@@ -8501,8 +8503,10 @@
                 "kettle",
                 "toilet",
                 "sink",
+                "shower",
                 "cat",
-                "cat_bowl"
+                "cat_bowl",
+                "cat_litter_box"
               ]
             },
             "additionalProperties": {
@@ -8701,6 +8705,10 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "thirst": {"type": "integer", "minimum": 0, "maximum": 100},
+          "cleanliness": {"type": "integer", "minimum": 0, "maximum": 100},
+          "hygiene_discomfort": {"type": "integer", "minimum": 0, "maximum": 100},
+          "pain": {"type": "integer", "minimum": 0, "maximum": 100},
           "hunger": {
             "type": "integer",
             "minimum": 0,
@@ -8752,6 +8760,7 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "pain": {"type": ["integer", "null"], "minimum": 0, "maximum": 100},
           "temperature_c": {
             "type": "number",
             "minimum": 34,
@@ -9064,6 +9073,7 @@
       "CharacterState": {
         "type": "object",
         "properties": {
+          "goal": {"$ref": "#/components/schemas/LifeGoal"},
           "character_id": {
             "type": "string",
             "minLength": 1
@@ -9797,6 +9807,11 @@
       "MessageContent": {
         "type": "object",
         "properties": {
+          "attachment_names": {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1, "maxLength": 160},
+            "maxItems": 8
+          },
           "text": {
             "anyOf": [
               {
@@ -10833,6 +10848,17 @@
           "hand_inputs"
         ]
       },
+      "LifeGoal": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "goal_id": {"type": "string", "minLength": 1},
+          "title": {"type": "string", "minLength": 1},
+          "status": {"enum": ["waiting", "running", "completed", "abandoned"]},
+          "review_at": {"type": "string", "format": "date-time"}
+        },
+        "required": ["goal_id", "title", "status", "review_at"]
+      },
       "LifeActivity": {
         "type": "object",
         "additionalProperties": false,
@@ -10910,6 +10936,7 @@
               "activity.changed",
               "room.background_changed",
               "room.action_result",
+              "life.goal_changed",
               "sleep.changed",
               "runtime.status_changed",
               "runtime.restored"
@@ -10943,6 +10970,10 @@
           "data"
         ],
         "allOf": [
+          {
+            "if": {"properties": {"type": {"const": "life.goal_changed"}}},
+            "then": {"properties": {"data": {"$ref": "#/components/schemas/LifeGoal"}}}
+          },
           {
             "if": {
               "properties": {
@@ -10981,6 +11012,19 @@
                     "decision_id": {
                       "type": "string",
                       "minLength": 1
+                    },
+                    "goal_id": {"type": "string", "minLength": 1},
+                    "body_change": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "before": {"type": "integer", "minimum": 0, "maximum": 100},
+                          "after": {"type": "integer", "minimum": 0, "maximum": 100}
+                        },
+                        "required": ["before", "after"]
+                      }
                     },
                     "activity_id": {
                       "type": "string",
@@ -11085,6 +11129,7 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "goal": {"$ref": "#/components/schemas/LifeGoal"},
           "body": {
             "$ref": "#/components/schemas/BodyState"
           },

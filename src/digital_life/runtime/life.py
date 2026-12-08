@@ -16,6 +16,14 @@ from digital_life.adapters.storage.channel_evidence import (
     bind_channel_evidence,
 )
 from digital_life.adapters.storage.outbox import DRAFT_PURPOSE, Outbox
+from digital_life.cognition.life_actions import LifeActions
+from digital_life.cognition.motivation import (
+    GOAL_TITLES,
+    PERSONAL_RECALL,
+    Motivation,
+    read_motivation,
+)
+from digital_life.cognition.persona import Persona
 from digital_life.cognition.policy import SocialTarget
 from digital_life.cognition.runtime import advance_cognition, choose_room_activity
 from digital_life.cognition.social import advance_social
@@ -33,9 +41,10 @@ from digital_life.config import (
 from digital_life.errors import ApplicationError
 from digital_life.memory.behavior import scoped_preference
 from digital_life.memory.language import PREFERENCES, preference_query
-from digital_life.memory.recall import is_resume_cue, recall_project
+from digital_life.memory.recall import attachment_recall_cue, is_resume_cue, recall_project
 from digital_life.memory.store import MemoryStore
 from digital_life.memory.types import BoundMemory, MemoryCue, MemoryReference, MemoryScope
+from digital_life.plugins.scene_objects import BUILTIN_OBJECTS
 from digital_life.plugins.scenes import read_locations
 from digital_life.runtime.project_review import (
     OWNER_VISITOR,
@@ -44,14 +53,17 @@ from digital_life.runtime.project_review import (
     requested_review,
 )
 from digital_life.runtime.store import RuntimeTransaction
+from digital_life.world.locations import Locations
+from digital_life.world.policy import sleep_period
 from digital_life.world.room import advance_room
 
 INCOMING_WINDOW = timedelta(minutes=3)
 MAX_CUE_CHARS = 480
+PERSONAL_QUESTIONS = ("你刚才做了什么", "你今天做了什么", "你在忙什么", "你刚才在做什么")
 
 
 def conversation_targets(
-    tx: RuntimeTransaction, *, simulated_social: bool
+    tx: RuntimeTransaction, *, simulated_social: bool, deferred: bool = False
 ) -> tuple[SocialTarget, ...]:
     quiet = not 7 <= tx.now.astimezone(ZoneInfo(tx.state["world_timezone"])).hour < 23
     rows = tx.connection.execute(
@@ -84,9 +96,13 @@ def conversation_targets(
         )
         SELECT e.channel_id, e.conversation_id, e.recorded_at AS heard_at, e.sequence, e.event_id, e.allow_proactive,
                NOT EXISTS (
-                 SELECT 1 FROM deliveries d WHERE d.character_id=e.character_id AND d.idempotency_key IN (
-                   'fixture-reply:' || e.event_id, 'channel-evidence:reply:' || e.event_id,
-                   'project-review:' || e.event_id
+                 SELECT 1 FROM deliveries d WHERE d.character_id=e.character_id AND (
+                   d.idempotency_key IN ('fixture-reply:' || e.event_id,
+                       'channel-evidence:reply:' || e.event_id, 'project-review:' || e.event_id)
+                   OR (:deferred AND d.channel_id=e.channel_id AND d.conversation_id=e.conversation_id
+                       AND d.reply_to_platform_message_id=(
+                           SELECT payload->>'platform_message_id' FROM inbox WHERE event_id=e.event_id
+                       ))
                  )
                ) AS unanswered,
                (SELECT MAX(d.created_at) FROM deliveries d WHERE d.character_id = e.character_id
@@ -99,7 +115,8 @@ def conversation_targets(
         {
             "character": tx.character,
             "now": tx.now,
-            "recent": tx.now - timedelta(hours=3),
+            "recent": tx.now - timedelta(hours=12 if deferred else 3),
+            "deferred": deferred,
             "last_day": tx.now - timedelta(days=1),
             "simulated": simulated_social,
             "onebot": FIXTURE_CHANNEL,
@@ -113,9 +130,9 @@ def conversation_targets(
     targets = []
     for row in rows:
         managed_reply = row["allow_proactive"] is not None
-        incoming = tx.now - row["heard_at"] < INCOMING_WINDOW and (
-            not managed_reply or row["unanswered"]
-        )
+        incoming = (
+            tx.now - row["heard_at"] < INCOMING_WINDOW or (deferred and managed_reply)
+        ) and (not managed_reply or row["unanswered"])
         # 已登记账号的主动发言由有出处的计划处理。旧合成回放保留原先的候选语义。
         if not incoming and managed_reply:
             continue
@@ -146,7 +163,9 @@ def _incoming_reply(
         tx.connection.execute(
             text("""
         SELECT LEFT(i.payload #>> '{content,text}', :limit) AS phrase,
-               i.payload->>'platform_message_id' AS message_id, i.payload->>'sender_id' AS person_id
+               i.payload->>'platform_message_id' AS message_id, i.payload->>'sender_id' AS person_id,
+               COALESCE(i.payload #> '{content,attachment_names}',
+                        i.payload #> '{content,media_refs}') AS media_refs
         FROM inbox i JOIN events e USING (event_id)
         WHERE i.character_id = :character AND i.channel_id = :channel
           AND e.conversation_id = :conversation AND i.event_id = :event
@@ -174,11 +193,13 @@ def _incoming_reply(
     )
     cue = "继续上次那个" if review else phrase
     # 普通聊天按原路径应答，指向旧事的短句才查项目记忆。
-    choice = (
-        recall_project(tx.connection, scope, MemoryCue(cue, person_id=person_id or ""), tx.now)
-        if len(phrase) <= MAX_CUE_CHARS and is_resume_cue(cue)
-        else None
-    )
+    recall_cue = None
+    if len(phrase) <= MAX_CUE_CHARS:
+        if is_resume_cue(cue):
+            recall_cue = MemoryCue(cue, person_id=person_id or "")
+        elif source["media_refs"]:
+            recall_cue = attachment_recall_cue(phrase, source["media_refs"], person_id or "")
+    choice = recall_project(tx.connection, scope, recall_cue, tx.now) if recall_cue else None
     records = ()
     reply = LOCAL_ACK
     diagnostic = None
@@ -199,6 +220,11 @@ def _incoming_reply(
             reply = f"「{label}」第 {item.project_version} 版已经暂缓{when}。"
         elif item.plan_state == "cancelled":
             reply = f"「{label}」第 {item.project_version} 版的安排已经取消了。"
+        elif recall_cue.attachment_name:
+            reply = (
+                f"「{label}」第 {recall_cue.project_version} 版收到了。"
+                f"按上次的记录，下一步先{item.next_step}。"
+            )
         else:
             reply = f"我记得「{label}」第 {item.project_version} 版的下一步是：{item.next_step}。"
             if review:
@@ -222,6 +248,17 @@ def _incoming_reply(
                 reply = f"你说过{'不再偏好' if item['plan_state'] == 'cancelled' else '更偏好'}「{value}」。"
         else:
             reply = "这点我还没记准，你指的是哪一类习惯？"
+    elif (
+        target.channel_id == FIXTURE_DESKTOP
+        and person_id == OWNER_VISITOR
+        and any(question in phrase for question in PERSONAL_QUESTIONS)
+    ):
+        experiences = read_motivation(tx.connection, tx.character).get("experiences", {})
+        verified = [(kind, value) for kind, value in experiences.items() if kind in PERSONAL_RECALL]
+        if verified:
+            kind, _ = max(verified, key=lambda item: item[1]["at"])
+            action = GOAL_TITLES[kind].removeprefix("想")
+            reply = f"我最近{action}，已经保存了当时的进度。"
     elif target.channel_id != FIXTURE_DESKTOP or person_id == OWNER_VISITOR:
         summary, diagnostic = answer_connection_question(
             tx, target.channel_id, target.conversation_id, phrase
@@ -244,19 +281,59 @@ def advance_life(
     simulated_social: bool = False,
     cat_enabled=False,
     game_side: Literal["left", "right"] = "left",
+    strategy: Literal["desire", "schedule"] = "schedule",
+    persona: Persona | None = None,
 ) -> None:
+    locations = read_locations(tx.connection, tx.character)
+    motivation = planner = None
+    if strategy == "desire":
+        if tx.state["sleep_phase"] == "forced_sleep" and tx.state["sleep_cause"] in (
+            "planned_stop",
+            "unexpected_stop",
+        ):
+            local = tx.now.astimezone(ZoneInfo(tx.state["world_timezone"]))
+            tx.sleep("sleeping" if sleep_period(local) else "awake")
+        if locations is None:
+            locations = Locations(
+                "scenes", {"room": frozenset(BUILTIN_OBJECTS["room"]) | {"coffee_machine"}}
+            )
+        motivation = Motivation(tx, persona)
+        incoming = tx.state["sleep_phase"] == "awake" and any(
+            target.incoming
+            for target in conversation_targets(tx, simulated_social=simulated_social, deferred=True)
+        )
+        planner = LifeActions(
+            motivation,
+            cat_enabled=cat_enabled,
+            incoming=incoming,
+            offer_chat=lambda preferred, only_agreements: advance_social(
+                tx,
+                incoming=incoming,
+                prefers_chat=preferred,
+                persona=motivation.state["persona_revision"],
+                agreements_only=only_agreements,
+            ),
+        )
     advance_room(
         tx,
         cat_enabled=cat_enabled,
         game_side=game_side,
-        locations=read_locations(tx.connection, tx.character),
+        locations=locations,
         dispatch=choose_room_activity,
+        plan=planner.plan if planner else None,
+        observe=motivation.observe if motivation else None,
     )
+    if motivation:
+        motivation.save()
     targets = (
-        conversation_targets(tx, simulated_social=simulated_social)
+        conversation_targets(tx, simulated_social=simulated_social, deferred=strategy == "desire")
         if tx.state["sleep_phase"] == "awake"
         else ()
     )
+    if strategy == "desire":
+        activity = tx.state.get("activity") or {}
+        playing = activity.get("kind") == "game" and activity.get("status") == "running"
+        targets = tuple(target for target in targets if target.incoming and not playing)
     decision = advance_cognition(
         tx,
         model=BudgetedMockModel(tx.connection, tx.character, tx.state["mode"], tx.now),
@@ -268,7 +345,8 @@ def advance_life(
         return
     if decision.action.target is not None and decision.action.kind == "chat_candidate":
         _send_chat_candidate(tx, decision.action.target)
-    advance_social(tx, incoming=any(target.incoming for target in targets))
+    if strategy == "schedule":
+        advance_social(tx, incoming=any(target.incoming for target in targets))
 
 
 def _send_chat_candidate(tx: RuntimeTransaction, target: SocialTarget) -> None:

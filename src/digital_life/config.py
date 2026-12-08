@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from math import isfinite
 from pathlib import Path
 from secrets import compare_digest
+from typing import Literal
 from urllib.parse import urlsplit
 
 from sqlalchemy.engine import make_url
@@ -75,6 +76,7 @@ class Settings:
     workspace_dir: Path | None = field(default=None, repr=False)
     api_port: int = 8765
     boot_local_worker: bool = False
+    life_policy: Literal["desire", "schedule"] = "desire"
 
     @classmethod
     def from_environment(cls) -> "Settings":
@@ -133,6 +135,9 @@ class Settings:
         if managed and not any(subject == "fixture-telegram" for subject, _ in tokens):
             # 内置网关与核心在同一进程部署，缺省时生成独立的内部授权令牌。
             tokens += (("fixture-telegram", secrets.token_urlsafe(36).encode()),)
+        life_policy = os.getenv("DL_LIFE_POLICY", "desire")
+        if life_policy not in {"desire", "schedule"}:
+            raise RuntimeError("Set DL_LIFE_POLICY to desire or schedule.")
         return cls(
             database_url(),
             cursor_key,
@@ -173,6 +178,7 @@ class Settings:
             else None,
             api_port=int(os.getenv("DL_PORT", "8765")),
             boot_local_worker=os.getenv("DL_BOOT_LOCAL_WORKER", "0") == "1",
+            life_policy=life_policy,
         )
 
     def authenticate(self, credential: str) -> str | None:

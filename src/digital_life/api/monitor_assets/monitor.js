@@ -11,6 +11,9 @@ const labels = {
     brew_tea: "泡茶", drink_tea: "喝茶", read: "阅读", clean: "整理房间", craft: "做手工",
     use_phone: "使用手机", use_computer: "使用电脑", bathroom: "如厕", cook: "做饭",
     wash_up: "洗漱", stretch: "拉伸", short_rest: "午间小憩",
+    drink_milk: "喝热牛奶", shower: "洗澡", wipe_down: "简单清洁",
+    care_rest: "身体不适，正在休息", take_remedy: "模拟用药", consult_clinic: "模拟就医",
+    clean_litter: "清理猫砂",
     order_food: "等外卖", eat_meal: "用餐", game: "打内置游戏", maintain_server: "维护虚拟服务器",
     assemble_model: "拼胶", feed_cat: "喂虚拟猫", play_with_cat: "逗虚拟猫"
   },
@@ -19,6 +22,7 @@ const labels = {
   event: {
     "activity.changed": "活动变化", "room.background_changed": "后台活动变化",
     "room.goal_selected": "选定目标", "room.draft_checkpoint": "保存草稿进度",
+    "life.goal_changed": "生活目标变化",
     "room.inventory_changed": "库存变化", "sleep.changed": "休眠变化", "mode.changed": "运行模式变化",
     "room.operation_recorded": "物件操作记录",
     "message.received": "收到消息", "message.delivery_changed": "递送变化",

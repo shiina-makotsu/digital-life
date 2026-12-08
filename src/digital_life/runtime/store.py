@@ -189,7 +189,9 @@ class RuntimeTransaction:
             },
         )
 
-    def sleep(self, phase: str, cause: str | None = None) -> None:
+    def sleep(
+        self, phase: str, cause: str | None = None, *, estimated_since: datetime | None = None
+    ) -> None:
         previous = self.state["sleep_phase"]
         if (previous, self.state["sleep_cause"]) == (phase, cause):
             return
@@ -208,12 +210,20 @@ class RuntimeTransaction:
             )
             since = cycle = None
         elif previous == "awake":
-            since, cycle = self.now, uuid4().hex
+            since, cycle = estimated_since or self.now, uuid4().hex
         else:
             since, cycle = self.state["sleep_since"], self.state["sleep_cycle"]
         activity = self.state["activity"]
         paused = phase != "awake" and activity and activity["status"] == "running"
         if paused:
+            self.connection.execute(
+                text("""
+                    UPDATE room_activities SET paused_at=:now
+                    WHERE character_id=:character AND activity_id=:activity
+                      AND status='running' AND paused_at IS NULL
+                """),
+                {"now": since, "character": self.character, "activity": activity["activity_id"]},
+            )
             activity = {**activity, "status": "paused"}
         revision = self.change(
             sleep_phase=phase,

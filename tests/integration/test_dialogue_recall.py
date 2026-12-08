@@ -57,7 +57,11 @@ def inbound(
     kind="created",
     platform_id=None,
     sender_id="fixture-visitor",
+    attachment_names=(),
 ):
+    content = {"text": body, "media_refs": []}
+    if attachment_names:
+        content["attachment_names"] = list(attachment_names)
     response = client.post(
         CHARACTER + "/messages/inbound",
         headers=CHANNEL,
@@ -69,7 +73,7 @@ def inbound(
             "kind": kind,
             "sender_id": sender_id if kind != "deleted" else None,
             "occurred_at": utc_text(now),
-            "content": {"text": body, "media_refs": []},
+            "content": content,
         },
     )
     assert response.status_code == 202, response.text
@@ -166,6 +170,24 @@ def acknowledge(client, draft, now):
         },
     )
     assert receipt.status_code == 200 and receipt.json()["status"] == "delivered"
+
+
+def test_named_new_attachment_resumes_the_same_project_in_scope(dialogue):
+    engine, client, clock = dialogue
+    seed_project(engine, client, clock[0], 1, "查旧版本")
+    seed_project(engine, client, clock[0], 2, "核对已确认的目录")
+    seed_project(engine, client, clock[0], 3, "仅在私聊出现的线索", conversation="sim-private")
+    clock[0] = START
+    worker, lease = wake_worker(engine, client, clock[0])
+    assert claim(client) == []
+    clock[0] += timedelta(seconds=1)
+    inbound(client, clock[0], "attachment-r3", attachment_names=("读书清单-v3.docx",))
+    assert worker.tick(lease, clock[0])
+    (delivery,) = claim(client)
+    assert "第 3 版收到了" in delivery["content"]["text"]
+    assert "核对已确认的目录" in delivery["content"]["text"]
+    assert "仅在私聊出现的线索" not in delivery["content"]["text"]
+    assert delivery["reply_to_platform_message_id"] == "attachment-r3"
 
 
 def test_dialogue_resumes_corrected_project_after_worker_restart(dialogue):

@@ -99,7 +99,7 @@ const bedsideSet = {
 const roomObjectSets = { full: wideSet, bed: bedsideSet, desk: deskSet, washroom: bathroomSet }
 const roomFixtureActions = new Set([
   'draft', 'read', 'craft', 'assemble_model', 'use_computer', 'game', 'maintain_server',
-  'drink_water', 'drink_tea', 'drink_coffee', 'boil_water', 'brew_tea', 'brew_coffee', 'grind_coffee',
+  'drink_water', 'drink_tea', 'drink_coffee', 'drink_milk', 'boil_water', 'brew_tea', 'brew_coffee', 'grind_coffee',
   'prepare_noodles', 'eat_noodles', 'eat_meal', 'cook', 'clean',
 ])
 const objectClamp = (value, low = 0, high = 1) => Math.max(low, Math.min(high, value))
@@ -584,7 +584,7 @@ function deskActivity(kind, elapsed, objects = deskSet, noodle = null) {
       [420, t => write('writing-done','纸笔都已放回',leftIdle,path(paper,rightIdle,t),[],{ink:1,finished:t>=1})],
     ], tick)
   }
-  if (['drink_water','drink_coffee','drink_tea','boil_water','brew_tea','brew_coffee','grind_coffee'].includes(kind)) {
+  if (['drink_water','drink_coffee','drink_tea','drink_milk','boil_water','brew_tea','brew_coffee','grind_coffee'].includes(kind)) {
     const kettle = objectGrip(objects.kettle)
     const cup = objectGrip(objects.deskCup)
     const opening = objectAnchor(objects.deskCup,objects.deskCup.opening)

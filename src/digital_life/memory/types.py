@@ -81,6 +81,7 @@ class MemoryCue:
     project_id: str | None = None
     project_version: int | None = None
     person_id: str | None = None
+    attachment_name: str | None = None
 
 
 @dataclass(frozen=True)
