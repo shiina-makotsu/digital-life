@@ -23,8 +23,12 @@ export function startDesktopPet({ action, windows, roomPath, isLocked, isClickTh
     && !isLocked() && !isClickThrough()
 
   function position(window, {x, y}) {
+    // 指针在缩放屏幕上的位置可能含小数，原生窗口只接受整数坐标。
+    const left = Math.round(x)
+    const top = Math.round(y)
+    if (!Number.isFinite(left) || !Number.isFinite(top)) return
     const [oldX, oldY] = window.getPosition()
-    if (x !== oldX || y !== oldY) window.setPosition(x, y)
+    if (left !== oldX || top !== oldY) window.setPosition(left || 0, top || 0)
   }
 
   function pose(window, clip, left = false, speech = '') {

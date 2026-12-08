@@ -1,13 +1,10 @@
 Unicode true
-!include WinMessages.nsh
 !include FileFunc.nsh
-SetCompressor lzma
-SetCompressorDictSize 32
+; Decode files independently so upgrades can skip the bytes already on disk.
+SetCompressor zlib
 RequestExecutionLevel user
 Name "数字生命"
 Caption "数字生命"
-SubCaption 3 " · 正在解包运行文件"
-SubCaption 4 " · 正在启动"
 Icon "digital-life.ico"
 VIProductVersion "${DL_VERSION}.0"
 VIFileVersion "${DL_VERSION}.0"
@@ -20,44 +17,38 @@ VIAddVersionKey /LANG=1033 "ProductVersion" "${DL_VERSION}"
 VIAddVersionKey /LANG=1033 "OriginalFilename" "digital-life-${DL_VERSION}-windows-x86_64-portable.exe"
 OutFile "${DL_OUTPUT}"
 SilentInstall silent
-AutoCloseWindow true
-ShowInstDetails nevershow
-BrandingText " "
-CompletedText "运行文件已就绪"
-LangString ^Extract 1033 "正在解包："
-Page instfiles "" UnpackWindow
 
 Var AppHome
 Var UnpackLock
-Var UnpackTotal
-Var UnpackDone
-Var ReusedFiles
-Var ExtractedFiles
+Var ExistingPayload
+Var Preparing
+Var OutputDirectory
 Var Marked
 Var MarkerTime
 Var PreviousPayload
+Var FileInfo
 Var HashProvider
 Var HashBuffer
-Var ProgressBar
-Var ProgressText
 
-!macro PayloadPlan name length digest
+!macro PayloadFile index name directory length digest
+  StrCmp $ExistingPayload 0 payload_needed_${index}
   StrCpy $0 "$INSTDIR\${name}"
   StrCpy $1 "${length}"
   StrCpy $2 "${digest}"
   StrCpy $3 $Marked
   Call PayloadMatches
   Pop $0
-  StrCmp $0 1 +2
-  IntOp $UnpackTotal $UnpackTotal + 1
-  Push $0
-!macroend
-
-!macro PayloadFile index name directory length digest
-  Pop $0
   StrCmp $0 1 payload_done_${index}
+payload_needed_${index}:
+  StrCmp $Preparing 1 payload_directory_${index}
+  Call BeginPreparation
+payload_directory_${index}:
+  StrCmp $OutputDirectory "${directory}" payload_previous_${index}
+  ClearErrors
   SetOutPath "$INSTDIR\${directory}"
   IfErrors extractFailed
+  StrCpy $OutputDirectory "${directory}"
+payload_previous_${index}:
   StrCmp $PreviousPayload "" payload_extract_${index}
   StrCpy $0 "$PreviousPayload\${name}"
   StrCpy $1 "${length}"
@@ -67,17 +58,11 @@ Var ProgressText
   Pop $0
   StrCmp $0 1 0 payload_extract_${index}
   System::Call 'kernel32::CopyFileW(w "$PreviousPayload\${name}", w "$INSTDIR\${name}", i 0) i.r0'
-  StrCmp $0 0 payload_extract_${index}
-  IntOp $ReusedFiles $ReusedFiles + 1
-  Goto payload_prepared_${index}
+  StrCmp $0 0 0 payload_done_${index}
 payload_extract_${index}:
   ClearErrors
   File "${DL_STAGE}\${name}"
   IfErrors extractFailed
-  IntOp $ExtractedFiles $ExtractedFiles + 1
-payload_prepared_${index}:
-  IntOp $UnpackDone $UnpackDone + 1
-  Call ShowProgress
 payload_done_${index}:
 !macroend
 
@@ -98,29 +83,6 @@ resolved:
   Pop $8
   StrCmp $7 -1 locked
   StrCpy $UnpackLock $7
-  StrCpy $UnpackTotal 0
-  StrCpy $UnpackDone 0
-  StrCpy $ReusedFiles 0
-  StrCpy $ExtractedFiles 0
-  StrCpy $Marked 0
-  System::Call 'kernel32::CreateFileW(w "$INSTDIR\payload.ready", i 0x80, i 7, p 0, i 3, i 0, p 0) p.r4'
-  StrCmp $4 -1 markerChecked
-  System::Call 'kernel32::GetFileTime(p r4, p 0, p 0, *l .r5) i.r6'
-  System::Call 'kernel32::CloseHandle(p r4) i'
-  StrCmp $6 1 0 markerChecked
-  StrCpy $MarkerTime $5
-  StrCpy $Marked 1
-markerChecked:
-  StrCpy $HashProvider 0
-  StrCpy $HashBuffer 0
-  !verbose push
-  !verbose 2
-  !include "${DL_FILE_CHECKS}"
-  !verbose pop
-  StrCmp $UnpackTotal 0 noUnpack
-  Call FindPreviousPayload
-  SetSilent normal
-noUnpack:
   Return
 locked:
   StrCmp $8 32 alreadyRunning
@@ -154,14 +116,42 @@ Function FindPreviousPayload
   StrCmp $PreviousPayload "$INSTDIR" 0 +2
   StrCpy $PreviousPayload ""
   StrCmp $PreviousPayload "" 0 done
+  StrCpy $7 0
+  ClearErrors
   FindFirst $4 $5 "$AppHome\app\*"
   IfErrors done
 next:
   StrCmp $5 "${DL_VERSION}" skip
   StrCmp $5 ".." skip
   StrCmp $5 "." skip
-  IfFileExists "$AppHome\app\$5\payload.ready" 0 skip
+  System::Call 'kernel32::GetFileAttributesExW(w "$AppHome\app\$5\payload.ready", i 0, p $FileInfo) i.r6'
+  StrCmp $6 1 0 skip
+  System::Call '*$FileInfo(i, i, i, i, i, l .r8)'
+  System::Int64Op $8 > $7
+  Pop $9
+  StrCmp $9 1 0 skip
+  StrCpy $7 $8
   StrCpy $PreviousPayload "$AppHome\app\$5"
+skip:
+  FindNext $4 $5
+  IfErrors close next
+close:
+  FindClose $4
+done:
+  ClearErrors
+FunctionEnd
+
+Function DetectExistingPayload
+  ; Discover leftover files only after taking the lock. A clean directory needs no per-file probes.
+  StrCpy $ExistingPayload 0
+  ClearErrors
+  FindFirst $4 $5 "$INSTDIR\*"
+  IfErrors done
+next:
+  StrCmp $5 "." skip
+  StrCmp $5 ".." skip
+  StrCmp $5 "unpack.lock" skip
+  StrCpy $ExistingPayload 1
   Goto close
 skip:
   FindNext $4 $5
@@ -172,33 +162,64 @@ done:
   ClearErrors
 FunctionEnd
 
+Function ReadMarker
+  StrCpy $Marked 0
+  ClearErrors
+  FileOpen $0 "$INSTDIR\payload.ready" r
+  IfErrors done
+  FileRead $0 $1
+  FileClose $0
+  StrCmpS $1 "${DL_VERSION} ${DL_PAYLOAD_ID}" 0 done
+  System::Call 'kernel32::GetFileAttributesExW(w "$INSTDIR\payload.ready", i 0, p $FileInfo) i.r6'
+  StrCmp $6 1 0 done
+  System::Call '*$FileInfo(i, i, i, i, i, l .r5)'
+  StrCpy $MarkerTime $5
+  StrCpy $Marked 1
+done:
+  ClearErrors
+FunctionEnd
+
+Function BeginPreparation
+  Delete "$INSTDIR\payload.ready"
+  IfFileExists "$INSTDIR\payload.ready" failed
+  StrCpy $Preparing 1
+  Call FindPreviousPayload
+  Return
+failed:
+  Call PrepareFailed
+FunctionEnd
+
 ; $0 absolute path, $1 expected length, $2 base64 SHA-256, $3 fast path for a marked payload.
 ; A file in an unmarked or older payload is reused only if its contents match.
 Function PayloadMatches
   StrCpy $9 0
-  System::Call 'kernel32::CreateFileW(w r0, i 0x80000000, i 7, p 0, i 3, i 0x08000000, p 0) p.r4'
-  StrCmp $4 -1 done
-  System::Call 'kernel32::GetFileSizeEx(p r4, *l .r5) i.r6'
-  StrCmp $6 1 0 closeFile
-  StrCmp $5 $1 0 closeFile
+  System::Call 'kernel32::GetFileAttributesExW(w r0, i 0, p $FileInfo) i.r6'
+  StrCmp $6 1 0 done
+  ; WIN32_FILE_ATTRIBUTE_DATA: attributes, three FILETIMEs, then high/low size.
+  System::Call '*$FileInfo(i .r6, i, i, i, i, l .r5, i .r7, i .r8)'
+  IntOp $6 $6 & 0x10
+  StrCmp $6 0 0 done
+  StrCmp $7 0 0 done
+  StrCmp $8 $1 0 done
   StrCmp $3 1 0 verifyHash
-  System::Call 'kernel32::GetFileTime(p r4, p 0, p 0, *l .r5) i.r6'
-  StrCmp $6 1 0 verifyHash
   System::Int64Op $5 > $MarkerTime
   Pop $6
   StrCmp $6 0 matches
 verifyHash:
-  StrCmp $HashProvider 0 0 hash
+  System::Call 'kernel32::CreateFileW(w r0, i 0x80000000, i 7, p 0, i 3, i 0x08000000, p 0) p.r4'
+  StrCmp $4 -1 done
+  StrCmp $HashProvider "" 0 hash
   System::Call 'advapi32::CryptAcquireContextW(*p .r5, p 0, p 0, i 24, i 0xf0000000) i.r6'
   StrCmp $6 1 0 closeFile
   StrCpy $HashProvider $5
-  System::Alloc 65536
+  System::Alloc 1048576
   Pop $HashBuffer
 hash:
+  StrCmp $HashBuffer 0 closeFile
   System::Call 'advapi32::CryptCreateHash(p $HashProvider, i 0x800c, p 0, i 0, *p .r5) i.r6'
   StrCmp $6 1 0 closeFile
 read:
-  System::Call 'kernel32::ReadFile(p r4, p $HashBuffer, i 65536, *i .r7, p 0) i.r6'
+  System::Call 'kernel32::ReadFile(p r4, p $HashBuffer, i 1048576, *i .r7, p 0) i.r6'
   StrCmp $6 1 0 destroyHash
   StrCmp $7 0 compareHash
   System::Call 'advapi32::CryptHashData(p r5, p $HashBuffer, i r7, i 0) i.r6'
@@ -212,54 +233,14 @@ compareHash:
   StrCpy $9 1
 destroyHash:
   System::Call 'advapi32::CryptDestroyHash(p r5) i'
-  Goto closeFile
-matches:
-  StrCpy $9 1
 closeFile:
   System::Call 'kernel32::CloseHandle(p r4) i'
+  Goto done
+matches:
+  StrCpy $9 1
 done:
   Push $9
   ClearErrors
-FunctionEnd
-
-Function UnpackWindow
-  System::Call 'user32::SetWindowTextW(p $HWNDPARENT, w "数字生命 · 正在准备运行文件") i'
-  GetDlgItem $0 $HWNDPARENT 1
-  ShowWindow $0 ${SW_HIDE}
-  GetDlgItem $0 $HWNDPARENT 2
-  ShowWindow $0 ${SW_HIDE}
-  GetDlgItem $0 $HWNDPARENT 3
-  ShowWindow $0 ${SW_HIDE}
-  FindWindow $0 "#32770" "" $HWNDPARENT
-  GetDlgItem $1 $0 1004
-  ShowWindow $1 ${SW_HIDE}
-  GetDlgItem $1 $0 1006
-  ShowWindow $1 ${SW_HIDE}
-  SendMessage $1 ${WM_GETFONT} 0 0 $2
-  System::Call '*(i 8, i 20, i 248, i 34) p.r1'
-  System::Call 'user32::MapDialogRect(p r0, p r1) i'
-  System::Call '*$1(i .r3, i .r4, i .r5, i .r6)'
-  IntOp $5 $5 - $3
-  IntOp $6 $6 - $4
-  System::Call 'user32::CreateWindowExW(i 0, w "msctls_progress32", p 0, i 0x50000001, i r3, i r4, i r5, i r6, p r0, p 1210, p 0, p 0) p.s'
-  Pop $ProgressBar
-  IntOp $4 $4 + $6
-  IntOp $4 $4 + 8
-  IntOp $6 $6 * 2
-  System::Call 'user32::CreateWindowExW(i 0, w "STATIC", p 0, i 0x50000000, i r3, i r4, i r5, i r6, p r0, p 1211, p 0, p 0) p.s'
-  Pop $ProgressText
-  System::Free $1
-  SendMessage $ProgressText ${WM_SETFONT} $2 1
-  SendMessage $ProgressBar 0x406 0 100
-  System::Call 'uxtheme::SetWindowTheme(p $ProgressBar, w "", w "") i'
-  Call ShowProgress
-FunctionEnd
-
-Function ShowProgress
-  IntOp $0 $UnpackDone * 100
-  IntOp $0 $0 / $UnpackTotal
-  SendMessage $ProgressBar 0x402 $0 0
-  System::Call 'user32::SetWindowTextW(p $ProgressText, w "$0% · $UnpackDone / $UnpackTotal$\r$\n复用旧版 $ReusedFiles 个 · 解包 $ExtractedFiles 个") i'
 FunctionEnd
 
 Function PrepareFailed
@@ -269,24 +250,28 @@ Function PrepareFailed
 FunctionEnd
 
 Section
-  StrCmp $UnpackTotal 0 ensureMarker
-  Delete "$INSTDIR\payload.ready"
-  IfFileExists "$INSTDIR\payload.ready" extractFailed
-  ClearErrors
+  ; Allocate WIN32_FILE_ATTRIBUTE_DATA once and inspect file metadata without opening each file.
+  System::Alloc 36
+  Pop $FileInfo
+  StrCmp $FileInfo 0 extractFailed
+  Call DetectExistingPayload
+  Call ReadMarker
   !verbose push
   !verbose 2
   !include "${DL_FILE_PREPARE}"
   !verbose pop
-ensureMarker:
-  IfFileExists "$INSTDIR\payload.ready" launch
+  StrCmp $Preparing 1 writeMarker
+  StrCmp $Marked 1 launch
+writeMarker:
   ClearErrors
   FileOpen $0 "$INSTDIR\payload.ready" w
   IfErrors extractFailed
-  FileWrite $0 "${DL_VERSION}"
+  FileWrite $0 "${DL_VERSION} ${DL_PAYLOAD_ID}"
   FileClose $0
   IfErrors extractFailed
 launch:
-  StrCmp $HashProvider 0 +3
+  System::Free $FileInfo
+  StrCmp $HashProvider "" +3
   System::Call 'advapi32::CryptReleaseContext(p $HashProvider, i 0) i'
   System::Free $HashBuffer
   SetOutPath "$INSTDIR"

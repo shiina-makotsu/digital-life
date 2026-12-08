@@ -5,7 +5,6 @@ import hashlib
 import http.cookiejar
 import json
 import os
-import re
 import shutil
 import struct
 import subprocess
@@ -140,86 +139,26 @@ def wait_for(check, description, seconds=120):
     raise AssertionError(description)
 
 
-def unpack_progress_reader(process_id: int):
+def visible_window_reader(process_id: int):
     user = ctypes.WinDLL("user32", use_last_error=True)
     enum_callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     user.EnumWindows.argtypes = (enum_callback, wintypes.LPARAM)
-    user.EnumChildWindows.argtypes = (wintypes.HWND, enum_callback, wintypes.LPARAM)
     user.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
-    user.GetDlgCtrlID.argtypes = (wintypes.HWND,)
     user.IsWindowVisible.argtypes = (wintypes.HWND,)
-    user.GetClassNameW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
-    user.GetWindowLongW.argtypes = (wintypes.HWND, ctypes.c_int)
-    user.SendMessageTimeoutW.argtypes = (
-        wintypes.HWND,
-        wintypes.UINT,
-        wintypes.WPARAM,
-        wintypes.LPARAM,
-        wintypes.UINT,
-        wintypes.UINT,
-        ctypes.POINTER(ctypes.c_size_t),
-    )
-    user.SendMessageTimeoutW.restype = wintypes.LPARAM
 
     def read():
-        result = None
-        controls = {}
-
-        @enum_callback
-        def inspect_child(window, _):
-            identifier = user.GetDlgCtrlID(window)
-            if identifier not in (1210, 1211) or not user.IsWindowVisible(window):
-                return True
-            name = ctypes.create_unicode_buffer(64)
-            user.GetClassNameW(window, name, len(name))
-            if (
-                identifier == 1210
-                and name.value == "msctls_progress32"
-                and not user.GetWindowLongW(window, -16) & 8
-            ):
-                controls["bar"] = window
-            if identifier == 1211 and name.value == "Static":
-                controls["label"] = window
-            return len(controls) < 2
+        visible = False
 
         @enum_callback
         def inspect_window(window, _):
+            nonlocal visible
             owner = wintypes.DWORD()
             user.GetWindowThreadProcessId(window, ctypes.byref(owner))
-            if owner.value == process_id and user.IsWindowVisible(window):
-                user.EnumChildWindows(window, inspect_child, 0)
-            return result is None
+            visible = owner.value == process_id and user.IsWindowVisible(window)
+            return not visible
 
         user.EnumWindows(inspect_window, 0)
-        if len(controls) == 2:
-            position, received = ctypes.c_size_t(), ctypes.c_size_t()
-            label = ctypes.create_unicode_buffer(128)
-            read_position = user.SendMessageTimeoutW(
-                controls["bar"], 0x408, 0, 0, 2, 100, ctypes.byref(position)
-            )
-            read_label = user.SendMessageTimeoutW(
-                controls["label"],
-                0x000D,
-                len(label),
-                ctypes.addressof(label),
-                2,
-                100,
-                ctypes.byref(received),
-            )
-            if read_position and read_label:
-                match = re.fullmatch(
-                    r"(\d+)% · (\d+) / (\d+)\r?\n复用旧版 (\d+) 个 · 解包 (\d+) 个",
-                    label.value,
-                )
-                if match:
-                    percent, done, total, reused, extracted = map(int, match.groups())
-                    if (
-                        total
-                        and position.value == percent == done * 100 // total
-                        and (reused + extracted == done)
-                    ):
-                        result = position.value
-        return result
+        return visible
 
     return read
 
@@ -331,32 +270,20 @@ def main() -> None:
             assert drive not in existing_drives, drive
             return drive
 
-        def double_click_entry(*, entry=program, expect_unpack=False):
+        def double_click_entry(*, entry=program):
             # 不给启动参数，工作目录故意与 EXE 所在目录不同。
-            if not expect_unpack:
-                subprocess.run([str(entry)], cwd=profile, env=environment, check=True, timeout=180)
-                return None
+            started = time.monotonic()
             with subprocess.Popen([str(entry)], cwd=profile, env=environment) as process:
-                read_progress = unpack_progress_reader(process.pid)
-                positions = set()
-                first_visible = None
-                deadline = time.monotonic() + 180
+                visible = visible_window_reader(process.pid)
                 try:
                     while process.poll() is None:
-                        if time.monotonic() >= deadline:
-                            raise AssertionError("Portable extraction did not finish in time")
-                        value = read_progress()
-                        if value is not None:
-                            positions.add(value)
-                            if first_visible is None:
-                                first_visible = time.time_ns() // 1_000_000
-                        time.sleep(0.1)
+                        if time.monotonic() >= started + 180:
+                            raise AssertionError("Portable preparation did not finish in time")
+                        if visible():
+                            raise AssertionError("Portable preparation displayed a window")
+                        time.sleep(0.05)
                     assert process.returncode == 0, process.returncode
-                    assert len(positions) >= 2, (
-                        "The visible extraction bar did not advance",
-                        positions,
-                    )
-                    return first_visible
+                    return round((time.monotonic() - started) * 1000)
                 finally:
                     if process.poll() is None:
                         process.kill()
@@ -374,7 +301,7 @@ def main() -> None:
 
         def start(case, *, entry=program):
             clicked_ms = time.time_ns() // 1_000_000
-            unpack_visible = double_click_entry(entry=entry, expect_unpack=case == "first")
+            preparation_ms = double_click_entry(entry=entry)
 
             version = artifact.name.removeprefix("digital-life-").removesuffix(
                 "-windows-x86_64-portable.exe"
@@ -408,11 +335,10 @@ def main() -> None:
             assert startup["visible"] and startup["tray"] and startup["path"] == "/starting"
             assert startup["pid"] == window["pid"] and startup["at_ms"] <= window["at_ms"]
             timings = {
+                "preparation_ms": preparation_ms,
                 "window_and_tray_ms": startup["at_ms"] - clicked_ms,
                 "console_ms": window["at_ms"] - clicked_ms,
             }
-            if unpack_visible is not None:
-                timings["unpack_progress_ms"] = unpack_visible - clicked_ms
             startup_times[case] = timings
             print(f"Portable {case} launch timings: {json.dumps(timings)}", flush=True)
             return live
@@ -548,7 +474,6 @@ def main() -> None:
             preserved_mtime = stamp.st_mtime_ns - 60 * 1_000_000_000
             os.utime(retained, ns=(stamp.st_atime_ns, preserved_mtime))
             repair_file.unlink()
-            marker.unlink()
             request = unlock(start("repair")["origin"])
             restart_drive = postgres_drive()
             native_window(app_pages)
@@ -576,21 +501,24 @@ def main() -> None:
 
             # 模拟把新版 EXE 放进旧版解包目录，而旧数据已迁移到另一处。
             previous = marker.parent.parent / "0.0.1"
-            previous.mkdir()
+            saved_release = retained.read_bytes()
+            marker.parent.rename(previous)
             (previous / "payload.ready").write_text(previous.name, encoding="ascii")
-            shutil.copy2(marker.parent / "portable_windows.py", previous)
             previous_icon = previous / repair_file.relative_to(marker.parent)
-            previous_icon.parent.mkdir(parents=True)
-            shutil.copy2(repair_file, previous_icon)
             old_time = previous_icon.stat().st_mtime_ns - 3600 * 1_000_000_000
             os.utime(previous_icon, ns=(old_time, old_time))
-            repair_file.unlink()
+            # A same-length old file still needs to match the new payload's digest.
+            previous_release = previous / retained.name
+            changed_release = b"#" + saved_release[1:]
+            previous_release.write_bytes(changed_release)
             entry = previous / program.name
             shutil.copyfile(program, entry)
             request = unlock(start("upgrade_from_unpacked_folder", entry=entry)["origin"])
             assert not (previous / "app").exists()
             assert repair_file.read_bytes() == expected_icon
             assert repair_file.stat().st_mtime_ns == previous_icon.stat().st_mtime_ns
+            assert retained.read_bytes() == saved_release
+            assert previous_release.read_bytes() == changed_release
             assert request("/console/api/projects")["documents"] == [persisted]
             request("/console/api/application/exit", {})
             wait_for(stopped, "the upgraded application did not stop")
@@ -608,7 +536,7 @@ def main() -> None:
                         "reused_payload_and_data_from_unpacked_folder": True,
                         "exe_relative_directories": True,
                         "native_window": True,
-                        "visible_extraction_progress": True,
+                        "silent_preparation": True,
                         "startup_times_ms": startup_times,
                         "single_instance": True,
                         "persisted_data": True,
