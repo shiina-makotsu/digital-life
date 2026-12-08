@@ -1,7 +1,7 @@
 """Compare feasible room activities and voluntary conversation in one turn."""
 
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import text
 
@@ -9,6 +9,14 @@ from digital_life.cognition.motivation import REVIEW, Motivation
 from digital_life.cognition.policy import Affect
 from digital_life.cognition.runtime import record_decision
 from digital_life.world.care import CARE_ACTIONS, HYGIENE_ACTIONS, HYGIENE_THRESHOLD
+from digital_life.world.diary import (
+    DIARY_ACTIVITIES,
+    RECALL_TOPICS,
+    WRITING_TOPICS,
+    diary_page,
+    next_diary_write,
+    remember_page,
+)
 from digital_life.world.locations import COFFEE_ACTIVITIES
 from digital_life.world.policy import (
     ACTIVITIES,
@@ -21,7 +29,7 @@ from digital_life.world.room import ActivityIntent, Room
 
 POLICY_VERSION = "desire-life-v1"
 MEALS = {"prepare_noodles", "eat_noodles", "cook", "eat_meal"}
-SAFE_TO_PAUSE = LEISURE | {"draft", "short_rest", "walk", "clean", "stretch"}
+SAFE_TO_PAUSE = LEISURE | DIARY_ACTIVITIES | {"draft", "short_rest", "walk", "clean", "stretch"}
 DRINK_ACTIONS = COFFEE_ACTIVITIES | {"drink_milk", "drink_water", "drink_tea", "brew_tea"}
 TERMINALS = {
     "coffee": ("drink_coffee",),
@@ -117,7 +125,25 @@ class LifeActions:
                 return
         if not ordered:
             return
-        self._execute(room, ordered[0], ordered, chat > 0 and affect.boredom >= 0.48 and not active)
+        selected = ordered[0]
+        remembered = None
+        if (
+            not active
+            and not urgent
+            and not self.incoming
+            and selected.intent.kind not in DIARY_ACTIVITIES
+        ):
+            alternate, remembered = self._consult_diary(room, local, selected, affect)
+            if alternate:
+                selected = alternate
+                ordered.insert(0, alternate)
+        self._execute(
+            room,
+            selected,
+            ordered,
+            chat > 0 and affect.boredom >= 0.48 and not active,
+            remembered=remembered,
+        )
 
     def _rank(self, option: Option) -> tuple[int, int, bool]:
         desire = self.motivation.drives[option.drive]["strength"]
@@ -237,11 +263,96 @@ class LifeActions:
                 add(kind, purpose, drive, 0, 10)
             if body["energy"] <= 23:
                 add("short_rest", "rest", "recovery", 2, 12, "fatigue")
+            if "write_diary" not in paused:
+                self._offer_diary_write(room, local, options)
         return [
             replace(item, weight=item.weight + 12 * self.motivation.stance(item.purpose))
             for item in options
             if self.motivation.stance(item.purpose) >= 0 or item.intent.kind in DRINK_ACTIONS
         ]
+
+    @staticmethod
+    def _offer_diary_write(room: Room, local: datetime, options: list[Option]) -> None:
+        first = date.fromisoformat(room.objects["diary_first_day"])
+        due = next_diary_write(room.tx, local, first)
+        if due is None:
+            return
+        day, finalize = due
+        key = f"diary:write:{day}:{'close' if finalize else 'draft'}"
+        intent = ActivityIntent(
+            "write_diary",
+            key,
+            content={
+                "diary_day": day.isoformat(),
+                "timezone": local.tzinfo.key,
+                "finalize": finalize,
+            },
+        )
+        if room.can_execute(intent):
+            reason = "diary_backfill" if day < local.date() else "diary_reflection"
+            options.append(
+                Option(
+                    intent,
+                    "write_diary",
+                    "continuity",
+                    int(finalize),
+                    58 if finalize else 20,
+                    reason,
+                )
+            )
+
+    def _consult_diary(
+        self, room: Room, local: datetime, selected: Option, affect: Affect
+    ) -> tuple[Option | None, dict | None]:
+        kind = selected.intent.kind
+        today = local.date()
+        recalled = room.objects.get("diary_recall")
+        if recalled and recalled["cue"] == kind:
+            age = room.tx.now - datetime.fromisoformat(recalled["at"])
+            if age < timedelta(hours=1):
+                rest = ActivityIntent("short_rest", f"short_rest:{today}")
+                if (
+                    recalled["learned_rest"]
+                    and kind in WRITING_TOPICS
+                    and room.body["energy"] <= 42
+                    and room.can_execute(rest)
+                ):
+                    return Option(rest, "rest", "recovery", reason="diary_recalled_rest"), recalled
+                return None, None
+        before = today - timedelta(days=1)
+        event = self.motivation.experiences.get(kind)
+        cue = (
+            kind
+            if kind in RECALL_TOPICS
+            and (
+                event is None
+                or datetime.fromisoformat(event["at"]).astimezone(local.tzinfo).date() < before
+            )
+            else None
+        )
+        quiet_reread = (
+            affect.boredom >= 0.65
+            and local.hour == 15
+            and today.toordinal() % 3 == 0
+            and selected.priority == 0
+        )
+        if cue is None and not quiet_reread:
+            return None, None
+        if not room.allows("read_diary"):
+            return None, None
+        page = diary_page(room.tx.connection, room.tx.character, before=before, topic=cue)
+        if page is None and quiet_reread and cue:
+            page = diary_page(room.tx.connection, room.tx.character, before=before)
+            cue = None
+        if page is None:
+            return None, None
+        intent = ActivityIntent(
+            "read_diary", f"diary:read:{today}", content=remember_page(page, cue)
+        )
+        if not room.can_execute(intent):
+            return None, None
+        reason = "diary_forgotten_detail" if cue else "diary_quiet_reread"
+        return Option(intent, "read_diary", "continuity", reason=reason), None
 
     def _offer_drinks(self, room, local, add, options) -> None:
         body = room.body
@@ -319,6 +430,8 @@ class LifeActions:
 
     @staticmethod
     def _activity_goal(kind: str) -> tuple[str, str]:
+        if kind in DIARY_ACTIVITIES:
+            return kind, "continuity"
         if kind in MEALS:
             return "meal", "recovery"
         if kind in ("feed_cat", "play_with_cat", "clean_litter"):
@@ -333,7 +446,7 @@ class LifeActions:
             return "rest", "recovery"
         return kind, "comfort"
 
-    def _execute(self, room, selected, ordered, tried_chat: bool) -> None:
+    def _execute(self, room, selected, ordered, tried_chat: bool, *, remembered=None) -> None:
         intent = selected.intent
         goal = self.motivation.want(
             selected.purpose,
@@ -347,7 +460,10 @@ class LifeActions:
         )
         reason = (
             "no_suitable_contact"
-            if tried_chat and not self.incoming and selected.priority < 2
+            if tried_chat
+            and not self.incoming
+            and selected.priority < 2
+            and not selected.reason.startswith("diary_")
             else selected.reason
         )
         decision_id = record_decision(
@@ -365,6 +481,7 @@ class LifeActions:
                 "drives": {key: item["strength"] for key, item in self.motivation.drives.items()},
                 "body": dict(room.body),
                 "executor": "rules",
+                **({"diary_recall": remembered} if remembered else {}),
             },
             room.tx.now,
         )

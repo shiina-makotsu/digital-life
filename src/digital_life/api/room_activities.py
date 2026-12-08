@@ -1,14 +1,68 @@
 """Owner views over recorded activity contents and operations."""
 
+from datetime import date
+
 from fastapi import Depends, FastAPI, Query, Response
 from sqlalchemy import text
 
 from digital_life.adapters.storage.repository import utc_text
 from digital_life.errors import ApplicationError
+from digital_life.world.diary import diary_content, diary_page
 
 
 def mount_room_activities(app: FastAPI, repository, require_session) -> None:
     browser = Depends(require_session)
+
+    @app.get("/console/api/diary", include_in_schema=False)
+    def diary(response: Response, day: date | None = None, session: dict = browser) -> dict:
+        response.headers["Cache-Control"] = "no-store"
+        character = session["character_id"]
+        with repository.read() as connection:
+            repository.get_grant(connection, character, session["subject_id"], "character.admin")
+            page = diary_page(connection, character, day=day)
+            state = repository.get_state(connection, character)
+            activity = state["activity"] or {}
+            reading = None
+            if activity.get("kind") == "read_diary" and activity["status"] == "running":
+                content = connection.execute(
+                    text("""
+                        SELECT content FROM room_activities
+                        WHERE character_id=:character AND activity_id=:activity
+                            AND status='running'
+                    """),
+                    {"character": character, "activity": activity["activity_id"]},
+                ).scalar_one_or_none()
+                if content is not None:
+                    reading = {
+                        "diary_day": content["diary_day"],
+                        "diary_revision": content["diary_revision"],
+                    }
+            nearby = (
+                connection.execute(
+                    text("""
+                    SELECT MAX(entry_day) FILTER (WHERE entry_day<:day) AS previous_day,
+                           MIN(entry_day) FILTER (WHERE entry_day>:day) AS next_day
+                    FROM life_diary_revisions WHERE character_id=:character
+                """),
+                    {
+                        "character": character,
+                        "day": day or (page["entry_day"] if page else date.min),
+                    },
+                )
+                .mappings()
+                .one()
+            )
+            return {
+                "entry": {
+                    **diary_content(page),
+                    "finalized": page["finalized"],
+                    "recorded_at": utc_text(page["recorded_at"]),
+                }
+                if page
+                else None,
+                "reading": reading,
+                **nearby,
+            }
 
     @app.get("/console/api/activities", include_in_schema=False)
     def recent_activities(

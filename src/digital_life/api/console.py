@@ -308,6 +308,7 @@ def mount_console(
             "console-storage.js": "application/javascript",
             "console-persona.js": "application/javascript",
             "console-activities.js": "application/javascript",
+            "console-diary.js": "application/javascript",
             "console-weather.js": "application/javascript",
             "console-portrait-actions.js": "application/javascript",
             "makotsu-portrait.webp": "image/webp",

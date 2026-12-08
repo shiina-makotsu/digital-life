@@ -125,6 +125,7 @@ function desktopNightClip(night, now, still, outfit = night?.outfit) {
 
 const activityClips = new Map([
   ['read', 'reading'], ['draft', 'writing'], ['craft', 'crafting'], ['use_computer', 'computer'],
+  ['read_diary', 'reading'], ['write_diary', 'writing'],
   ['brew_tea', 'pouring'], ['boil_water', 'pouring'], ['cook', 'cooking'], ['prepare_noodles', 'cooking'],
   ['grind_coffee', 'cooking'], ['brew_coffee', 'pouring'], ['drink_coffee', 'drinking'],
   ['drink_tea', 'drinking'], ['drink_water', 'drinking'], ['eat_noodles', 'eating'], ['eat_meal', 'eating'],
@@ -145,6 +146,7 @@ const atlasRows = {
 const bedroomDeskClips = {
   use_computer: 'bed_desk_computer', game: 'bed_desk_computer',
   draft: 'bed_desk_writing', maintain_server: 'bed_desk_computer',
+  write_diary: 'bed_desk_writing', read_diary: 'bed_desk_reading',
   eat_meal: 'bed_desk_eating', eat_noodles: 'bed_desk_eating',
   drink_water: 'bed_desk_drinking', drink_tea: 'bed_desk_drinking', drink_coffee: 'bed_desk_drinking',
   drink_milk: 'bed_desk_drinking', take_remedy: 'bed_desk_drinking',

@@ -98,7 +98,7 @@ const bedsideSet = {
 
 const roomObjectSets = { full: wideSet, bed: bedsideSet, desk: deskSet, washroom: bathroomSet }
 const roomFixtureActions = new Set([
-  'draft', 'read', 'craft', 'assemble_model', 'use_computer', 'game', 'maintain_server',
+  'draft', 'read', 'write_diary', 'read_diary', 'craft', 'assemble_model', 'use_computer', 'game', 'maintain_server',
   'drink_water', 'drink_tea', 'drink_coffee', 'drink_milk', 'boil_water', 'brew_tea', 'brew_coffee', 'grind_coffee',
   'prepare_noodles', 'eat_noodles', 'eat_meal', 'cook', 'clean',
 ])
@@ -556,7 +556,7 @@ function deskActivity(kind, elapsed, objects = deskSet, noodle = null) {
   if (kind === 'seat') return {...ready,id:'desk-seated',label:'坐在书桌前',finished:true}
   const stage = (id, label, left, right, held = [], changes = {}) =>
     ({ ...ready, id, label, left, right, held, ...changes })
-  if (kind === 'draft' || kind === 'craft' || kind === 'assemble_model') {
+  if (kind === 'draft' || kind === 'write_diary' || kind === 'craft' || kind === 'assemble_model') {
     const paper = objectGrip(objects.paper)
     const pen = objectGrip(objects.pen)
     const work = { ...objects.paper, x: objects.paper.x+20, y: objects.paper.y-10 }
@@ -617,7 +617,7 @@ function deskActivity(kind, elapsed, objects = deskSet, noodle = null) {
       [550, t => use('drink-done', '杯壶都已归位', path(cup, leftIdle, t), rightIdle, [], { finished:t>=1 })],
     ], tick)
   }
-  if (kind === 'read') {
+  if (kind === 'read' || kind === 'read_diary') {
     const book = objectGrip(objects.book)
     const reading = objectPoint(931, 516)
     const posture=deskLean(ready,.47*objectEase(tick/750)*(1-objectEase((tick-10960)/580)))

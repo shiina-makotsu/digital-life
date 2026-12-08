@@ -4,6 +4,7 @@ import {lifeSnapshot, projectionVersion} from '/console/scene/projection.js';
 import {loadScenes} from '/console/assets/console-scenes.js';
 import {loadPersona} from '/console/assets/console-persona.js';
 import {mountActivityBrowser} from '/console/assets/console-activities.js';
+import {mountDiary} from '/console/assets/console-diary.js';
 import {mountWeather} from '/console/assets/console-weather.js';
 
 const el = id => document.getElementById(id);
@@ -253,6 +254,7 @@ function loadOverview(session) {
   const refreshActivities = document.body.dataset.presentation === '1'
     ? mountActivityBrowser({request, node, activityName, activityStatuses, formatTime}) : null;
   el('activity-details').hidden = !refreshActivities;
+  const refreshDiary = refreshActivities ? mountDiary({request, node, formatTime}) : null;
   const refreshWeather = refreshActivities ? mountWeather({request, node, act, formatTime}) : null;
   el('weather').hidden = !refreshWeather;
   let packet;
@@ -270,6 +272,7 @@ function loadOverview(session) {
         projection: {protocol_version: projectionVersion, connection: 'connected', snapshot}};
       drawOverview(data);
       refreshActivities?.(data.life);
+      refreshDiary?.(data.life);
       publish();
     } catch {
       el('snapshot-status').textContent = packet ? '连接中断 · 上次记录' : '暂时无法获取状态';

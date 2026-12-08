@@ -1,7 +1,8 @@
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
-from conftest import START
+from conftest import START, TOKENS, start_http
 from sqlalchemy import text
 
 from digital_life.adapters.storage.personas import write_persona
@@ -13,10 +14,20 @@ from digital_life.entrypoints.seed import seed_fixture
 from digital_life.runtime.life import advance_life
 from digital_life.runtime.store import RuntimeTransaction, json_value
 from digital_life.runtime.worker import RuntimeWorker
+from digital_life.world.diary import diary_page
+from digital_life.world.policy import INITIAL_BODY
 from digital_life.world.projection import read_life_page
 from digital_life.world.room import Room
 
 CHARACTER = FIXTURE_CHARACTER
+
+
+def diary_test_body(engine, when, *, energy=85):
+    with engine.begin() as connection:
+        room = Room.load(RuntimeTransaction(connection, CHARACTER, when))
+        room.last_meter_at = when
+        room.body.update(INITIAL_BODY, energy=energy)
+        room.save()
 
 
 def configure(
@@ -309,3 +320,136 @@ def test_legacy_storage_backfills_only_missing_fields(database):
         assert room.inventory["drinking_water"] > 0 and room.body["pain"] == 0
         assert room.project["version"] == 7 and room.objects["last_shower_at"] is None
         assert connection.execute(text("SELECT body ? 'pain' FROM room_states")).scalar_one()
+
+
+def test_three_days_of_diary_and_a_recalled_choice(database):
+    _, engine, _, settings = database
+    configure(
+        engine,
+        drives={"creation": 91, "comfort": 15, "curiosity": 15, "continuity": 84},
+    )
+    assert tick(engine, START)["kind"] == "draft"
+    tick(engine, START + timedelta(minutes=8))
+    morning_rest = START + timedelta(minutes=9)
+    diary_test_body(engine, morning_rest, energy=20)
+    assert tick(engine, morning_rest)["kind"] == "short_rest"
+    tick(engine, morning_rest + timedelta(minutes=18))
+
+    for hour in (9, 13):
+        write_at = START + timedelta(hours=hour)
+        diary_test_body(engine, write_at)
+        assert tick(engine, write_at)["kind"] == "write_diary"
+        tick(engine, write_at + timedelta(minutes=4))
+
+    first = START.date()
+    with engine.connect() as connection:
+        original = diary_page(connection, CHARACTER, day=first)
+        assert original["revision"] == 2 and original["finalized"]
+        assert original["content"]["learned_rest"]
+        assert {source["kind"] for source in original["content"]["sources"]} == {
+            "draft",
+            "short_rest",
+        }
+
+    tick(engine, START + timedelta(hours=14))
+    ordinary_evening = START + timedelta(days=1, hours=13)
+    diary_test_body(engine, ordinary_evening)
+    tick(engine, ordinary_evening)
+    assert tick(engine, ordinary_evening)["kind"] == "write_diary"
+    tick(engine, ordinary_evening + timedelta(minutes=4))
+    tick(engine, ordinary_evening + timedelta(hours=1))
+
+    third = START + timedelta(days=2)
+    diary_test_body(engine, third, energy=40)
+    tick(engine, third)
+    reading = tick(engine, third)
+    assert reading["kind"] == "read_diary"
+    path = "/console/api/diary"
+    with start_http(replace(settings, life_enabled=True), clock=lambda: third) as client:
+        assert client.get(path).status_code == 401
+        origin = {"Origin": str(client.base_url).rstrip("/")}
+        login = {"character_id": CHARACTER, "token": TOKENS[1][1].decode()}
+        assert client.post("/console/api/session", headers=origin, json=login).status_code == 403
+        login["token"] = TOKENS[0][1].decode()
+        client.post("/console/api/session", headers=origin, json=login).raise_for_status()
+        response = client.get(path, params={"day": first.isoformat()})
+        assert response.headers["Cache-Control"] == "no-store"
+        page = response.json()
+        assert page["reading"] == {"diary_day": first.isoformat(), "diary_revision": 2}
+        assert page["entry"]["sections"] == original["content"]["sections"]
+        assert page["next_day"] == (first + timedelta(days=1)).isoformat()
+        detail = client.get(f"/console/api/activities/{reading['activity_id']}").json()
+        assert detail["content"]["sections"] == original["content"]["sections"]
+
+    read_done = third + timedelta(minutes=2)
+    tick(engine, read_done)
+    assert tick(engine, read_done)["kind"] == "short_rest"
+    with engine.connect() as connection:
+        reason, evidence = connection.execute(
+            text("""
+                SELECT reason, input->'diary_recall' FROM cognition_decisions
+                WHERE kind='short_rest' ORDER BY decided_at DESC LIMIT 1
+            """)
+        ).one()
+        assert reason == "diary_recalled_rest"
+        assert evidence["reading_activity_id"] == reading["activity_id"]
+        assert evidence["diary_day"] == first.isoformat()
+        assert (
+            connection.execute(text("SELECT count(*) FROM model_budget_requests")).scalar_one() == 0
+        )
+
+    tick(engine, read_done + timedelta(minutes=18))
+    third_evening = third + timedelta(hours=13)
+    diary_test_body(engine, third_evening)
+    assert tick(engine, third_evening)["kind"] == "write_diary"
+    tick(engine, third_evening + timedelta(minutes=4))
+    with engine.connect() as connection:
+        ordinary = diary_page(connection, CHARACTER, day=first + timedelta(days=1))
+        assert ordinary["finalized"] and ordinary["content"]["sections"]
+        assert ordinary["content"]["sources"] == []
+        today = diary_page(connection, CHARACTER, day=third.date())
+        assert any(source["kind"] == "read_diary" for source in today["content"]["sources"])
+        assert (
+            connection.execute(
+                text("SELECT count(DISTINCT entry_day) FROM life_diary_revisions WHERE finalized")
+            ).scalar_one()
+            == 3
+        )
+
+
+def test_diary_resumes_after_full_day_of_forced_sleep(database):
+    _, engine, _, _ = database
+    configure(engine)
+    evening = START + timedelta(hours=13)
+    diary_test_body(engine, evening)
+    worker = RuntimeWorker(
+        engine,
+        CHARACTER,
+        lease_time=timedelta(minutes=12),
+        advance=lambda tx: advance_life(tx, strategy="desire"),
+    )
+    lease = worker.acquire(evening)
+    assert lease and worker.tick(lease, evening)
+    worker.release(lease, evening + timedelta(minutes=1))
+    morning = START + timedelta(days=2)
+    diary_test_body(engine, morning)
+    lease = worker.acquire(morning)
+    assert lease and worker.tick(lease, morning)
+    for minute in range(1, 12):
+        assert worker.tick(lease, morning + timedelta(minutes=minute))
+
+    with engine.connect() as connection:
+        first = diary_page(connection, CHARACTER, day=evening.date())
+        slept = diary_page(connection, CHARACTER, day=evening.date() + timedelta(days=1))
+        assert first["finalized"] and first["revision"] == 2
+        assert first["recorded_at"].date() == morning.date()
+        assert slept["finalized"] and slept["content"]["sources"][0]["kind"] == "sleep_cycle"
+        assert slept["content"]["sections"] == ["这一天我一直在休眠。醒来以后，我把它补进了日记。"]
+        assert (
+            connection.execute(
+                text("""
+            SELECT count(*) FROM room_activities WHERE kind='write_diary' AND status='completed'
+        """)
+            ).scalar_one()
+            == 2
+        )

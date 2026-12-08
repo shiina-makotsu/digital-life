@@ -17,9 +17,10 @@ function desktopPropRequest(snapshot, clip, outfit, night) {
     return {...context, group:'bed', action:'sleep', closeEyes:true, settled:night?.phase === 'rest'}
   }
   const activity = snapshot.activity?.status === 'running' ? snapshot.activity : null
-  const group = activity && Object.hasOwn(desktopActivities,activity.kind) ? desktopActivities[activity.kind] : null
-  if (group) return {...context, group, action:activity.kind, activity,
-    spareKettle:boiling && ['work','desk','phone','meal'].includes(group) && activity.kind !== 'prepare_noodles'}
+  const action = activity?.kind === 'write_diary' ? 'draft' : activity?.kind === 'read_diary' ? 'read' : activity?.kind
+  const group = action && Object.hasOwn(desktopActivities,action) ? desktopActivities[action] : null
+  if (group) return {...context, group, action, activity,
+    spareKettle:boiling && ['work','desk','phone','meal'].includes(group) && action !== 'prepare_noodles'}
   if (['prone_rest','side_lying','leaning'].includes(clip)) {
     return {...context, group:'bed', action:clip}
   }

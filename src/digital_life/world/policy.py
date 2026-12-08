@@ -20,6 +20,8 @@ DRAFT_NOTES = (
 
 ACTIVITIES = {
     "draft": ActivitySpec(8 * 60, ("desk", "hands")),
+    "write_diary": ActivitySpec(4 * 60, ("desk", "hands")),
+    "read_diary": ActivitySpec(2 * 60, ("desk",)),
     "boil_water": ActivitySpec(2 * 60, ("kettle",), (("water_units", 1),), lane="background"),
     "prepare_noodles": ActivitySpec(
         3 * 60, ("counter", "hands"), (("hot_water", 1), ("instant_noodles", 1))

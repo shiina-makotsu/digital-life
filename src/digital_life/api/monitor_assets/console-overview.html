@@ -81,6 +81,24 @@
     <article id="activity-content" aria-label="活动详情"><p class="subtle">等待活动记录</p></article>
   </div>
 </section>
+<section id="life-diary" class="section-card" aria-labelledby="life-diary-title" hidden>
+  <div class="card-head">
+    <h2 id="life-diary-title">日记</h2>
+    <button type="button" id="diary-reading" hidden></button>
+  </div>
+  <div class="activity-browser">
+    <div>
+      <label for="diary-date">记录日期</label>
+      <input type="date" id="diary-date">
+      <div class="diary-navigation">
+        <button type="button" id="diary-previous" disabled>前一篇</button>
+        <button type="button" id="diary-next" disabled>后一篇</button>
+        <button type="button" id="diary-latest">最新</button>
+      </div>
+    </div>
+    <article id="diary-entry" aria-live="polite"><p class="subtle">等待日记</p></article>
+  </div>
+</section>
 <div class="life-details-grid">
   <section id="activity-log" class="section-card timeline-card">
     <div class="card-head"><h2>运行记录</h2><a href="/console/server">服务器管理</a></div>

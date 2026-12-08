@@ -563,6 +563,7 @@ progress[data-meter="hunger"]::-webkit-progress-value { background: #d091a1; }
 .activity-browser > div { display: grid; gap: .6rem; align-content: start; }
 .activity-browser select { width: 100%; min-width: 0; }
 .activity-browser article { overflow-wrap: anywhere; }
+.diary-navigation { display: flex; flex-wrap: wrap; gap: .4rem; }
 .activity-text { white-space: pre-wrap; }
 .activity-operations { padding-inline-start: 1.25rem; }
 .activity-operations p { margin: .3rem 0 .75rem; }

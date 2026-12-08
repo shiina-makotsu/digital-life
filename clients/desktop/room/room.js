@@ -24,7 +24,7 @@ const runtimeLabels = {
   starting: '正在启动', recovering: '正在恢复', unknown: '状态待核对',
 }
 const counterActivities = new Set(['boil_water', 'prepare_noodles', 'brew_tea', 'cook', 'grind_coffee', 'brew_coffee', 'drink_coffee'])
-const working = new Set(['draft', 'read', 'craft', 'use_computer', 'game', 'maintain_server', 'assemble_model'])
+const working = new Set(['draft', 'read', 'write_diary', 'read_diary', 'craft', 'use_computer', 'game', 'maintain_server', 'assemble_model'])
 let projection
 let sampledAt = performance.now()
 let quietSince = sampledAt

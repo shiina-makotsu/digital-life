@@ -10,6 +10,8 @@ Space = Literal["desktop", "scenes", "none"]
 REQUIREMENTS = {
     "sleep": ({"bed"},),
     "draft": ({"desk"}, {"computer"}),
+    "write_diary": ({"desk"}, {"table"}, {"computer"}),
+    "read_diary": ({"desk"}, {"table"}, {"chair"}, {"bed"}),
     "boil_water": ({"kettle"},),
     "prepare_noodles": ({"kettle"}, {"stove"}),
     "eat_noodles": ({"table"},),

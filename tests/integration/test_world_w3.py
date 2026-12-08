@@ -1,4 +1,6 @@
+from dataclasses import replace
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import text
@@ -10,6 +12,7 @@ from digital_life.contracts import accepts_schema
 from digital_life.runtime.life import advance_life
 from digital_life.runtime.store import RuntimeTransaction, read_alarm
 from digital_life.runtime.worker import RuntimeWorker
+from digital_life.world.diary import diary_page, remember_page, write_diary_revision
 from digital_life.world.game import progress_game
 from digital_life.world.locations import REQUIREMENTS, Locations
 from digital_life.world.policy import ACTIVITIES, INITIAL_INVENTORY, NOODLE_STOCK
@@ -77,6 +80,18 @@ def test_activity_catalog_blocks_missing_resources_and_settles_once(database, ki
         tx = RuntimeTransaction(connection, FIXTURE_CHARACTER, START)
         room = Room.load(tx)
         room.meter(cat_enabled=True)
+        content = None
+        if kind == "write_diary":
+            content = {"diary_day": day, "timezone": tx.state["world_timezone"], "finalize": True}
+        elif kind == "read_diary":
+            previous_day = START.date() - timedelta(days=1)
+            write_diary_revision(
+                tx, previous_day, ZoneInfo(tx.state["world_timezone"]), finalized=True
+            )
+            content = remember_page(
+                diary_page(connection, FIXTURE_CHARACTER, day=previous_day), None
+            )
+        intent = ActivityIntent(kind, key, content=content)
         room.locations = Locations("scenes", {})
         room.inventory.update({name: 0 for name in supplies})
         if kind in ("brew_coffee", "drink_coffee"):
@@ -85,14 +100,14 @@ def test_activity_catalog_blocks_missing_resources_and_settles_once(database, ki
                 "stage": "grounds" if kind == "brew_coffee" else "cup",
                 "location_id": "room",
             }
-        assert not choose_room_activity(room, (ActivityIntent(kind, key),))
+        assert not choose_room_activity(room, (intent,))
         room.locations = locations
         if supplies:
-            assert not choose_room_activity(room, (ActivityIntent(kind, key),))
+            assert not choose_room_activity(room, (intent,))
         assert not tx.state["activity"] and tx.position == 0
         room.inventory.update(supplies)
-        assert choose_room_activity(room, (ActivityIntent(kind, key),))
-        assert not choose_room_activity(room, (ActivityIntent(kind, key + ":retry"),))
+        assert choose_room_activity(room, (intent,))
+        assert not choose_room_activity(room, (replace(intent, key=key + ":retry"),))
         original = room.activities(spec.lane)[0]
         assert all(room.inventory[item] == 0 for item in supplies)
         room.save()
@@ -119,7 +134,7 @@ def test_activity_catalog_blocks_missing_resources_and_settles_once(database, ki
         watermark = tx.position
         room.finish(dict(original), day)
         assert tx.position == watermark
-        assert not choose_room_activity(room, (ActivityIntent(kind, key),))
+        assert not choose_room_activity(room, (intent,))
         assert room.activities(spec.lane, "completed")[0]["result_summary"]
         assert not room.activities(spec.lane)
         assert (
