@@ -104,6 +104,29 @@ void app.whenReady().then(async () => {
   stop.signal.addEventListener('abort', () => clearInterval(pointerTimer), {once:true})
   await window.loadFile(roomPath, {query:{surface:'desktop'}})
   window.show()
+  if (process.platform === 'win32') {
+    const [x, y] = window.getPosition()
+    const cursor = screen.getCursorScreenPoint()
+    const point = {x: Math.abs(cursor.x - x - 67.25) < 16 ? 132.25 : 67.25, y:80.75}
+    const errors = []
+    const recordError = error => errors.push(error)
+    process.on('uncaughtException', recordError)
+    try {
+      assert.equal(await window.webContents.executeJavaScript(
+        `roomDesktop.beginPetDrag(${JSON.stringify(point)})`), true)
+      await waitFor(() => {
+        if (errors.length) throw errors[0]
+        const [left, top] = window.getPosition()
+        return left !== x || top !== y
+      }, 'fractional desktop pointer moves the native window')
+      await delay(150)
+      assert.equal(await window.webContents.executeJavaScript('roomDesktop.endPetDrag(false)'), null)
+      assert.deepEqual(errors, [])
+      window.setPosition(x, y)
+    } finally {
+      process.off('uncaughtException', recordError)
+    }
+  }
   window.webContents.send('room:pet-greeting')
   await waitFor(() => window.webContents.executeJavaScript(
     'document.getElementById("desktop-bubble").textContent === "你好呀。"'), 'desktop greeting')

@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -11,6 +13,7 @@ from digital_life.adapters.storage.personas import preferred_game_side
 from digital_life.adapters.storage.repository import utc_text
 from digital_life.cognition.policy import Affect
 from digital_life.runtime.store import RuntimeTransaction, json_value, read_alarm
+from digital_life.world.care import CARE_ACTIONS, EXERTION, HYGIENE_ACTIONS, care_effect, clean_body
 from digital_life.world.domestic import (
     assemble,
     care_for_cat,
@@ -59,6 +62,7 @@ class Room:
     last_meter_at: datetime
     game_side: Literal["left", "right"] = "left"
     locations: Locations | None = None
+    observe: Callable[[Room, dict, str, str], None] | None = None
 
     @classmethod
     def load(cls, tx: RuntimeTransaction) -> "Room":
@@ -97,7 +101,7 @@ class Room:
         room = cls(
             tx,
             {**INITIAL_INVENTORY, **row["inventory"]},
-            row["body"],
+            {**INITIAL_BODY, **row["body"]},
             row["project"],
             {**INITIAL_OBJECTS, **row["objects"]},
             row["last_meter_at"],
@@ -105,6 +109,11 @@ class Room:
         if "unopened" not in (row["objects"].get("noodles") or {}):
             room.objects["noodles"] = row["objects"].get("noodles")
             expand_noodle_stock(room.inventory, room.objects)
+        if (
+            room.inventory != row["inventory"]
+            or room.body != row["body"]
+            or room.objects != row["objects"]
+        ):
             room.save()
         return room
 
@@ -128,7 +137,7 @@ class Room:
 
     def meter(self, *, cat_enabled=False) -> None:
         if cat_enabled and self.objects["cat"] is None:
-            self.objects["cat"] = {"hunger": 40, "play_need": 25}
+            self.objects["cat"] = {"hunger": 40, "play_need": 25, "litter_need": 0}
         elapsed = self.tx.now.astimezone(UTC) - self.last_meter_at.astimezone(UTC)
         intervals = int(elapsed.total_seconds()) // 600
         if intervals <= 0:
@@ -152,10 +161,13 @@ class Room:
             100, max(0, self.body["energy"] + 3 * slept - (intervals - slept))
         )
         self.body["bathroom_need"] = min(100, self.body["bathroom_need"] + 2 * (intervals - slept))
+        self.body["thirst"] = min(100, self.body["thirst"] + 2 * intervals - slept)
+        clean_body(self.body, slept - intervals)
         if cat_enabled:
             cat = self.objects["cat"]
             cat["hunger"] = min(100, cat["hunger"] + intervals)
             cat["play_need"] = min(100, cat["play_need"] + 2 * (intervals - slept))
+            cat["litter_need"] = min(100, cat.get("litter_need", 0) + intervals - slept)
         self.last_meter_at = end
 
     def affect(self) -> Affect | None:
@@ -177,10 +189,20 @@ class Room:
         return recent is not None
 
     def drink(self, volume_ml: int) -> None:
+        self.body["thirst"] = max(0, self.body["thirst"] - volume_ml // 5)
         self.objects["drinks"] = [
             *self.objects["drinks"][-7:],
             {"at": utc_text(self.tx.now), "ml": volume_ml},
         ]
+
+    def set_pain(self, amount: int) -> None:
+        if amount == self.body["pain"]:
+            return
+        if not self.body["pain"] or amount > self.body["pain"]:
+            self.objects["symptom_since"] = utc_text(self.tx.now)
+        if not amount:
+            self.objects["symptom_since"] = None
+        self.body["pain"] = amount
 
     def bedtime_water_volume(self) -> int:
         drinks = self.objects["drinks"]
@@ -397,20 +419,24 @@ class Room:
             is None
         )
 
-    def execute(self, intent: ActivityIntent, decision_id: str | None = None) -> bool:
+    def execute(
+        self, intent: ActivityIntent, decision_id: str | None = None, goal_id: str | None = None
+    ) -> bool:
         if not self.can_execute(intent):
             return False
         if intent.interrupt is not None:
             self.pause(intent.interrupt)
         if intent.resume is not None:
-            return self.resume(intent.resume, decision_id=decision_id)
-        started = self.start(intent.kind, intent.key, decision_id=decision_id)
+            return self.resume(intent.resume, decision_id=decision_id, goal_id=goal_id)
+        started = self.start(intent.kind, intent.key, decision_id=decision_id, goal_id=goal_id)
         if started and intent.kind in LEISURE:
             local = self.tx.now.astimezone(ZoneInfo(self.tx.state["world_timezone"]))
             self.objects["leisure_slot"] = f"{local.date().isoformat()}:{local.hour // 2}"
         return started
 
-    def start(self, kind: str, key: str, *, decision_id: str | None = None) -> bool:
+    def start(
+        self, kind: str, key: str, *, decision_id: str | None = None, goal_id: str | None = None
+    ) -> bool:
         spec = ACTIVITIES[kind]
         first_assembly = kind == "assemble_model" and self.objects["model_kit"] is None
         if (
@@ -425,9 +451,9 @@ class Room:
                 text("""
             INSERT INTO room_activities (
                 character_id, activity_id, action_key, kind, lane, status, started_at,
-                due_at, location_id, decision_id
+                due_at, location_id, decision_id, goal_id
             ) VALUES (:character, :activity, :key, :kind, :lane, 'running', :now, :due,
-                :location, :decision)
+                :location, :decision, :goal)
             ON CONFLICT (character_id, action_key) DO NOTHING RETURNING *
             """),
                 {
@@ -440,6 +466,7 @@ class Room:
                     "due": self.tx.now + timedelta(seconds=spec.duration),
                     "location": self.activity_location(kind),
                     "decision": decision_id,
+                    "goal": goal_id,
                 },
             )
             .mappings()
@@ -478,19 +505,28 @@ class Room:
         return True
 
     def pause(self, activity: dict) -> None:
+        paused_at = activity["paused_at"] or self.tx.now
+        remaining = max(0, (activity["due_at"] - paused_at).total_seconds())
         self.tx.connection.execute(
             text("""
-            UPDATE room_activities SET status = 'paused'
+            UPDATE room_activities SET status = 'paused', paused_at=:paused, remaining_seconds=:remaining
             WHERE character_id = :character AND activity_id = :activity AND status = 'running'
             """),
-            {"character": self.tx.character, "activity": activity["activity_id"]},
+            {
+                "character": self.tx.character,
+                "activity": activity["activity_id"],
+                "paused": paused_at,
+                "remaining": remaining,
+            },
         )
         self.release(activity)
-        activity["status"] = "paused"
+        activity.update(status="paused", paused_at=paused_at, remaining_seconds=remaining)
         self.publish(activity)
         self.record_action_result(activity, "paused")
 
-    def resume(self, activity: dict, *, decision_id: str | None = None) -> bool:
+    def resume(
+        self, activity: dict, *, decision_id: str | None = None, goal_id: str | None = None
+    ) -> bool:
         spec = ACTIVITIES[activity["kind"]]
         kind = activity["kind"]
         if not self.allows(kind) or not self.available(kind):
@@ -498,7 +534,8 @@ class Room:
         location = activity["location_id"]
         if location is None or not self.can_continue(activity):
             location = self.activity_location(kind)
-        duration = timedelta(seconds=spec.duration)
+        remaining = activity["remaining_seconds"] if goal_id or activity.get("goal_id") else None
+        duration = timedelta(seconds=remaining if remaining is not None else spec.duration)
         if activity["kind"] == "game":
             game = self.objects["game"]
             game["settled_at"] = utc_text(self.tx.now)
@@ -506,7 +543,8 @@ class Room:
         self.tx.connection.execute(
             text("""
             UPDATE room_activities SET status = 'running', due_at = :due, location_id = :location,
-                decision_id=COALESCE(:decision, decision_id)
+                decision_id=COALESCE(:decision, decision_id), goal_id=COALESCE(:goal, goal_id),
+                remaining_seconds=NULL, paused_at=NULL
             WHERE character_id = :character AND activity_id = :activity AND status = 'paused'
             """),
             {
@@ -515,19 +553,24 @@ class Room:
                 "due": self.tx.now + duration,
                 "location": location,
                 "decision": decision_id,
+                "goal": goal_id,
             },
         )
         self.claim(activity)
         activity.update(status="running", location_id=location)
         if decision_id is not None:
             activity["decision_id"] = decision_id
+        if goal_id is not None:
+            activity["goal_id"] = goal_id
         self.publish(activity)
         self.record_action_result(activity, "resumed")
         return True
 
-    def record_action_result(self, activity: dict, result: str) -> None:
+    def record_action_result(
+        self, activity: dict, result: str, body_change: dict | None = None
+    ) -> None:
         if activity.get("decision_id"):
-            self.tx.emit(
+            event = self.tx.emit(
                 "room.action_result",
                 {
                     "decision_id": activity["decision_id"],
@@ -535,9 +578,13 @@ class Room:
                     "activity_kind": activity["kind"],
                     "result": result,
                     "summary": activity["result_summary"],
+                    **({"goal_id": activity["goal_id"]} if activity.get("goal_id") else {}),
+                    **({"body_change": body_change} if body_change else {}),
                 },
                 self.tx.state["state_revision"],
             )
+            if self.observe is not None:
+                self.observe(self, activity, result, event)
 
     def change_inventory(self, delta: dict, activity: dict) -> None:
         for item, change in delta.items():
@@ -569,6 +616,7 @@ class Room:
         if completed is None:
             return
         # 只允许仍在运行的活动结算。同一事务保存库存、结果和回执，重复完成不再产生副作用。
+        before = dict(self.body)
         summary = self.apply_result(activity, day)
         self.tx.connection.execute(
             text("""
@@ -580,7 +628,16 @@ class Room:
         self.release(activity)
         activity.update(status="completed", result_summary=summary)
         self.publish(activity)
-        self.record_action_result(activity, "completed")
+        changed = (
+            {
+                name: {"before": before[name], "after": value}
+                for name, value in self.body.items()
+                if before[name] != value
+            }
+            if activity.get("goal_id")
+            else None
+        )
+        self.record_action_result(activity, "completed", changed)
 
     def record_operation(self, activity: dict, phase: str, result: dict) -> None:
         location = activity["location_id"]
@@ -633,6 +690,44 @@ class Room:
 
     def apply_result(self, activity: dict, day: str) -> str:
         kind = activity["kind"]
+        if kind in EXERTION:
+            clean_body(self.body, -EXERTION[kind])
+        if kind in HYGIENE_ACTIONS:
+            before = self.body["cleanliness"]
+            clean_body(self.body, 100 if kind == "shower" else 32)
+            if kind == "shower":
+                self.objects["last_shower_at"] = utc_text(self.tx.now)
+            self.record_operation(
+                activity,
+                "completed",
+                {"cleanliness_before": before, "cleanliness_after": self.body["cleanliness"]},
+            )
+            return "已洗澡，身体清爽了些" if kind == "shower" else "已简单清洁"
+        if kind in CARE_ACTIONS:
+            summary, outcome = care_effect(kind, self.body)
+            if kind == "consult_clinic":
+                self.tx.connection.execute(
+                    text("""
+                        UPDATE body_conditions SET unwell=false, temperature_tenths=LEAST(370, temperature_tenths)
+                        WHERE character_id=:character
+                    """),
+                    {"character": self.tx.character},
+                )
+            if not self.body["pain"]:
+                self.objects["symptom_since"] = None
+            self.objects["last_care"] = {
+                "at": utc_text(self.tx.now),
+                "kind": kind,
+                "pain": self.body["pain"],
+            }
+            self.record_operation(activity, "completed", outcome)
+            return summary
+        if kind == "drink_milk":
+            self.drink(240)
+            self.record_operation(
+                activity, "completed", {"object": "milk_cup", "result": "drank", "volume_ml": 240}
+            )
+            return "热牛奶已喝完"
         products = {
             "boil_water": ("hot_water", "烧水完成"),
             "prepare_noodles": ("ready_noodles", "泡面已做好"),
@@ -771,7 +866,7 @@ class Room:
             summary, outcome = assemble(self.objects)
         elif kind == "maintain_server":
             summary, outcome = maintain_server(self.objects)
-        elif kind in ("feed_cat", "play_with_cat"):
+        elif kind in ("feed_cat", "play_with_cat", "clean_litter"):
             summary, outcome = care_for_cat(self.objects["cat"], kind)
         elif kind in ("use_phone", "use_computer"):
             summary, outcome = finish_device(self.objects, self.project, activity)
@@ -792,10 +887,13 @@ def advance_room(
     game_side: Literal["left", "right"] = "left",
     locations: Locations | None = None,
     dispatch: Callable[[Room, tuple[ActivityIntent, ...]], bool] = execute_first,
+    plan: Callable[[Room, datetime, dict | None], None] | None = None,
+    observe: Callable[[Room, dict, str, str], None] | None = None,
 ) -> None:
     room = Room.load(tx)
     room.game_side = game_side
     room.locations = locations
+    room.observe = observe
     if tx.now < room.last_meter_at:
         return
     before = json_value(
@@ -811,7 +909,7 @@ def advance_room(
         tx.state["sleep_phase"] != "awake"
         or not room.can_continue(active)
         or (tx.state["mode"] == "brain_only" and active["kind"] == "game")
-        or (not cat_enabled and active["kind"] in ("feed_cat", "play_with_cat"))
+        or (not cat_enabled and active["kind"] in ("feed_cat", "play_with_cat", "clean_litter"))
         or (public.get("activity_id") == active["activity_id"] and public.get("status") == "paused")
     ):
         room.pause(active)
@@ -827,7 +925,10 @@ def advance_room(
             room.finish(background, day)
     if tx.state["sleep_phase"] == "sleeping":
         if sleep_period(local):
-            room.wake_for_bathroom()
+            if plan is not None and room.body["pain"] >= 75:
+                tx.sleep("awake")
+            else:
+                room.wake_for_bathroom()
         else:
             tx.sleep("awake")
     elif tx.state["sleep_phase"] == "awake":
@@ -842,12 +943,27 @@ def advance_room(
                 )
                 if sleep_period(local) and not woke_by_alarm:
                     tx.sleep("sleeping")
-        elif sleep_period(local) and not room.recently_woke():
-            if active:
-                room.pause(active)
-            tx.sleep("sleeping")
         else:
-            advance_awake(room, local, active, cat_enabled=cat_enabled, dispatch=dispatch)
+            finish_checkpoint = bool(
+                plan is not None
+                and local.hour == 23
+                and local.minute < 15
+                and active
+                and active["kind"] == "draft"
+                and room.body["energy"] >= 45
+                and active["due_at"] <= local.replace(minute=15, second=0, microsecond=0)
+            )
+            if sleep_period(local) and not finish_checkpoint and not room.recently_woke():
+                if active:
+                    if plan is not None and active["kind"] != "game" and active["due_at"] <= tx.now:
+                        room.finish(active, day)
+                    else:
+                        room.pause(active)
+                tx.sleep("sleeping")
+            else:
+                advance_awake(
+                    room, local, active, cat_enabled=cat_enabled, dispatch=dispatch, plan=plan
+                )
     after = json_value(
         (room.inventory, room.body, room.project, room.objects, utc_text(room.last_meter_at))
     )
@@ -862,6 +978,7 @@ def advance_awake(
     *,
     cat_enabled=False,
     dispatch=execute_first,
+    plan: Callable[[Room, datetime, dict | None], None] | None = None,
 ) -> None:
     day = local.date().isoformat()
     game_enabled = room.tx.state["mode"] != "brain_only"
@@ -871,11 +988,19 @@ def advance_awake(
         if room.allows(item["kind"])
     )
     resumed_background = bool(background_choices) and dispatch(room, background_choices)
-    background = None if resumed_background else choose_background(room, local, allows=room.allows)
+    urgent_meal = plan is not None and room.body["hunger"] > 70
+    background = (
+        None
+        if resumed_background
+        else choose_background(room, local, allows=room.allows, urgent_meal=urgent_meal)
+    )
     if background:
-        purpose = "tea" if room.objects["meal_day"] == day else "meal"
+        purpose = "tea" if room.objects["meal_day"] == day and not urgent_meal else "meal"
         if purpose == "tea" or not room.meal_in_progress():
-            dispatch(room, (ActivityIntent(background, f"{background}:{day}:{purpose}"),))
+            key = f"{background}:{day}:{purpose}"
+            if urgent_meal:
+                key += f":{local.hour // 2}"
+            dispatch(room, (ActivityIntent(background, key),))
     if active and active["kind"] == "game":
         game = room.objects["game"]
         changed = progress_game(game, room.tx.now)
@@ -883,9 +1008,14 @@ def advance_awake(
             room.finish(active, day)
         elif changed:
             room.publish(active)
+        if plan is not None and game["frame"] != TOTAL_FRAMES:
+            plan(room, local, active)
         return
     if active and active["due_at"] <= room.tx.now:
         room.finish(active, day)
+        return
+    if plan is not None:
+        plan(room, local, active)
         return
     desired = choose_primary(
         room,
@@ -908,7 +1038,7 @@ def advance_awake(
     paused = [
         item
         for item in room.activities("primary", "paused")
-        if (cat_enabled or item["kind"] not in ("feed_cat", "play_with_cat"))
+        if (cat_enabled or item["kind"] not in ("feed_cat", "play_with_cat", "clean_litter"))
         and not item["action_key"].startswith(NIGHT_BATHROOM_PREFIX)
         and (game_enabled or item["kind"] != "game")
         and room.allows(item["kind"])

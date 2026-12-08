@@ -3,6 +3,7 @@
 import re
 import unicodedata
 from datetime import datetime
+from urllib.parse import unquote
 
 from sqlalchemy.engine import Connection
 
@@ -34,6 +35,8 @@ BARE_CONTEXT = re.compile(
 )
 MAX_PROJECT_VERSION = (1 << 63) - 1
 PROJECT_CANDIDATES_LIMIT = 50
+FILE_ENDING = re.compile(r"\.(?:docx|md|txt|pdf|xlsx|png|gif|webp|jpe?g|zip)$")
+FILE_VERSION = re.compile(r"(?:[\s_.-]+v([0-9]+)|[\s_.-]*第([0-9]+|[一二三四五六七八九十两]+)版)$")
 
 
 def _normalize(value: str) -> str:
@@ -74,6 +77,33 @@ def parse_version_number(number: str) -> int:
         return CHINESE_DIGITS.index(number)
     tens, units = number.split("十", 1)
     return (CHINESE_DIGITS.index(tens) if tens else 1) * 10 + CHINESE_DIGITS.index(units or "零")
+
+
+def attachment_recall_cue(phrase: str, media_refs: list[str], person_id: str) -> MemoryCue | None:
+    if len(media_refs) > 8 or NON_ACTIONABLE.search(_intent_text(_normalize(phrase))):
+        return None
+    named_versions = set()
+    for reference in media_refs:
+        # A filename supplies identity and version. The attachment's contents remain unobserved.
+        path = reference.split("?", 1)[0].split("#", 1)[0].replace("\\", "/")
+        basename = unquote(path.rsplit("/", 1)[-1])
+        if len(basename) > 160:
+            continue
+        stem, removed = FILE_ENDING.subn("", _normalize(basename))
+        match = FILE_VERSION.search(stem) if removed else None
+        if not match:
+            continue
+        raw = match.group(1) or match.group(2)
+        if not raw.isascii() and re.fullmatch(CHINESE_NUMBER, raw) is None:
+            continue
+        version = parse_version_number(raw)
+        name = stem[: match.start()].strip(" ._-")
+        if name and 0 < version <= MAX_PROJECT_VERSION:
+            named_versions.add((name, version))
+    if len(named_versions) != 1:
+        return None
+    name, version = next(iter(named_versions))
+    return MemoryCue(phrase, project_version=version, person_id=person_id, attachment_name=name)
 
 
 def _requested_version(cue: MemoryCue, intent: str) -> int | None:
@@ -130,7 +160,7 @@ def _project_names(item: MemoryRecord) -> set[str]:
 
 def choose_recall(cue: MemoryCue, candidates: list[MemoryRecord]) -> RecallChoice:
     phrase = REPORTED_SPEECH.sub(" ", _normalize(cue.phrase)).strip()
-    if not phrase:
+    if not phrase and not cue.attachment_name:
         return RecallChoice("wait")
     intent = _intent_text(phrase)
     if NON_ACTIONABLE.search(intent):
@@ -148,7 +178,18 @@ def choose_recall(cue: MemoryCue, candidates: list[MemoryRecord]) -> RecallChoic
         and (cue.person_id is None or item.person_id is None or item.person_id == cue.person_id)
         and (cue.project_id is None or item.project_id == cue.project_id)
     ]
-    if cue.project_id is None:
+    if cue.attachment_name and version is not None:
+        eligible = [
+            item
+            for item in eligible
+            if cue.attachment_name in _project_names(item) and item.project_version <= version
+        ]
+        if len({item.project_id for item in eligible}) > 1:
+            return RecallChoice("clarify", tuple(eligible[:4]))
+        if eligible:
+            latest = max(item.project_version for item in eligible)
+            eligible = [item for item in eligible if item.project_version == latest]
+    elif cue.project_id is None:
         named = _named_candidates(phrase, eligible)
         if named:
             eligible = named
@@ -159,7 +200,8 @@ def choose_recall(cue: MemoryCue, candidates: list[MemoryRecord]) -> RecallChoic
         ):
             return RecallChoice("wait")
     # 先定项目再对版本，避免提到的项目缺少对应版本时，串到另一个同版本项目。
-    eligible = [item for item in eligible if version is None or item.project_version == version]
+    if not cue.attachment_name:
+        eligible = [item for item in eligible if version is None or item.project_version == version]
 
     if not eligible:
         return RecallChoice("wait")

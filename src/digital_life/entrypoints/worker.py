@@ -23,7 +23,7 @@ def main() -> None:
     parser.add_argument("--character-id", default=FIXTURE_CHARACTER)
     args = parser.parse_args()
     settings = Settings.from_environment()
-    game_side = Persona.load(settings.persona_path).preferred_game_side
+    persona = Persona.load(settings.persona_path)
     engine = make_engine(settings.database_url)
     stop = Event()
 
@@ -48,7 +48,9 @@ def main() -> None:
             tx,
             simulated_social=settings.simulated_social_enabled,
             cat_enabled=settings.cat_enabled,
-            game_side=game_side,
+            game_side=persona.preferred_game_side,
+            strategy=settings.life_policy,
+            persona=persona,
         )
 
     worker = RuntimeWorker(

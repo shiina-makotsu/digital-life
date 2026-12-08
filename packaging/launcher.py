@@ -260,22 +260,24 @@ def finish(process: subprocess.Popen, *, stop_file: Path | None = None) -> None:
         process.wait(timeout=5)
 
 
-def sync_payload(surface: str, installed: bool, version: str) -> Path:
+def sync_payload(surface: str, installed: bool, release_id: str) -> Path:
     desktop_dir = ROOT / "desktop"
     target = CONFIG_ROOT / "desktop" / "installed" / surface
     stamp = target / "release-version"
-    if installed and stamp.is_file() and stamp.read_text(encoding="ascii") == version:
+    if installed and stamp.is_file() and stamp.read_text(encoding="ascii") == release_id:
         return target
-    if target.exists():
-        shutil.rmtree(target)
     if installed:
         target.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=f".{surface}-", dir=target.parent) as temporary:
             stage = Path(temporary) / "plugin"
             with ZipFile(desktop_dir / "bundled" / f"{surface}.zip") as archive:
                 archive.extractall(stage)
-            (stage / stamp.name).write_text(version, encoding="ascii")
+            (stage / stamp.name).write_text(release_id, encoding="ascii")
+            if target.exists():
+                shutil.rmtree(target)
             stage.replace(target)
+    elif target.exists():
+        shutil.rmtree(target)
     return target
 
 
@@ -318,7 +320,10 @@ def sync_desktop(
             started_revisions.pop(surface, None)
             finish(stopped, stop_file=stop_file)
             print(f"Desktop plugin stopped: {surface}", flush=True)
-        location = sync_payload(surface, plugin["installed"], info["version"])
+        version = info["version"]
+        digest = info["desktop"].get("bundle_sha256", {}).get(surface)
+        release_id = f"{version} {digest}" if digest else version
+        location = sync_payload(surface, plugin["installed"], release_id)
         if not allowed:
             continue
         if surface in running:

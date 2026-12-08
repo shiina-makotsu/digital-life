@@ -103,6 +103,9 @@ class TelegramAdapter:
             )
         text = message.get("text", message.get("caption"))
         text = text if isinstance(text, str) else None
+        document = message.get("document")
+        filename = document.get("file_name") if isinstance(document, dict) else None
+        names = (filename,) if isinstance(filename, str) and 0 < len(filename) <= 160 else ()
         media = []
         if self.register_media:
             for name in ("photo", "document", "video", "voice", "audio", "animation", "sticker"):
@@ -115,7 +118,7 @@ class TelegramAdapter:
                     )
                     if reference:
                         media.append(reference)
-        if not edited and not (text or "").strip() and not media:
+        if not edited and not (text or "").strip() and not media and not names:
             return None
         reply_to = None
         quoted = message.get("reply_to_message")
@@ -133,6 +136,7 @@ class TelegramAdapter:
             text=text,
             media_refs=tuple(media),
             reply_to=reply_to,
+            attachment_names=names,
         )
 
     def prepare(

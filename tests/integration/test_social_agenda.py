@@ -14,6 +14,7 @@ from digital_life.adapters.channels.connector import ChannelConnector, SqliteRec
 from digital_life.adapters.channels.models import Account, Conversation
 from digital_life.adapters.channels.onebot import OneBotAdapter
 from digital_life.adapters.channels.ports import CoreApiGateway
+from digital_life.adapters.storage.personas import write_persona
 from digital_life.adapters.storage.repository import utc_text
 from digital_life.cognition.policy import Affect
 from digital_life.cognition.runtime import maintain_memory
@@ -218,6 +219,86 @@ def make_agreement(scenario):
     note = scenario.inbound("resume-tomorrow", "这件明天再说")
     scenario.learn()
     return note
+
+
+@pytest.mark.parametrize("proactive", [True, False])
+def test_chat_persona_competes_with_room_actions(scenario, proactive):
+    second_private = "private:6501"
+    registered = scenario.client.post(
+        CHAT + "/directory/sync",
+        headers=CONNECTOR,
+        json={
+            "channel_id": FIXTURE_CHANNEL,
+            "account_id": "900",
+            "platform": "onebot",
+            "entries": [
+                {"kind": "group", "platform_chat_id": "3100"},
+                {"kind": "private", "platform_chat_id": "6500"},
+                {"kind": "private", "platform_chat_id": "6501"},
+            ],
+        },
+    )
+    assert registered.status_code == 200, registered.text
+    scenario.inbound("first-private", "上次聊的书我买到了。", conversation=PRIVATE)
+    scenario.inbound("first-group", "最近有人读推理小说吗？")
+    scenario.at(START + timedelta(days=1))
+    scenario.inbound("second-private", "我刚看完第一章。", conversation=PRIVATE)
+    scenario.inbound("another-contact", "想一起做点手工吗？", conversation=second_private)
+    scenario.at(START + timedelta(days=2, hours=1))
+    scenario.configuration(proactive=proactive)
+    with scenario.engine.begin() as connection:
+        tx = RuntimeTransaction(connection, FIXTURE_CHARACTER, scenario.clock[0])
+        tx.sleep("awake")
+        write_persona(
+            connection,
+            FIXTURE_CHARACTER,
+            "social-persona",
+            {"name": "Makotsu", "interests": "喜欢聊天，也喜欢读书"},
+            tx.now,
+            portrait=None,
+            replace_portrait=False,
+        )
+        connection.execute(
+            text("""
+                INSERT INTO cognition_state(character_id,state,updated_at)
+                VALUES (:character,CAST(:state AS jsonb),:now)
+            """),
+            {
+                "character": FIXTURE_CHARACTER,
+                "state": json.dumps(asdict(Affect(boredom=0.80, social_energy=0.88))),
+                "now": tx.now,
+            },
+        )
+    with scenario.engine.begin() as connection:
+        tx = RuntimeTransaction(connection, FIXTURE_CHARACTER, scenario.clock[0])
+        advance_life(tx, strategy="desire")
+        decisions = connection.execute(
+            text("""
+            SELECT kind,reason FROM cognition_decisions WHERE policy_version='desire-life-v1'
+        """)
+        ).all()
+        routes = connection.execute(text("SELECT conversation_id,content FROM deliveries")).all()
+        assert len(decisions) == 1
+        if proactive:
+            assert decisions[0].kind == "social"
+            assert [item.conversation_id for item in routes] == [PRIVATE]
+            assert "推理小说" not in routes[0].content["text"]
+            assert (tx.state.get("activity") or {}).get("status") != "running"
+        else:
+            assert decisions[0].reason == "no_suitable_contact"
+            assert not routes and tx.state["activity"]["status"] == "running"
+    if proactive:
+        with scenario.engine.begin() as connection:
+            write_persona(
+                connection,
+                FIXTURE_CHARACTER,
+                "social-persona",
+                {"name": "Makotsu", "boundaries": "禁止主动找人聊天"},
+                scenario.clock[0],
+                portrait=None,
+                replace_portrait=False,
+            )
+        assert scenario.claim() == []
 
 
 def start_due_agreement(scenario, when=START + timedelta(days=1)):

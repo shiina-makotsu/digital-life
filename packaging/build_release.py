@@ -219,6 +219,10 @@ def build_release(
         desktop_executable = DESKTOP_EXECUTABLE[target.split("-")[0]]
         if not (stage / desktop_executable).is_file():
             raise RuntimeError("The unified package is missing its native desktop executable.")
+        desktop_bundles = {}
+        for bundle in sorted((stage / "desktop" / "bundled").glob("*.zip")):
+            with bundle.open("rb") as stream:
+                desktop_bundles[bundle.stem] = hashlib.file_digest(stream, "sha256").hexdigest()
         metadata = {
             "version": version,
             "target": target,
@@ -226,7 +230,7 @@ def build_release(
             "postgresql": "16",
             "wheel": wheel.name,
             "wheel_sha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
-            "desktop": {"executable": desktop_executable},
+            "desktop": {"executable": desktop_executable, "bundle_sha256": desktop_bundles},
         }
         (stage / "release.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
         archive = output / f"{name}.zip"

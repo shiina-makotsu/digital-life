@@ -73,7 +73,11 @@ test('桌宠跟随全局光标跨屏，按住时悬空，松手后落地', () =>
   let ignored
   let poll
   const window = {isVisible:()=>true, isDestroyed:()=>false, getPosition:()=>position,
-    setPosition:(x,y)=>{position=[x,y]}, setIgnoreMouseEvents:value=>{ignored=value},
+    setPosition:(x,y)=>{
+      assert.equal(x, x | 0)
+      assert.equal(y, y | 0)
+      position=[x,y]
+    }, setIgnoreMouseEvents:value=>{ignored=value},
     webContents:{send:(name, value)=>{ if (name === 'room:pet-motion') motions.push(value.clip) }},
     getBounds:()=>({x:position[0],y:position[1],width:240,height:240})}
   const desktop = readFileSync(new URL('../desktop-pet.js', import.meta.url), 'utf8')
@@ -87,7 +91,8 @@ test('桌宠跟随全局光标跨屏，按住时悬空，松手后落地', () =>
   start({action:(key,fn)=>handlers.set(key,fn), windows:new Map([['desktop',window]]),
     isLocked:()=>false, isClickThrough:()=>false})
   const send = (name,input) => handlers.get('room:'+name)(input,'desktop',window)
-  assert.equal(send('begin-pet-drag',{x:50,y:30}), true)
+  // PointerEvent coordinates on a scaled display can be fractional.
+  assert.equal(send('begin-pet-drag',{x:49.75,y:30.25}), true)
   cursor = {x:-600,y:415}
   send('hit-test',false)
   assert.equal(ignored, false)
@@ -106,7 +111,7 @@ test('桌宠跟随全局光标跨屏，按住时悬空，松手后落地', () =>
   now = 800
   poll()
   cursor = {x:-600,y:501}
-  assert.equal(send('begin-pet-drag',{x:50,y:30}), true)
+  assert.equal(send('begin-pet-drag',{x:49.75,y:30.25}), true)
   assert.equal(send('end-pet-drag',true), false)
   assert.equal(send('begin-pet-drag',{x:50,y:30}), true)
   now += pickupDelay

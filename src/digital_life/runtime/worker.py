@@ -22,7 +22,7 @@ def expire_owner(tx: RuntimeTransaction) -> None:
     if state["runtime_lease_until"] is None or state["runtime_lease_until"] > tx.now:
         return
     if state["sleep_cause"] != "manual" and state["runtime_status"] != "stopping":
-        tx.sleep("forced_sleep", "unexpected_stop")
+        tx.sleep("forced_sleep", "unexpected_stop", estimated_since=state["settled_at"])
     tx.set_runtime_status("offline", runtime_owner=None, runtime_lease_until=None)
 
 

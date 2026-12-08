@@ -136,7 +136,8 @@ function drawTimeline(life) {
       ? activityName(data.kind) + ' · ' + (activityStatuses[data.status] || '状态变化')
       : type === 'room.action_result'
         ? activityName(data.activity_kind) + ' · ' + ({started: '已执行', resumed: '已续做', paused: '已暂停', completed: data.summary || '已完成'}[data.result])
-        : type === 'sleep.changed' ? sleepLabels[data.phase] : runtimeLabels[data.status];
+        : type === 'life.goal_changed' ? data.title
+          : type === 'sleep.changed' ? sleepLabels[data.phase] : runtimeLabels[data.status];
     const row = node('li');
     const time = node('time', formatTime(event.occurred_at, life.world_timezone, {
       month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit',
@@ -213,6 +214,14 @@ function drawOverview(data) {
   if (!sleeping && !active && activity) detail.push(activityName(activity.kind) + ' · ' + activityStatuses[activity.status]);
   if (parallel.length) detail.push('同时进行 ' + parallel.join('、'));
   el('current-detail').textContent = detail.join(' · ');
+  const goalLine = el('current-goal');
+  const goal = life.goal;
+  goalLine.hidden = !goal || goal.status === 'completed' || goal.status === 'abandoned';
+  if (!goalLine.hidden) {
+    goalLine.textContent = goal.title + ' · '
+      + (goal.status === 'waiting' ? '复查 ' : '下次检查 ')
+      + formatTime(goal.review_at, life.world_timezone, {hour: '2-digit', minute: '2-digit'});
+  }
   el('current-mood').textContent = '心情 · ' + moodLabel;
   el('current-mode').textContent = (modes[data.mode] || '当前') + '模式';
   const wakeAt = wake.alarm_at || wake.morning_at;
@@ -231,7 +240,9 @@ function drawOverview(data) {
   const postures = {standing: '站立', walking: '行走', seated: '坐着', crouching: '蹲下', lying: '躺卧', resting: '休息'};
   const body = wellbeing.body;
   el('body-health').textContent = body ? [health[body.health], body.temperature_c.toFixed(1) + ' °C', postures[body.posture]].filter(Boolean).join(' · ') : '等待状态';
-  drawMeters('body-meters', [['energy', '体力'], ['hunger', '饥饿度'], ['bathroom_need', '如厕需求']], wellbeing.body, 1);
+  drawMeters('body-meters', [['energy', '体力'], ['hunger', '饥饿度'], ['thirst', '口渴度'],
+    ['cleanliness', '清洁度'], ['hygiene_discomfort', '卫生不适'], ['pain', '疼痛度'],
+    ['bathroom_need', '如厕需求']], wellbeing.body, 1);
   el('observed-at').textContent = formatTime(life.observed_at, life.world_timezone, {hour: '2-digit', minute: '2-digit', second: '2-digit'});
   drawTodayTrack(life);
   drawTimeline(life);

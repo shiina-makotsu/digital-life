@@ -179,7 +179,7 @@ wheels = [
 
 [[package]]
 name = "digital-life"
-version = "0.12.11"
+version = "0.13.0"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },

@@ -124,11 +124,16 @@ class OneBotAdapter:
         if not isinstance(segments, list):
             return None
         fragments, media = [], []
+        filenames = []
         reply_to = None
         for segment in segments:
             if not isinstance(segment, dict) or not isinstance(segment.get("data"), dict):
                 continue
             name, data = segment.get("type"), segment["data"]
+            if name == "file" and len(filenames) < 8:
+                filename = data.get("name") or data.get("file")
+                if isinstance(filename, str) and 0 < len(filename) <= 160:
+                    filenames.append(filename)
             if name == "text" and isinstance(data.get("text"), str):
                 fragments.append(data["text"])
             elif name == "reply" and reply_to is None:
@@ -138,7 +143,7 @@ class OneBotAdapter:
                 if reference:
                     media.append(reference)
         text = "".join(fragments)
-        if not text.strip() and not media:
+        if not text.strip() and not media and not filenames:
             return None
         return PlatformMessage(
             route,
@@ -150,6 +155,7 @@ class OneBotAdapter:
             text=text or None,
             media_refs=tuple(media),
             reply_to=reply_to,
+            attachment_names=tuple(filenames),
         )
 
     def prepare(

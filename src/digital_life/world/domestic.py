@@ -93,6 +93,9 @@ def maintain_server(objects: dict) -> tuple[str, dict]:
 
 
 def care_for_cat(cat: dict, activity_kind: str) -> tuple[str, dict]:
+    if activity_kind == "clean_litter":
+        cat["litter_need"] = 0
+        return "已为虚拟猫清理猫砂盆", dict(cat)
     feeding = activity_kind == "feed_cat"
     need = "hunger" if feeding else "play_need"
     cat[need] = max(0, cat[need] - (55 if feeding else 60))

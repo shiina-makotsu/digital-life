@@ -1,10 +1,11 @@
 const desktopActivities = {
   draft:'work', use_computer:'work', maintain_server:'work', game:'work',
   read:'desk', craft:'desk', assemble_model:'desk', clean:'desk',
-  drink_water:'water', grind_coffee:'coffee', brew_coffee:'coffee', drink_coffee:'coffee',
+  drink_water:'water', drink_milk:'tea', grind_coffee:'coffee', brew_coffee:'coffee', drink_coffee:'coffee',
   brew_tea:'tea', drink_tea:'tea', boil_water:'kettle',
   prepare_noodles:'meal', eat_noodles:'meal', eat_meal:'meal', cook:'cook',
-  order_food:'meal', use_phone:'phone', wash_up:'wash', short_rest:'bed',
+  order_food:'meal', use_phone:'phone', consult_clinic:'phone', wash_up:'wash',
+  short_rest:'bed', care_rest:'bed',
 }
 
 function desktopPropRequest(snapshot, clip, outfit, night) {

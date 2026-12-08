@@ -9,10 +9,32 @@ import sys
 import tempfile
 from base64 import b64encode
 from pathlib import Path, PureWindowsPath
+from zipfile import ZipFile, ZipInfo
 
 from smoke_windows_portable import clean_environment, print_startup_logs, wait_for
 
 PACKAGING = Path(__file__).resolve().parent
+
+
+def write_runtime_zip(
+    source: Path, archive_path: Path, *, prefix: Path = Path(), ignore: tuple[str, ...] = ()
+) -> None:
+    skip = shutil.ignore_patterns(*ignore)
+    # Keep the internal ZIP stored so Python can load encodings during initialization.
+    # Fixed ZIP metadata lets unchanged libraries match across releases.
+    with ZipFile(archive_path, "w") as archive:
+        for directory, folders, names in source.walk():
+            excluded = skip(str(directory), folders + names)
+            folders[:] = sorted(set(folders) - excluded)
+            for name in sorted(set(names) - excluded):
+                path = directory / name
+                member = prefix / path.relative_to(source)
+                with (
+                    path.open("rb") as stream,
+                    archive.open(ZipInfo(member.as_posix()), "w") as out,
+                ):
+                    shutil.copyfileobj(stream, out)
+        print(f"Bundled {len(archive.infolist())} files into {archive_path.name}.", flush=True)
 
 
 def copy_python(target: Path, stage: Path, wheel: Path) -> None:
@@ -27,10 +49,10 @@ def copy_python(target: Path, stage: Path, wheel: Path) -> None:
         target / "DLLs",
         ignore=shutil.ignore_patterns("_tkinter.*", "tk*.dll", "tcl*.dll"),
     )
-    shutil.copytree(
+    write_runtime_zip(
         source / "Lib",
-        target / "Lib",
-        ignore=shutil.ignore_patterns(
+        target / "python312.zip",
+        ignore=(
             "site-packages",
             "test",
             "tests",
@@ -44,6 +66,7 @@ def copy_python(target: Path, stage: Path, wheel: Path) -> None:
         ),
     )
     site = target / "Lib" / "site-packages"
+    site.mkdir(parents=True)
     for args in (
         ("--require-hashes", "--only-binary=:all:", "-r", str(stage / "requirements.lock")),
         ("--no-deps", str(wheel)),
@@ -54,8 +77,12 @@ def copy_python(target: Path, stage: Path, wheel: Path) -> None:
         )
     # 客户端只需要模块，构建机生成的 CLI 脚本含有不可移植的解释器路径。
     shutil.rmtree(site / "bin", ignore_errors=True)
+    # Windows 的 zoneinfo 通过 importlib.resources 从 tzdata 读取时区库。
+    tzdata = site / "tzdata"
+    write_runtime_zip(tzdata, target / "tzdata.zip", prefix=Path("tzdata"))
+    shutil.rmtree(tzdata)
     (target / "python312._pth").write_text(
-        ".\nDLLs\nLib\nLib\\site-packages\nimport site\n", encoding="ascii"
+        ".\nDLLs\npython312.zip\ntzdata.zip\nLib\\site-packages\nimport site\n", encoding="ascii"
     )
 
 
@@ -185,7 +212,15 @@ def verify_staged_startup(stage: Path, python: Path, postgres: Path) -> None:
                 diagnose_loader(program, environment, "--version")
                 check.check_returncode()
         subprocess.run(
-            [str(python), "-c", "import ctypes, alembic, psycopg, digital_life.local_console"],
+            [
+                str(python),
+                "-c",
+                "import ctypes, encodings, tzdata, alembic, psycopg, digital_life.local_console; "
+                "from zoneinfo import ZoneInfo, reset_tzpath; "
+                "assert 'python312.zip' in encodings.__file__; "
+                "assert 'tzdata.zip' in tzdata.__file__; "
+                "reset_tzpath([]); ZoneInfo('Asia/Shanghai')",
+            ],
             env=environment,
             cwd=stage,
             check=True,
@@ -234,28 +269,23 @@ def verify_staged_startup(stage: Path, python: Path, postgres: Path) -> None:
                 raise
 
 
-def write_payload_scripts(stage: Path, checks: Path, extracts: Path) -> None:
+def write_payload_script(stage: Path, extracts: Path) -> str:
     files = sorted(path.relative_to(stage) for path in stage.rglob("*") if path.is_file())
-    with (
-        checks.open("w", encoding="utf-8-sig") as plan,
-        extracts.open("w", encoding="utf-8-sig") as prepare,
-    ):
-        entries = []
-        for path in files:
-            size = (stage / path).stat().st_size
+    print(f"The portable payload contains {len(files)} files.", flush=True)
+    payload_id = hashlib.sha256()
+    with extracts.open("w", encoding="utf-8-sig") as prepare:
+        for index, path in enumerate(files):
             with (stage / path).open("rb") as stream:
+                size = os.fstat(stream.fileno()).st_size
                 digest = b64encode(hashlib.file_digest(stream, "sha256").digest()).decode("ascii")
+            payload_id.update(f"{path.as_posix()}\0{size}\0{digest}\n".encode())
             windows_path = PureWindowsPath(path)
             name = str(windows_path).replace("$", "$$")
             parent = str(windows_path.parent).replace("$", "$$")
-            entries.append((name, parent, size, digest))
-        # NSIS maintains the extraction plan on its stack between .onInit and the section.
-        for name, _, size, digest in reversed(entries):
-            plan.write(f'  !insertmacro PayloadPlan "{name}" "{size}" "{digest}"\n')
-        for index, (name, parent, size, digest) in enumerate(entries):
             prepare.write(
                 f'  !insertmacro PayloadFile {index} "{name}" "{parent}" "{size}" "{digest}"\n'
             )
+    return payload_id.hexdigest()
 
 
 def build(stage: Path, wheel: Path, output: Path, postgres: Path, makensis: Path) -> Path:
@@ -286,9 +316,8 @@ def build(stage: Path, wheel: Path, output: Path, postgres: Path, makensis: Path
             shutil.rmtree(cache)
     file = output / f"digital-life-{info['version']}-windows-x86_64-portable.exe"
     with tempfile.TemporaryDirectory(prefix="dl-payload-") as directory:
-        checks = Path(directory) / "payload-checks.nsh"
         extracts = Path(directory) / "payload-prepare.nsh"
-        write_payload_scripts(stage, checks, extracts)
+        payload_id = write_payload_script(stage, extracts)
         subprocess.run(
             [
                 str(makensis),
@@ -297,7 +326,7 @@ def build(stage: Path, wheel: Path, output: Path, postgres: Path, makensis: Path
                 f"/DDL_STAGE={stage}",
                 f"/DDL_OUTPUT={file}",
                 f"/DDL_VERSION={info['version']}",
-                f"/DDL_FILE_CHECKS={checks}",
+                f"/DDL_PAYLOAD_ID={payload_id}",
                 f"/DDL_FILE_PREPARE={extracts}",
                 str(PACKAGING / "windows-portable.nsi"),
             ],

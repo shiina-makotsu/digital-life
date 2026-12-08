@@ -26,11 +26,12 @@ ACTIVITIES = {
     ),
     "eat_noodles": ActivitySpec(5 * 60, ("table", "hands"), (("ready_noodles", 1),)),
     "brew_tea": ActivitySpec(3 * 60, ("counter", "hands"), (("hot_water", 1), ("tea_leaves", 1))),
-    "grind_coffee": ActivitySpec(90, ("coffee_machine", "hands")),
+    "grind_coffee": ActivitySpec(90, ("coffee_machine", "hands"), (("coffee_beans", 1),)),
     "brew_coffee": ActivitySpec(3 * 60, ("coffee_machine", "hands")),
     "drink_coffee": ActivitySpec(4 * 60, ("hands",)),
     "drink_tea": ActivitySpec(4 * 60, ("table", "hands"), (("tea", 1),)),
-    "drink_water": ActivitySpec(2 * 60, ("desk", "hands")),
+    "drink_water": ActivitySpec(2 * 60, ("desk", "hands"), (("drinking_water", 1),)),
+    "drink_milk": ActivitySpec(4 * 60, ("counter", "hands"), (("milk", 1),)),
     "read": ActivitySpec(12 * 60, ("desk",)),
     "clean": ActivitySpec(6 * 60, ("hands",)),
     "craft": ActivitySpec(12 * 60, ("desk", "hands"), (("craft_kits", 1),)),
@@ -39,6 +40,11 @@ ACTIVITIES = {
     "walk": ActivitySpec(4 * 60, ("feet",)),
     "bathroom": ActivitySpec(5 * 60, ("bathroom",)),
     "wash_up": ActivitySpec(4 * 60, ("sink", "hands")),
+    "shower": ActivitySpec(12 * 60, ("bathroom", "hands")),
+    "wipe_down": ActivitySpec(5 * 60, ("sink", "hands")),
+    "care_rest": ActivitySpec(15 * 60, ("body",)),
+    "take_remedy": ActivitySpec(3 * 60, ("hands",), (("simulated_remedies", 1),)),
+    "consult_clinic": ActivitySpec(20 * 60, ("phone", "hands")),
     "stretch": ActivitySpec(3 * 60, ("feet", "hands")),
     "short_rest": ActivitySpec(18 * 60, ("body",)),
     "cook": ActivitySpec(20 * 60, ("stove", "hands"), (("meal_ingredients", 1),)),
@@ -50,6 +56,7 @@ ACTIVITIES = {
     "maintain_server": ActivitySpec(9 * 60, ("desk", "computer")),
     "feed_cat": ActivitySpec(3 * 60, ("cat_bowl", "hands"), (("cat_food", 1),)),
     "play_with_cat": ActivitySpec(6 * 60, ("hands", "cat_toy")),
+    "clean_litter": ActivitySpec(6 * 60, ("cat_litter_box", "hands"), (("cat_litter", 1),)),
     "game": ActivitySpec(4 * 60, ("desk", "computer", "hands")),
 }
 
@@ -108,6 +115,10 @@ NOODLE_STOCK = tuple(NOODLE_PRODUCTS)
 INITIAL_INVENTORY = {
     "instant_noodles": len(NOODLE_STOCK),
     "water_units": len(NOODLE_STOCK) + 2,
+    "drinking_water": 12,
+    "coffee_beans": 4,
+    "milk": 4,
+    "simulated_remedies": 2,
     "hot_water": 0,
     "ready_noodles": 0,
     "tea_leaves": 1,
@@ -118,9 +129,18 @@ INITIAL_INVENTORY = {
     "meal_vouchers": 1,
     "ready_meals": 0,
     "cat_food": 8,
+    "cat_litter": 4,
 }
 
-INITIAL_BODY = {"hunger": 28, "energy": 85, "bathroom_need": 0}
+INITIAL_BODY = {
+    "hunger": 28,
+    "energy": 85,
+    "bathroom_need": 0,
+    "thirst": 18,
+    "cleanliness": 100,
+    "hygiene_discomfort": 0,
+    "pain": 0,
+}
 INITIAL_PROJECT = {
     "id": "test-project-1",
     "title": "制作书籍进度记录",
@@ -149,6 +169,9 @@ INITIAL_OBJECTS = {
     "last_bedtime_water_day": None,
     "drinks": (),
     "last_bathroom_at": None,
+    "last_shower_at": None,
+    "symptom_since": None,
+    "last_care": None,
 }
 
 
@@ -216,7 +239,12 @@ def choose_primary(
         if next_step and allows(next_step):
             return next_step
     finished_coffee = coffee and coffee.get("day") == day and coffee.get("stage") == "finished"
-    if not finished_coffee and 9 <= local.hour < 17 and allows("grind_coffee"):
+    if (
+        not finished_coffee
+        and 9 <= local.hour < 17
+        and allows("grind_coffee")
+        and has_materials(inventory, "grind_coffee")
+    ):
         return "grind_coffee"
 
     # 作息只提供时段。先处理当前需求，洗漱和小憩也要有可用的物品。
@@ -301,10 +329,12 @@ def choose_primary(
     )
 
 
-def choose_background(room, local: datetime, *, allows=unrestricted) -> str | None:
+def choose_background(
+    room, local: datetime, *, allows=unrestricted, urgent_meal: bool = False
+) -> str | None:
     day = local.date().isoformat()
     inventory, body, objects = room.inventory, room.body, room.objects
-    if (local.hour >= 11 or body["hunger"] >= 65) and objects["meal_day"] != day:
+    if urgent_meal or ((local.hour >= 11 or body["hunger"] >= 65) and objects["meal_day"] != day):
         if inventory["ready_noodles"] or inventory["ready_meals"] or inventory["hot_water"]:
             return None
         if (

@@ -145,8 +145,12 @@ class PlatformMessage:
     media_refs: tuple[str, ...] = ()
     reply_to: str | None = None
     echo: bool = False
+    attachment_names: tuple[str, ...] = ()
 
     def inbound(self, account: Account) -> JsonObject:
+        content = {"text": self.text, "media_refs": list(self.media_refs)}
+        if self.attachment_names:
+            content["attachment_names"] = list(self.attachment_names)
         body: JsonObject = {
             "channel_id": account.channel_id,
             "conversation_id": self.route.conversation_id,
@@ -155,7 +159,7 @@ class PlatformMessage:
             "platform_message_id": self.message_id,
             "sender_id": self.sender_id,
             "occurred_at": utc_text(self.occurred_at),
-            "content": {"text": self.text, "media_refs": list(self.media_refs)},
+            "content": content,
         }
         if self.reply_to:
             body["reply_to_platform_message_id"] = self.reply_to

@@ -128,9 +128,12 @@ const activityClips = new Map([
   ['brew_tea', 'pouring'], ['boil_water', 'pouring'], ['cook', 'cooking'], ['prepare_noodles', 'cooking'],
   ['grind_coffee', 'cooking'], ['brew_coffee', 'pouring'], ['drink_coffee', 'drinking'],
   ['drink_tea', 'drinking'], ['drink_water', 'drinking'], ['eat_noodles', 'eating'], ['eat_meal', 'eating'],
+  ['drink_milk', 'drinking'], ['wipe_down', 'wash_dry'], ['care_rest', 'side_lying'],
+  ['take_remedy', 'drinking'], ['consult_clinic', 'phone'],
   ['use_phone', 'phone'], ['clean', 'cleaning'], ['order_food', 'delivery'], ['bathroom', 'walk'], ['walk', 'walk'],
   ['assemble_model', 'crafting'], ['maintain_server', 'computer'], ['game', 'computer'],
   ['feed_cat', 'squat_down'], ['play_with_cat', 'crouched_rest'],
+  ['clean_litter', 'crouched_rest'],
   ['wash_up', 'wash_brush'], ['stretch', 'stretch'], ['short_rest', 'side_lying'],
 ])
 const atlasRows = {
@@ -144,6 +147,7 @@ const bedroomDeskClips = {
   draft: 'bed_desk_writing', maintain_server: 'bed_desk_computer',
   eat_meal: 'bed_desk_eating', eat_noodles: 'bed_desk_eating',
   drink_water: 'bed_desk_drinking', drink_tea: 'bed_desk_drinking', drink_coffee: 'bed_desk_drinking',
+  drink_milk: 'bed_desk_drinking', take_remedy: 'bed_desk_drinking',
   read: 'bed_desk_reading',
 }
 

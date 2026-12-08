@@ -25,6 +25,7 @@ DESK_ACTIVITIES = COMPUTER_ACTIVITIES | {
     "drink_water",
     "drink_tea",
     "drink_coffee",
+    "drink_milk",
 }
 COUNTER_ACTIVITIES = {
     "boil_water",
@@ -58,14 +59,14 @@ def bedroom_view(life: dict, activity: dict) -> dict:
     local = datetime.fromisoformat(life["world_time"]).astimezone(ZoneInfo(life["world_timezone"]))
     period, brightness = _daylight(local.hour * 60 + local.minute)
     kind = activity.get("kind") if activity.get("status") == "running" else None
-    asleep = life["sleep_phase"] != "awake" or kind == "short_rest"
+    asleep = life["sleep_phase"] != "awake" or kind in ("short_rest", "care_rest")
     active = life["runtime_status"] == "running" and not asleep
 
     anchor, camera, pose = "center", "full", "activity"
-    if asleep or kind == "use_phone":
+    if asleep or kind in ("use_phone", "consult_clinic"):
         anchor, camera = "rest", "bed"
         pose = "bed_sleep" if asleep else "bed_phone"
-    elif kind == "wash_up":
+    elif kind in ("wash_up", "shower", "wipe_down"):
         camera = "washroom"
     elif kind in DESK_ACTIVITIES:
         anchor, camera = "desk", "desk"
