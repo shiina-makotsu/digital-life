@@ -500,9 +500,15 @@ def main() -> None:
             wait_for(stopped, "the final application did not stop")
 
             # 模拟把新版 EXE 放进旧版解包目录，而旧数据已迁移到另一处。
+            installed_pet = data / "desktop" / "installed" / "desktop"
+            installed_script = installed_pet / "desktop-pet.js"
+            current_script = installed_script.read_bytes()
+            # 旧候选包只记录了版本号。新版必须刷新同版本号的已安装桌宠。
+            (installed_pet / "release-version").write_text(marker.parent.name, encoding="ascii")
+            installed_script.write_bytes(b"// Earlier candidate")
             previous = marker.parent.parent / "0.0.1"
             saved_release = retained.read_bytes()
-            marker.parent.rename(previous)
+            wait_for(lambda: marker.parent.rename(previous), "could not move the stopped payload")
             (previous / "payload.ready").write_text(previous.name, encoding="ascii")
             previous_icon = previous / repair_file.relative_to(marker.parent)
             old_time = previous_icon.stat().st_mtime_ns - 3600 * 1_000_000_000
@@ -519,6 +525,10 @@ def main() -> None:
             assert repair_file.stat().st_mtime_ns == previous_icon.stat().st_mtime_ns
             assert retained.read_bytes() == saved_release
             assert previous_release.read_bytes() == changed_release
+            wait_for(
+                lambda: installed_script.read_bytes() == current_script,
+                "application reused an outdated desktop plugin with the same version",
+            )
             assert request("/console/api/projects")["documents"] == [persisted]
             request("/console/api/application/exit", {})
             wait_for(stopped, "the upgraded application did not stop")
@@ -534,6 +544,7 @@ def main() -> None:
                         "preserved_matching_payload_files": True,
                         "skipped_extraction_when_complete": True,
                         "reused_payload_and_data_from_unpacked_folder": True,
+                        "refreshed_desktop_plugin_with_same_version": True,
                         "exe_relative_directories": True,
                         "native_window": True,
                         "silent_preparation": True,
