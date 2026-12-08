@@ -91,7 +91,7 @@ void app.whenReady().then(async () => {
   const {startDesktopFileInteractions} = await import(options)
   const interactions = await startDesktopFileInteractions({roomPath, petWindow:() => window,
     available:() => true, signal:stop.signal})
-  const initial = {protocol_version:1, connection:'connected', snapshot:{environment:'desktop',
+  const initial = {protocol_version:1, connection:'connected', outfit_mode:'coat', snapshot:{environment:'desktop',
     world_time:'2026-12-04T08:00:00Z', sleep_phase:'awake', runtime_status:'running', state_revision:1}}
   for (const [key, result] of [['room:projection', initial], ['room:chat-available', false]]) {
     ipcMain.handle(key, () => result)
@@ -99,10 +99,14 @@ void app.whenReady().then(async () => {
   const pointerTimer = startDesktopPet({
     action:(name, handler) => ipcMain.handle(name, (_, input) => handler(input, 'desktop', window)),
     windows:new Map([['desktop', window]]), roomPath, isLocked:() => interactions.busy(), isClickThrough:() => false,
+    menuItems:() => [{label:'桌面物件…', click:() => interactions.show()}],
   })
   stop.signal.addEventListener('abort', () => clearInterval(pointerTimer), {once:true})
   await window.loadFile(roomPath, {query:{surface:'desktop'}})
   window.show()
+  window.webContents.send('room:pet-greeting')
+  await waitFor(() => window.webContents.executeJavaScript(
+    'document.getElementById("desktop-bubble").textContent === "你好呀。"'), 'desktop greeting')
   interactions.observe(initial)
   interactions.show()
   const panel = await waitFor(() => BrowserWindow.getAllWindows().find(candidate =>
@@ -156,7 +160,7 @@ void app.whenReady().then(async () => {
   await window.webContents.executeJavaScript(`(() => {
     const avatar = document.querySelector('#pet-avatar');
     const observer = new MutationObserver(() => {
-      if (avatar.dataset.clip === 'eating') {
+      if (avatar.dataset.clip === 'desktop_icon_bite') {
         avatar.dataset.smokeEating = 'seen';
         observer.disconnect();
       }

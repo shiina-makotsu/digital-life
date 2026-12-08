@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { containsPoint, mouseRequest, runMouseGesture } from '../desktop-mouse.js'
+import { containsPoint, mouseRequest, mouseSequence, runMouseGesture } from '../desktop-mouse.js'
 import { mousePlatform } from '../desktop-mouse-native.js'
 
 const origin = {x: -120, y: 420}
@@ -14,11 +14,11 @@ function fakeMouse() {
 }
 
 test('takes one local gesture with a valid mouse button or bounded scroll', () => {
-  assert.throws(() => mouseRequest({kind: 'script', aim: 'screen'}), /mouse_invalid/)
-  assert.throws(() => mouseRequest({kind: 'click', aim: 'cursor', button: 5}), /mouse_invalid/)
-  assert.throws(() => mouseRequest({kind: 'hold', aim: 'cursor', button: 0, duration: 60_000}), /mouse_invalid/)
-  assert.throws(() => mouseRequest({kind: 'scroll', aim: 'screen', direction: 'right', steps: 21}), /mouse_invalid/)
-  const scroll = mouseRequest({kind: 'scroll', aim: 'screen', direction: 'left', steps: 6})
+  assert.throws(() => mouseRequest({kind: 'script'}), /mouse_invalid/)
+  assert.throws(() => mouseRequest({kind: 'click', button: 5}), /mouse_invalid/)
+  assert.throws(() => mouseRequest({kind: 'hold', button: 0, duration: 60_000}), /mouse_invalid/)
+  assert.throws(() => mouseRequest({kind: 'scroll', direction: 'right', steps: 21}), /mouse_invalid/)
+  const scroll = mouseRequest({kind: 'scroll', direction: 'left', steps: 6})
   assert.deepEqual([scroll.y, scroll.x], [0, -6])
   assert.equal(containsPoint({x: -1920, y: -1080, width: 1920, height: 1080}, origin), false)
   assert(containsPoint({x: -1920, y: 0, width: 1920, height: 1080}, origin))
@@ -27,7 +27,7 @@ test('takes one local gesture with a valid mouse button or bounded scroll', () =
 
 test('keeps the chosen button and click number for each member of a native double click', async () => {
   const port = fakeMouse()
-  await runMouseGesture(mouseRequest({kind: 'double', aim: 'screen', button: 0}), origin, null, port)
+  await runMouseGesture(mouseRequest({kind: 'double', button: 0}), origin, null, port)
   assert.deepEqual(port.events, [['move', origin], ['down', 0, 1], ['up'], ['down', 0, 2], ['up']])
 })
 
@@ -36,7 +36,7 @@ test('mouse takeover during a drag releases the button and sends no further move
   port.slide = () => { port.guard = () => { throw new Error('mouse_cursor_moved') } }
   const cancel = { ...port, guard: () => port.guard() }
   await assert.rejects(
-    runMouseGesture(mouseRequest({kind: 'drag', aim: 'cursor', button: 2}), origin, destination, cancel),
+    runMouseGesture(mouseRequest({kind: 'drag', button: 2}), origin, destination, cancel),
     /mouse_cursor_moved/,
   )
   assert.deepEqual(port.events.map(event => event[0]), ['move', 'down', 'move', 'up'])
@@ -45,7 +45,23 @@ test('mouse takeover during a drag releases the button and sends no further move
 
 test('drag sends system motion while held and drops at the exact second point', async () => {
   const port = fakeMouse()
-  await runMouseGesture(mouseRequest({kind: 'drag', aim: 'screen', button: 1}), origin, destination, port)
+  await runMouseGesture(mouseRequest({kind: 'drag', button: 1}), origin, destination, port)
   assert.deepEqual(port.events.slice(0, 2), [['move', origin], ['down', 1, 1]])
   assert.deepEqual(port.events.slice(-3), [['move', destination], ['slide', destination], ['up']])
+})
+
+test('程序拖拽经过指定弯道并且只按下、松开各一次', async () => {
+  const [drag, wait] = mouseSequence([
+    {kind:'drag', button:0, at:[-120,420], via:[[60,260]], to:[320,450]},
+    {kind:'wait', duration:200},
+  ])
+  const port = fakeMouse()
+  await runMouseGesture(drag, drag.source, drag.target, port)
+  await runMouseGesture(wait, undefined, undefined, port)
+  assert.equal(port.events.filter(event => event[0] === 'down').length, 1)
+  assert.equal(port.events.filter(event => event[0] === 'up').length, 1)
+  assert(port.events.some(([kind, point]) => kind === 'move' && point.x === 60 && point.y === 260))
+  assert.deepEqual(port.events.at(-3), ['move', destination])
+  assert.throws(() => mouseSequence('process.exit()'), /mouse_invalid/)
+  assert.throws(() => mouseSequence([{kind:'click',at:[10,20],button:6}]), /mouse_invalid/)
 })

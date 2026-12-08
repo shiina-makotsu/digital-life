@@ -14,6 +14,7 @@ from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.exceptions import HTTPException
 
 from digital_life.adapters.models.budget import read_daily_usage
+from digital_life.adapters.models.chatgpt_portable import ChatGPTStores
 from digital_life.adapters.models.live_chat import ConfiguredChat
 from digital_life.adapters.models.scene_vision import SceneVision
 from digital_life.adapters.storage.database import make_engine, verify_database
@@ -105,6 +106,7 @@ def create_app(
         if settings.integrations_enabled and settings.managed_channel_dir is not None
         else None
     )
+    chatgpt_stores = ChatGPTStores(settings) if settings.integrations_enabled else None
 
     outbox = Outbox(storage_engine, codec)
     local_launcher = LocalLauncher() if launch_worker is None else None
@@ -151,6 +153,10 @@ def create_app(
         tasks = []
         try:
             verify_database(storage_engine)
+            if chatgpt_stores is not None and chatgpt_stores.uses_vault:
+                tasks.append(
+                    asyncio.create_task(asyncio.to_thread(chatgpt_stores.recover_on_start))
+                )
             if settings.runtime_enabled:
                 if settings.boot_local_worker and local_launcher is not None:
                     await asyncio.to_thread(local_launcher, FIXTURE_CHARACTER)
@@ -459,7 +465,9 @@ def create_app(
             presentation=settings.life_enabled,
             updates=update_enabled,
         )
-        mount_console(app, console, codec, updates=update_enabled, managed=managed)
+        mount_console(
+            app, console, codec, updates=update_enabled, managed=managed, chatgpt=chatgpt_stores
+        )
 
     if managed is not None:
         app.mount("/bridge", managed)

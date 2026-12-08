@@ -1,5 +1,128 @@
 const firstEditionPet = 'Makotsu'
 
+const desktopNightFrames = 64
+const desktopNightStep = 80
+const desktopWardrobeGroups = {
+  coat: ['coat', 'coat-elegant', 'coat-punk', 'coat-knit', 'coat-mesh'],
+  underwear: ['underwear', 'underwear-bow', 'underwear-cross', 'underwear-bone', 'underwear-veil'],
+  pajamas: ['pajamas', 'pajamas-robe', 'pajamas-shorts', 'pajamas-slip', 'pajamas-shirt'],
+}
+const desktopFrameClips = new Map([
+  ['desktop_walk', {asset:'pet-walk.webp', grid:[8, 3], frames:22, stepMs:40, originalSize:[256, 256]}],
+])
+const desktopInteractionFrames = {
+  desktop_look_left: [0, 580],
+  desktop_look_right: [1, 580],
+  desktop_petted: [2, 550, 170],
+  desktop_startled: [3, 190, 340],
+  desktop_held: [4, 135, 600],
+  desktop_fall: [6, 350],
+  desktop_land: [7, 290],
+  desktop_peek: [1, 500],
+  desktop_reach_cursor: [8, 480],
+  desktop_icon_take: [8, 245, 275],
+  desktop_icon_bite: [10, 270],
+  desktop_icon_done: [11, 410],
+}
+for (const [clip, [first, ...frameDurations]] of Object.entries(desktopInteractionFrames)) {
+  desktopFrameClips.set(clip, {asset:'pet-interactions.webp', grid:[4, 3], originalSize:[256, 256],
+    first, frameDurations, once:true})
+}
+for (const outfit of Object.values(desktopWardrobeGroups).flat().filter(value => value !== 'coat')) {
+  const base = {asset:`pet-nightwear-${outfit}.webp`, grid:[8, 10], originalSize:[256, 256]}
+  desktopFrameClips.set(`${outfit}_idle`, {...base, first:0, frames:4, frameDurations:[1300, 120, 120, 600]})
+  desktopFrameClips.set(`${outfit}_rest`, {...base, first:4, frames:12, stepMs:320})
+  const rise = {...base, first:16, frames:desktopNightFrames, stepMs:desktopNightStep, once:true}
+  desktopFrameClips.set(`${outfit}_rise`, rise)
+  desktopFrameClips.set(`${outfit}_lie_down`, {...rise, reverse:true})
+  const actions = {asset:`pet-night-actions-${outfit}.webp`, grid:[8, 6], originalSize:[256, 256]}
+  for (const [clip, [first, ...frameDurations]] of Object.entries(desktopInteractionFrames)) {
+    desktopFrameClips.set(`${outfit}_${clip}`, {...actions, first, frameDurations, once:true})
+  }
+  desktopFrameClips.set(`${outfit}_wave`, {...actions, first:12, frameDurations:[170, 250, 380, 260], once:true})
+  if (desktopWardrobeGroups.pajamas.includes(outfit)) {
+    desktopFrameClips.set(`${outfit}_hot`, {...actions, first:16, frameDurations:[480, 410, 430, 720]})
+  }
+  if (desktopWardrobeGroups.underwear.includes(outfit)) {
+    desktopFrameClips.set(`${outfit}_cold`, {...actions, first:16, frameDurations:[110, 95, 150, 490]})
+    desktopFrameClips.set(`${outfit}_cold_rest`, {...base, first:4, frames:12, stepMs:150})
+  }
+  desktopFrameClips.set(`${outfit}_desktop_walk`, {...actions, first:20, frames:22, stepMs:40})
+}
+
+function desktopLocalPeriod(now = new Date()) {
+  const hour = now.getHours()
+  return hour >= 7 && hour < 19 ? 'day' : 'night'
+}
+
+function desktopLocalOutfit(snapshot, now = new Date(), mode = 'auto', choices = {}) {
+  if (Object.values(desktopWardrobeGroups).some(group => group.includes(mode))) return mode
+  const asleep = ['sleeping','forced_sleep'].includes(snapshot?.sleep_phase)
+  const family = desktopLocalPeriod(now) === 'day' && !asleep ? 'coat'
+    : snapshot?.sleep_outfit === 'underwear' ? 'underwear' : 'pajamas'
+  return desktopWardrobeGroups[family].includes(choices?.[family]) ? choices[family] : family
+}
+
+function desktopThermalState(outfit, temperature) {
+  if (!Number.isFinite(temperature)) return ''
+  if (desktopWardrobeGroups.pajamas.includes(outfit) && temperature >= 24) return 'hot'
+  if (desktopWardrobeGroups.underwear.includes(outfit) && temperature <= 18) return 'cold'
+  return ''
+}
+
+function drawDesktopSweat(ctx, frame, lying) {
+  const x = lying ? 72 : 146
+  const y = (lying ? 138 : 66) + (frame % 4) * 2.5
+  ctx.save()
+  ctx.globalAlpha = .85 - (frame % 4) * .12
+  ctx.fillStyle = '#a5d5eb'
+  ctx.strokeStyle = '#557c9e'
+  ctx.lineWidth = .65
+  ctx.beginPath()
+  ctx.moveTo(x, y - 4)
+  ctx.bezierCurveTo(x + 2, y - 1, x + 4, y + 1, x + 2, y + 4)
+  ctx.bezierCurveTo(x - 2, y + 6, x - 3, y + 1, x, y - 4)
+  ctx.fill()
+  ctx.stroke()
+  ctx.restore()
+}
+
+function desktopDressedClip(clip, outfit) {
+  if (outfit === 'coat') return clip
+  const uses = {pick_up:'desktop_icon_take', eating:'desktop_icon_bite', look_around:'desktop_look_right'}
+  const dressed = `${outfit}_${uses[clip] || clip}`
+  return desktopFrameClips.has(dressed) ? dressed : `${outfit}_idle`
+}
+
+function desktopNightTransition(night, previous, current, now) {
+  if (current?.environment !== 'desktop') return null
+  const sleeping = ['sleeping', 'forced_sleep'].includes(current.sleep_phase)
+  const wasSleeping = previous?.environment === 'desktop' && ['sleeping', 'forced_sleep'].includes(previous.sleep_phase)
+  if (sleeping) {
+    if (wasSleeping && night && night.phase !== 'rise') return night
+    const outfit = current.sleep_outfit === 'underwear' ? 'underwear' : 'pajamas'
+    return {outfit, phase:previous?.sleep_phase === 'awake' ? 'lie_down' : 'rest', at:now}
+  }
+  if (wasSleeping && current.sleep_phase === 'awake' && night) return {...night, phase:'rise', at:now}
+  return night?.phase === 'rise' ? night : null
+}
+
+function desktopNightClip(night, now, still, outfit = night?.outfit) {
+  if (!night || outfit === 'coat') return null
+  const { phase } = night
+  const age = now - night.at
+  const movement = desktopNightFrames * desktopNightStep
+  const hold = 1300
+  if (phase === 'rise') {
+    if (still || age >= movement + hold) return null
+    return age < movement ? {clip:`${outfit}_rise`, wait:movement-age}
+      : {clip:`${outfit}_idle`, wait:movement+hold-age}
+  }
+  if (phase === 'rest' || still || age >= hold + movement) return {clip:`${outfit}_rest`}
+  return age < hold ? {clip:`${outfit}_idle`, wait:hold-age}
+    : {clip:`${outfit}_lie_down`, wait:hold+movement-age}
+}
+
 const activityClips = new Map([
   ['read', 'reading'], ['draft', 'writing'], ['craft', 'crafting'], ['use_computer', 'computer'],
   ['brew_tea', 'pouring'], ['boil_water', 'pouring'], ['cook', 'cooking'], ['prepare_noodles', 'cooking'],
@@ -246,6 +369,7 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
   let transform
   let roomLayout = false
   let walkFoot
+  let stageActive = false
 
   function load(name) {
     let image = images.get(name)
@@ -264,6 +388,7 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
   }
 
   function draw() {
+    if (stageActive) return
     const { sprite, clip, name, base } = current
     const [columns, rows] = clip.grid
     const frames = current.ends.length
@@ -282,11 +407,11 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
       return
     }
     const [keyWidth, keyHeight] = clip.originalSize || [width, height]
-    const scale = base.fill * Math.min(canvas.width / keyWidth, canvas.height / keyHeight)
+    const scale = (base.fill ?? 1) * Math.min(canvas.width / keyWidth, canvas.height / keyHeight)
     const drawnW = keyWidth * scale
     const drawnH = keyHeight * scale
     const left = (canvas.width - drawnW) / 2
-    const top = 210.5 - base.anchor * drawnH
+    const top = 210.5 - (base.anchor ?? 210.5 / 256) * drawnH
     const pose = clip.poses?.[cursor] ?? cursor
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.save()
@@ -297,7 +422,7 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
       ctx.translate(-left, -top)
     }
     ctx.save()
-    if (transform) transform(ctx)
+    if (transform) transform(ctx, pose)
     if (clip.originalSize) {
       ctx.drawImage(sprite, x, y, width, height, 0, 0, canvas.width, canvas.height)
     } else {
@@ -317,7 +442,7 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
   }
 
   function schedule() {
-    if (paused || !current || current.still || current.controlled || timer !== undefined || paint !== undefined) return
+    if (stageActive || paused || !current || current.still || current.controlled || timer !== undefined || paint !== undefined) return
     const { clip, ends } = current
     if (clip.once && cursor === ends.length - 1) return
     const elapsed = Math.max(0, performance.now() - startedAt)
@@ -356,8 +481,9 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
     const selection = { name, still, controlled }
     selected = selection
     stop()
-    let active = petClips.has(name) ? name : 'idle'
-    let base = active === 'walk' && roomLayout && controlled ? roomWalkClip : petClips.get(active)
+    let active = petClips.has(name) || desktopFrameClips.has(name) ? name : 'idle'
+    let base = active === 'walk' && roomLayout && controlled ? roomWalkClip
+      : petClips.get(active) || desktopFrameClips.get(active)
     let clip = base === roomWalkClip || still ? base : smoothPetClips[active] || base
     let sprite = await load(clip.asset)
     if (!sprite && clip !== base) {
@@ -380,7 +506,7 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
     startedAt = performance.now()
     pausedAt = startedAt
     draw()
-    canvas.dataset.clip = active
+    if (!stageActive) canvas.dataset.clip = active
     canvas.hidden = false
     canvas.previousElementSibling.hidden = true
     schedule()
@@ -408,9 +534,23 @@ function startPetPlayer(canvas, spriteUrl = (name) => `assets/makotsu/${name}`) 
     roomLayout = value
   }
 
-  function preload(...names) {
-    for (const name of names) void load((smoothPetClips[name] || petClips.get(name)).asset)
+  function setStageActive(value) {
+    if (stageActive === value) return
+    stageActive = value
+    stop()
+    if (!value && current) {
+      draw()
+      canvas.dataset.clip = current.name
+      schedule()
+    }
   }
 
-  return { select, setFrame, setPaused, setProps, setRoomLayout, preload }
+  function preload(...names) {
+    for (const name of names) {
+      const clip = smoothPetClips[name] || petClips.get(name) || desktopFrameClips.get(name)
+      if (clip) void load(clip.asset)
+    }
+  }
+
+  return { select, setFrame, setPaused, setProps, setRoomLayout, setStageActive, preload }
 }

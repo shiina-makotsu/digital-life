@@ -13,9 +13,9 @@ function integer(value, min, max) {
 }
 
 export function mouseRequest(input) {
-  const {kind, aim} = input
-  if (!Object.hasOwn(verbs, kind) || !['screen', 'cursor'].includes(aim)) throw new Error('mouse_invalid')
-  const action = {kind, aim, label: verbs[kind]}
+  const {kind} = input
+  if (!Object.hasOwn(verbs, kind)) throw new Error('mouse_invalid')
+  const action = {kind, label: verbs[kind]}
   if (kind === 'move') return action
   if (kind === 'scroll') {
     if (!Object.hasOwn(directions, input.direction)) throw new Error('mouse_invalid')
@@ -38,13 +38,36 @@ export function nearPoint(a, b, tolerance = 6) {
   return Math.hypot(a.x - b.x, a.y - b.y) <= tolerance
 }
 
+function programPoint(value) {
+  if (!Array.isArray(value) || value.length !== 2) throw new Error('mouse_invalid')
+  return {x:integer(value[0], -100_000, 100_000), y:integer(value[1], -100_000, 100_000)}
+}
+
+export function mouseSequence(steps) {
+  if (!Array.isArray(steps) || !steps.length || steps.length > 10) throw new Error('mouse_invalid')
+  return steps.map(step => {
+    if (!step || typeof step !== 'object' || Array.isArray(step)) throw new Error('mouse_invalid')
+    if (step.kind === 'wait') return {kind:'wait', duration:integer(step.duration, 100, 3000)}
+    const gesture = mouseRequest(step)
+    const source = programPoint(step.at)
+    if (gesture.kind !== 'drag') return {...gesture, source}
+    const target = programPoint(step.to)
+    const via = step.via ?? []
+    if (!Array.isArray(via) || via.length > 6 || nearPoint(source, target, 4) && !via.length) {
+      throw new Error('mouse_invalid')
+    }
+    return {...gesture, source, target, via:via.map(programPoint)}
+  })
+}
+
 export async function runMouseGesture(action, source, target, {move, down, up, scroll, guard, signal,
   slide = () => {}, pause = delay}) {
   const wait = async ms => {
     await pause(ms, undefined, {signal})
     guard()
   }
-  if (action.kind === 'drag' && nearPoint(source, target, 4)) throw new Error('mouse_same_point')
+  if (action.kind === 'wait') return wait(action.duration)
+  if (action.kind === 'drag' && !action.via?.length && nearPoint(source, target, 4)) throw new Error('mouse_same_point')
   guard()
   await move(source)
   guard()
@@ -57,16 +80,20 @@ export async function runMouseGesture(action, source, target, {move, down, up, s
     await down(action.button, index)
     try {
       if (action.kind === 'drag') {
-        const distance = Math.hypot(source.x - target.x, source.y - target.y)
-        const steps = Math.max(10, Math.min(48, Math.ceil(distance / 28)))
-        for (let step = 1; step <= steps; step++) {
-          await wait(24)
-          const point = {
-            x: Math.round(source.x + (target.x - source.x) * step / steps),
-            y: Math.round(source.y + (target.y - source.y) * step / steps),
+        let start = source
+        for (const end of [...(action.via ?? []), target]) {
+          const distance = Math.hypot(start.x - end.x, start.y - end.y)
+          const steps = Math.max(7, Math.min(48, Math.ceil(distance / 28)))
+          for (let step = 1; step <= steps; step++) {
+            await wait(24)
+            const point = {
+              x: Math.round(start.x + (end.x - start.x) * step / steps),
+              y: Math.round(start.y + (end.y - start.y) * step / steps),
+            }
+            await move(point)
+            slide(point)
           }
-          await move(point)
-          slide(point)
+          start = end
         }
         await wait(60)
       } else {

@@ -51,8 +51,6 @@ const errors = {
   chatgpt_plan_model_required: "请先保存一个套餐模型。",
   chatgpt_plan_unavailable: "ChatGPT 套餐服务暂时不可用，请稍后重试。",
   chatgpt_plan_storage_unavailable: "无法读取本机 ChatGPT 授权记录。",
-  chatgpt_plan_recovery_directory: "这个目录里找不到旧版资料，请选择旧版 EXE 所在文件夹或资料目录。",
-  chatgpt_plan_recovery_missing: "这个目录里没有当前角色可恢复的授权。",
   chatgpt_plan_empty_reply: "模型已完成这次请求，未返回可显示的回复。",
 };
 const updateStates = {
@@ -129,7 +127,6 @@ async function loadChatGPT() {
   const status = await chatgpt();
   state.chatgpt = status;
   el("chatgpt-login-controls").hidden = !status.available;
-  el("chatgpt-recovery").hidden = !status.can_recover || status.connected || !!status.accounts?.length;
   el("chatgpt-model-controls").hidden = !status.connected;
   el("chatgpt-preview").hidden = !status.model || !status.connected;
   el("chatgpt-reply").hidden = true;
@@ -188,16 +185,6 @@ el("chatgpt-disconnect").addEventListener("click", event => void perform(async (
   message(result.revocation_confirmed ? "已解除授权。" : "本机已停止使用额度。请在 ChatGPT 登录连接中确认撤销。");
 }, event.currentTarget));
 el("chatgpt-refresh").addEventListener("click", event => void perform(loadChatGPT, event.currentTarget));
-el("chatgpt-recovery-form").addEventListener("submit", event => {
-  event.preventDefault();
-  void perform(async () => {
-    const input = el("chatgpt-recovery-directory");
-    await chatgpt("/recover", "POST", {directory: input.value.trim()});
-    input.value = "";
-    await loadChatGPT();
-    message("已恢复本机旧版的 ChatGPT 授权。");
-  }, event.submitter);
-});
 el("chatgpt-model-form").addEventListener("submit", event => {
   event.preventDefault();
   void perform(async () => {

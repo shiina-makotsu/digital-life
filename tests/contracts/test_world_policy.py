@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
+from digital_life.world.locations import DESKTOP_LOCATION, Locations
 from digital_life.world.policy import (
     INITIAL_BODY,
     INITIAL_INVENTORY,
@@ -23,6 +24,15 @@ def room():
         project={**INITIAL_PROJECT, "checkpoints": []},
         objects={**INITIAL_OBJECTS},
     )
+
+
+def test_desktop_activity_can_bring_its_own_props():
+    desktop = Locations("desktop", {DESKTOP_LOCATION: frozenset({"computer", "desk"})})
+    scene = Locations("scenes", {"room": frozenset({"computer", "desk"})})
+    for activity in ("sleep", "prepare_noodles", "eat_noodles"):
+        assert desktop.choose(activity) == DESKTOP_LOCATION
+        assert scene.choose(activity) is None
+    assert desktop.choose("sleep", "room") is None
 
 
 def test_room_chooses_project_then_reserves_meal_resources_at_noon():

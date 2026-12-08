@@ -105,13 +105,13 @@ function roomNightwearSkirtFrame(pose, x, bottom) {
   return {hip,across,down,length}
 }
 
-function roomNightwearMesh(pose, view, piece, region, bounds) {
+function roomNightwearMesh(pose, view, piece, region, bounds, registerTail = true) {
   const [x,y,w,h] = bounds || roomNightwearBounds(pose,view,piece)
   const [,,,,tw,th] = region
   const columns = [0,.25,.50,.75,1]
   const dress = piece === 'dress'
   const axis = dress ? pose.hem : pose.spine
-  const {rows,texture} = roomNightwearRows(pose,view,piece,axis,y,h,th)
+  const {rows,texture} = roomNightwearRows(pose,registerTail ? view : null,piece,axis,y,h,th)
   const skirt = dress ? roomNightwearSkirtFrame(pose,x+w/2,y+h) : null
   const mirror = !pose.profile && view === 'front' && pose.facing < 0
   const vertices = rows.map(offset=>{

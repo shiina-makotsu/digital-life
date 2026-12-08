@@ -58,7 +58,6 @@ def test_desktop_rehearsal_scopes_inbox_and_emits_a_real_receipt(database):
         assert client.post(deliveries + "/claim", headers=auth, json=claim).json() == {
             "deliveries": []
         }
-
         worker = RuntimeWorker(
             engine,
             FIXTURE_CHARACTER,
@@ -108,3 +107,48 @@ def test_desktop_rehearsal_scopes_inbox_and_emits_a_real_receipt(database):
         assert client.post(deliveries + "/claim", headers=auth, json=claim).json() == {
             "deliveries": []
         }
+
+
+def test_desktop_snack_changes_the_shared_body_only_for_the_local_conversation(database):
+    _, engine, _, baseline = database
+    token = "d" * 32
+    auth = {"Authorization": f"Bearer {token}"}
+    settings = replace(
+        baseline,
+        life_enabled=True,
+        runtime_enabled=True,
+        integrations_enabled=True,
+        tokens=(*baseline.tokens, ("fixture-desktop", token.encode())),
+    )
+    with engine.begin() as connection:
+        seed_fixture(connection, integrations=True, desktop_chat=True, default_desktop_pet=True)
+        tx = RuntimeTransaction(connection, FIXTURE_CHARACTER, START)
+        tx.set_runtime_status("running")
+        tx.sleep("awake")
+        room = Room.load(tx)
+        room.body["hunger"] = 20
+        room.save()
+    root = f"/v1/characters/{FIXTURE_CHARACTER}"
+    snack = root + "/life/desktop-snack"
+    with start_http(settings, launch_worker=lambda _: None) as client:
+        clock = root + "/life/desktop-clock"
+        body = {"timezone": "America/Los_Angeles"}
+        assert client.post(clock, headers=fixture_header(2), json=body).status_code == 403
+        assert (
+            client.post(clock, headers=auth, json={"timezone": "No/Such_Zone"}).status_code == 422
+        )
+        assert client.post(clock, headers=auth, json=body).json() == body
+        assert (
+            client.get(root + "/state", headers=fixture_header(0)).json()["world_timezone"]
+            == body["timezone"]
+        )
+        assert client.post(snack, headers=fixture_header(2)).status_code == 403
+        assert client.post(snack, headers=auth).json() == {"accepted": True, "hunger": 4}
+        with engine.begin() as connection:
+            tx = RuntimeTransaction(connection, FIXTURE_CHARACTER, START)
+            assert Room.load(tx).body["hunger"] == 4
+            tx.sleep("sleeping")
+        assert client.post(snack, headers=auth).status_code == 409
+        with engine.begin() as connection:
+            tx = RuntimeTransaction(connection, FIXTURE_CHARACTER, START)
+            assert Room.load(tx).body["hunger"] == 4

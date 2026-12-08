@@ -111,6 +111,20 @@ export class DesktopFiles {
     return item
   }
 
+  nearest(point, {min = 0, max = Infinity} = {}) {
+    let match
+    let distance = max
+    for (const item of this.#items.values()) {
+      if (!item.point) continue
+      const length = Math.hypot(item.point.x - point.x, item.point.y - point.y)
+      if (length >= min && length < distance) {
+        match = item.view
+        distance = length
+      }
+    }
+    return match
+  }
+
   async position(item) {
     if (!item.point) return null
     const fresh = await this.layout?.list().catch(() => null)

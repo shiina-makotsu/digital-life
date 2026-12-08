@@ -223,10 +223,16 @@ def refresh_configured_locations(repository, now) -> None:
         forecast_view(repository, character, now)
 
 
-def sleep_outfit(connection, character: str, now) -> str:
+def cached_temperature(connection, character: str, now) -> float | None:
     saved = read_location(connection, character)
     if saved["updated_at"] is not None and now - saved["updated_at"] <= timedelta(hours=2):
-        temperature = saved["forecast"]["current"]["temperature_2m"]
-        if temperature is not None and temperature >= SUMMER_SLEEP_C:
-            return "underwear"
-    return "pajamas"
+        return saved["forecast"]["current"]["temperature_2m"]
+    return None
+
+
+def outfit_for_temperature(temperature: float | None) -> str:
+    return "underwear" if temperature is not None and temperature >= SUMMER_SLEEP_C else "pajamas"
+
+
+def sleep_outfit(connection, character: str, now) -> str:
+    return outfit_for_temperature(cached_temperature(connection, character, now))

@@ -13,6 +13,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import Field, StringConstraints
 from sqlalchemy import text
 
+from digital_life.adapters.models.chatgpt_portable import ChatGPTStores
 from digital_life.adapters.storage.personas import read_persona
 from digital_life.adapters.storage.presentation import read_setting, set_setting
 from digital_life.adapters.storage.repository import utc_text
@@ -71,9 +72,14 @@ SCENE_FILES = {
     "room-arm.js": "application/javascript",
     "room-rig-parts.js": "application/javascript",
     "room-nightwear-art.js": "application/javascript",
+    "room-wardrobe-art.js": "application/javascript",
     "room-sleepwear.js": "application/javascript",
+    "room-wardrobe.js": "application/javascript",
     "room-actor.js": "application/javascript",
     "room-set.js": "application/javascript",
+    "desktop-props-art.js": "application/javascript",
+    "desktop-props.js": "application/javascript",
+    "desktop-prop-actions.js": "application/javascript",
     "motion-frames.js": "application/javascript",
     "pet.js": "application/javascript",
     "noodles.js": "application/javascript",
@@ -135,7 +141,13 @@ def settings_tabs(*, models: bool, storage_active: bool) -> str:
 
 
 def mount_console(
-    app: FastAPI, sessions: ConsoleSessions, codec, *, updates: bool, managed=None
+    app: FastAPI,
+    sessions: ConsoleSessions,
+    codec,
+    *,
+    updates: bool,
+    chatgpt: ChatGPTStores | None,
+    managed=None,
 ) -> None:
     repository, settings, clock = sessions.repository, sessions.settings, sessions.clock
     local_launcher = settings.local_console_dir is not None and settings.console_origin is None
@@ -165,7 +177,8 @@ def mount_console(
         mount_room_weather(app, repository, clock, require_session)
     if settings.integrations_enabled:
         mount_channel_accounts(app, require_session, repository, settings, managed)
-        mount_chatgpt_plan(app, sessions, require_session)
+    if chatgpt is not None:
+        mount_chatgpt_plan(app, sessions, require_session, chatgpt)
 
     @app.get("/", include_in_schema=False)
     def root() -> Response:
@@ -312,7 +325,11 @@ def mount_console(
     def room_asset(asset: str) -> Response:
         root = scene_root()
         media_type = SCENE_IMAGES.get(asset)
-        if re.fullmatch(r"assets/makotsu/(?:motion-[a-z_]{1,32}|room-walk)\.webp", asset):
+        if re.fullmatch(
+            r"assets/makotsu/(?:motion-[a-z_]{1,32}|room-walk|pet-walk|pet-interactions|"
+            r"pet-night(?:wear|-actions)-(?:coat|underwear|pajamas)(?:-[a-z]{3,7})?)\.webp",
+            asset,
+        ):
             if root.joinpath(*asset.split("/")).is_file():
                 media_type = "image/webp"
         if re.fullmatch(r"assets/objects/[a-z][a-z-]{1,35}\.webp", asset):

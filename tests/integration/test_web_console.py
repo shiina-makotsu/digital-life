@@ -147,6 +147,17 @@ def test_owner_login_and_projection_switch_match_wallpaper(database):
         )
         assert TOKENS[0][1].decode() not in response.text
         assert client.get("/console/scene/room.js").status_code == 200
+        for asset in (
+            "desktop-props.js",
+            "desktop-props-art.js",
+            "desktop-prop-actions.js",
+            "room-wardrobe.js",
+            "room-wardrobe-art.js",
+            "assets/objects/desktop-props.webp",
+            "assets/makotsu/pet-nightwear-pajamas-robe.webp",
+            "assets/makotsu/pet-night-actions-underwear-bone.webp",
+        ):
+            assert client.get("/console/scene/" + asset).status_code == 200, asset
         assert client.get("/console/assets/console.js").status_code == 200
         assert client.get("/console/scene/assets/makotsu/makotsu_idle_front.png").status_code == 200
         assert client.get("/console/scene/assets/makotsu/README.md").status_code == 404

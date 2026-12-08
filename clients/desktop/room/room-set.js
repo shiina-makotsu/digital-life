@@ -1,5 +1,5 @@
 /* Render the staged actor and the same room objects under one camera transform. */
-function startRoomSet(canvas) {
+function startRoomSet(canvas, {actorOnly = false} = {}) {
   const { width, height } = objectSceneSize
   const ctx = canvas.getContext('2d')
   const root = document.documentElement
@@ -448,7 +448,7 @@ function startRoomSet(canvas) {
     return { state:posed, pose, arms, objects }
   }
 
-  function paintActor(actor, reflected = false) {
+  function paintActor(actor, reflected = false, shadows = true, drawHeld) {
     const { state, pose, arms, objects } = actor
     const body = available('rig-actor-parts')
     if (!body) return
@@ -458,27 +458,27 @@ function startRoomSet(canvas) {
     const connectedShirt = fitted && sleepwear && pose.shirtArms
     const sleeves = connectedShirt ? {...pose.wardrobeLayers,shirt:0} : pose.wardrobeLayers
     const { point, scale, at } = pose
-    if (!reflected && state.bedSupport) {
+    if (shadows && !reflected && state.bedSupport) {
       const {pillow,palm,feet} = state.bedSupport
       if (pillow) shadow(pillow.x+8,pillow.y+20,56*scale,25*scale,.28)
       if (palm) shadow(palm.x,palm.y+3,18*scale,8*scale,.27)
       for (const [i,foot] of state.soles.entries()) {
         if (feet?.[i]) shadow(foot.x,foot.y,27*scale,8*scale,.31)
       }
-    } else if (!reflected) {
+    } else if (shadows && !reflected) {
       if (state.walk) {
         for (const {ground,lift} of state.walk.feet) shadow(ground.x,ground.y,27*scale,8*scale,.31-lift*.004)
       } else if (!state.soles) shadow(point.x,point.y,83*scale,17*scale,.31)
-      else if (state.soles.every(foot=>foot.y>=(layout.camera==='bed'?bedFloor[0].y:0))) {
+      else if (state.soles.every(foot=>foot.y>=(state.camera==='bed'?bedFloor[0].y:0))) {
         for (const foot of state.soles) shadow(foot.x,foot.y,27*scale,8*scale,.31)
       }
     }
-    const tailBehindChair = layout.camera==='desk' && objects.chair
+    const tailBehindChair = state.camera==='desk' && objects.chair
     const tailOnBack = pose.rear && !reflected
     if (!tailBehindChair && !tailOnBack) paintRoomRig(ctx,body,pose,'tail',reflected)
     paintRoomRig(ctx, body, pose, 'back', reflected,sleepwear,fitted)
     ctx.save()
-    if (layout.camera === 'desk' && pose.seat > .34) {
+    if (state.camera === 'desk' && pose.seat > .34) {
       rectPolygon([[696,941],[696,712],[1051,491],[1672,491],[1672,941]])
     }
     paintRoomRig(ctx, body, pose, 'lower', reflected,sleepwear,fitted)
@@ -490,8 +490,13 @@ function startRoomSet(canvas) {
       const held = state.held?.some(item=>item.hand===name)
       const frontProp = held && (state.camera==='desk' || state.camera==='bed')
       if (propArgs && !holdsTowel && !frontProp) prop(...propArgs, state, at)
+      ctx.save()
+      if (pose.desktopWardrobe?.id === 'coat-punk') ctx.filter = 'brightness(.23) saturate(.2)'
       paintHand(joint,false,bare,pose.profile)
+      ctx.restore()
       paintRoomSleeve(ctx,body,joint,scale,side,pose.outfit,fitted,sleeves,pose.profile,section)
+      paintDesktopArm(ctx,pose,joint)
+      if (drawHeld?.(ctx,name,joint)) paintHand(joint,true,bare,pose.profile)
       const grip = state.grips?.[name]
       if (grip?.name==='door' && grip.curl>.12 && state.door) {
         const {x,y}=joint.contact
@@ -557,7 +562,7 @@ function startRoomSet(canvas) {
       paintWardrobeGarment(kind,hand?.joint.contact || point,...fabric[kind],angle,true)
       if (hand) paintHand(hand.joint,true,bare,pose.profile)
     }
-    if (layout.camera === 'desk' && pose.seat >= .25 && objects.chairArm) {
+    if (state.camera === 'desk' && pose.seat >= .25 && objects.chairArm) {
       const arm = objects.chairArm
       const column = state.chairLoad?.column || 0
       if (objects.chair) paintDeskChairMast(objects.chair,column,state.chairShift||0)
@@ -577,6 +582,38 @@ function startRoomSet(canvas) {
       const pressing=arms.find(arm=>arm.name==='right')
       if (pressing) paintHand(pressing.joint,true)
     }
+  }
+
+  async function readyActor(wardrobe = false) {
+    const textures = ['rig-actor-parts', 'rig-hand-grips', 'rig-bare-hands', 'rig-sleepwear', 'rig-nightwear-body']
+    if (wardrobe) textures.push('rig-desktop-wardrobe')
+    await Promise.all(textures.map(name => picture(name).decoded))
+    return textures.every(available)
+  }
+
+  function isolatedPose(state, at) {
+    const actor = stageActor(state, {}, at, [], state.camera)
+    if (state.desktopWardrobe) {
+      const parts = roomDesktopWardrobeRegions[state.desktopWardrobe]
+      const art = available('rig-desktop-wardrobe')
+      if (!parts || !art) throw new Error('missing_wardrobe_art')
+      actor.pose.desktopWardrobe = {id:state.desktopWardrobe, parts, art}
+    }
+    return actor
+  }
+
+  function paintIsolated(actor, view, drawHeld) {
+    ctx.setTransform(1,0,0,1,0,0)
+    ctx.clearRect(0,0,canvas.width,canvas.height)
+    ctx.setTransform(...view)
+    paintActor(actor, false, false, drawHeld)
+  }
+
+  async function renderActorFrame(state, at) {
+    await readyActor(Boolean(state.desktopWardrobe))
+    const actor = isolatedPose(state, at)
+    paintIsolated(actor,[canvas.width/width,0,0,canvas.height/height,0,0])
+    return { image: canvas.toDataURL(), point: actor.pose.point, scale: actor.pose.scale }
   }
 
   function quiltStrip(wide, opening, movement, at, column) {
@@ -973,6 +1010,8 @@ function startRoomSet(canvas) {
     ctx.restore()
   }
 
+  if (actorOnly) return {readyActor, isolatedPose, paintIsolated}
+
   function pointer(event) {
     const box=canvas.getBoundingClientRect()
     return objectPoint((event.clientX-box.left)*width/box.width,(event.clientY-box.top)*height/box.height)
@@ -1023,5 +1062,5 @@ function startRoomSet(canvas) {
   }
   view.addEventListener('pointerup',()=>release(true))
   view.addEventListener('pointercancel',()=>release(false))
-  return { show,ready,queue,get actorPoint(){return actorPoint} }
+  return { show,ready,queue,renderActorFrame,get actorPoint(){return actorPoint} }
 }

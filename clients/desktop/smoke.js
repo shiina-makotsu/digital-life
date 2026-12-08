@@ -173,7 +173,7 @@ async function testPlugins() {
   const wall = await eventually('the wallpaper preview', () => surface('wallpaper'))
   const clip = `document.querySelector('#pet-avatar:not([hidden])')?.dataset.clip`
   const snapshot = `window.roomDesktop.getProjection().then(x => x.snapshot?.state_revision)`
-  await eventually('the front-facing desktop avatar', async () => await evaluate(pet, clip) === 'idle')
+  await eventually('the front-facing desktop avatar', async () => ['idle','pajamas_idle'].includes(await evaluate(pet, clip)))
   assert.equal(await evaluate(pet, `getComputedStyle(document.querySelector('header')).display`), 'none')
   assert.equal(await evaluate(pet, `getComputedStyle(document.querySelector('.view')).backgroundColor`), 'rgba(0, 0, 0, 0)')
   assert.equal(await evaluate(pet, 'typeof process'), 'undefined')

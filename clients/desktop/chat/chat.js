@@ -9,6 +9,17 @@ let sending = false
 let receiving = false
 let denied = false
 
+document.querySelector('#close').addEventListener('click', () => void bridge.close())
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !event.isComposing) void bridge.close()
+})
+draft.addEventListener('keydown', event => {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault()
+    draft.form.requestSubmit()
+  }
+})
+
 function record(message, sender) {
   if (transcript.has(message.id)) return
   const bubble = document.createElement('p')
