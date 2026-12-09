@@ -3,6 +3,7 @@
 import csv
 import ctypes
 import os
+import re
 import secrets
 import socket
 import subprocess
@@ -327,7 +328,52 @@ def migrate(storage) -> Path:
     return storage.apply_pending(protect=protect, verify=verify)
 
 
-def start_application(directory: Path, storage, *, storage_page: bool) -> list[str] | None:
+def bootstrap_directory() -> Path | None:
+    value = os.environ.get("DL_PORTABLE_BOOTSTRAP_DIR")
+    if value:
+        path = Path(value)
+        if (
+            path.is_absolute()
+            and path.parent.resolve() == ROOT
+            and re.fullmatch(r"console-\d+-\d+", path.name)
+        ):
+            return path
+    return None
+
+
+def early_window_alive(bootstrap: Path) -> bool:
+    from update_records import read_record
+
+    with suppress(OSError, ValueError):
+        pid = read_record(bootstrap / "window-started.json").get("pid")
+        if not isinstance(pid, int) or not 0 < pid < 2**32:
+            return False
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+        process = kernel.OpenProcess(0x1000, False, pid)
+        if process:
+            try:
+                status = wintypes.DWORD()
+                return bool(kernel.GetExitCodeProcess(process, ctypes.byref(status))) and (
+                    status.value == 259
+                )
+            finally:
+                kernel.CloseHandle(process)
+    return False
+
+
+def signal_bootstrap(bootstrap: Path | None, event: str) -> None:
+    if bootstrap is not None:
+        with suppress(OSError):
+            (bootstrap / event).touch()
+
+
+def start_application(
+    directory: Path, storage, *, storage_page: bool, bootstrap: Path | None = None
+) -> list[str] | None:
     # 导入启动器前固定运行数据路径。不同版本的 EXE 共用同一份角色资料。
     os.environ["DIGITAL_LIFE_CONFIG_DIR"] = str(directory)
     os.environ["DL_LOCAL_CONSOLE_DIR"] = str(directory / "console")
@@ -347,6 +393,7 @@ def start_application(directory: Path, storage, *, storage_page: bool) -> list[s
     info = verify_target()
     candidate = boot_portable(directory / "updates", info)
     if candidate is not None:
+        signal_bootstrap(bootstrap, "stop")
         return [str(candidate), "/S"]
     host = None
     stop_file = console / "window.stop"
@@ -360,6 +407,10 @@ def start_application(directory: Path, storage, *, storage_page: bool) -> list[s
         nonlocal host
         if host is not None and host.poll() is None:
             return
+        if bootstrap is not None:
+            if early_window_alive(bootstrap):
+                return
+            signal_bootstrap(bootstrap, "stop")
         stop_file.unlink(missing_ok=True)
         environment = {
             key: value
@@ -371,13 +422,19 @@ def start_application(directory: Path, storage, *, storage_page: bool) -> list[s
             DL_DESKTOP_SUPERVISOR_PID=str(os.getpid()),
             DL_LOCAL_CONSOLE_DIR=str(console),
             DL_PORTABLE_ENTRY_EXE=os.environ.get("DL_PORTABLE_ENTRY_EXE", ""),
-            DL_PORTABLE_WINDOW_HANDOFF=os.environ.get("DL_PORTABLE_WINDOW_HANDOFF", ""),
+            DL_PORTABLE_HOME=str(storage.home),
         )
         host = spawn([str(ROOT / info["desktop"]["executable"])], environment)
 
     def stop_requested() -> bool:
-        return (console / "exit").is_file() or storage.pending()
+        return (
+            (console / "exit").is_file()
+            or storage.pending()
+            or bootstrap is not None
+            and any((bootstrap / marker).is_file() for marker in ("cancel", "unpack.failed"))
+        )
 
+    completed = False
     try:
         ready.unlink(missing_ok=True)
         for name in (
@@ -390,7 +447,16 @@ def start_application(directory: Path, storage, *, storage_page: bool) -> list[s
         ):
             (console / name).unlink(missing_ok=True)
         startup_phase("database")
-        ensure_console()
+        if bootstrap is not None:
+            write_record(
+                bootstrap / "supervisor.json", {"pid": os.getpid(), "directory": str(console)}
+            )
+        else:
+            ensure_console()
+        if stop_requested():
+            if bootstrap is not None and not (bootstrap / "unpack.failed").is_file():
+                signal_bootstrap(bootstrap, "stop")
+            return None
         sid = prepare_database_access(directory)
         with LocalDatabase(directory, sid) as database_url:
             if not (directory / ".env").exists():
@@ -429,11 +495,19 @@ def start_application(directory: Path, storage, *, storage_page: bool) -> list[s
                 open_browser=open_browser,
                 stop_requested=stop_requested,
                 startup_phase=startup_phase,
+                presentation_ready=(
+                    None
+                    if bootstrap is None
+                    else lambda: (bootstrap / "presentation.ready").is_file()
+                ),
             )
+        completed = True
     finally:
         if host is not None:
             finish(host, stop_file=stop_file)
         ready.unlink(missing_ok=True)
+        if completed and (bootstrap is not None and not (bootstrap / "unpack.failed").is_file()):
+            signal_bootstrap(bootstrap, "stop")
     # 先关停数据库，再启动新的进程重新读取资料路径和各模块的目录配置。
     if storage.pending():
         return [sys.executable, str(ROOT / "portable_windows.py")]
@@ -452,16 +526,9 @@ def acquire_lock(path: Path, stack: ExitStack) -> bool:
     return True
 
 
-def release_startup_window() -> None:
-    if handoff := os.environ.get("DL_PORTABLE_WINDOW_HANDOFF"):
-        with suppress(OSError):
-            Path(handoff).touch(exist_ok=False)
-
-
 def reveal_console(directory: Path) -> None:
     if (directory / "console").is_dir():
         (directory / "console" / "open").touch()
-    release_startup_window()
 
 
 def main() -> None:
@@ -472,12 +539,14 @@ def main() -> None:
     home = Path(os.environ.get("DL_PORTABLE_HOME") or ROOT.parent.parent).resolve()
     default = home / "data"
     storage = PortableStorage(home)
+    bootstrap = bootstrap_directory()
     log_path = home / "startup.log"
     try:
         home.mkdir(parents=True, exist_ok=True)
         with ExitStack() as locks:
             if not acquire_lock(home / "application.lock", locks):
                 reveal_console(storage.current())
+                signal_bootstrap(bootstrap, "stop")
                 return
             directory = storage.current()
             legacy_lock = directory == default or (default / ".env").is_file()
@@ -486,6 +555,7 @@ def main() -> None:
                 # 旧版 EXE 只检查默认目录内的锁，迁走资料后仍保护这份备份。
                 if not acquire_lock(default / "application.lock", locks):
                     reveal_console(default)
+                    signal_bootstrap(bootstrap, "stop")
                     return
             pending = storage.pending()
             if pending:
@@ -499,6 +569,7 @@ def main() -> None:
                 if moved == default and not legacy_lock:
                     if not acquire_lock(default / "application.lock", locks):
                         reveal_console(default)
+                        signal_bootstrap(bootstrap, "stop")
                         return
                 directory = moved
             log_path = directory / "startup.log"
@@ -510,13 +581,16 @@ def main() -> None:
                     redirect_stdout(log),
                     redirect_stderr(log),
                 ):
-                    command = start_application(directory, storage, storage_page=pending)
+                    command = start_application(
+                        directory, storage, storage_page=pending, bootstrap=bootstrap
+                    )
             except (Exception, SystemExit):
                 failure.touch()
                 raise
         if command is not None:
-            subprocess.Popen(command, cwd=ROOT)
-            release_startup_window()
+            environment = os.environ.copy()
+            environment.pop("DL_PORTABLE_BOOTSTRAP_DIR", None)
+            subprocess.Popen(command, cwd=ROOT, env=environment)
     except (Exception, SystemExit) as error:
         unavailable = (
             isinstance(error, StorageError) and str(error) == "storage_current_unavailable"
@@ -530,8 +604,8 @@ def main() -> None:
         if unavailable:
             message = "找不到当前角色资料。请接回保存资料的磁盘，然后重新打开数字生命。"
         message += f"\n\n启动记录保存在\n{log_path}"
-        release_startup_window()
-        if os.environ.get("DIGITAL_LIFE_PORTABLE_NO_BROWSER") != "1":
+        signal_bootstrap(bootstrap, "backend.failed")
+        if bootstrap is None and os.environ.get("DIGITAL_LIFE_PORTABLE_NO_BROWSER") != "1":
             ctypes.windll.user32.MessageBoxW(None, message, "数字生命", 0x10)
         raise SystemExit(1) from None
 
