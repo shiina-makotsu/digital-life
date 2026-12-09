@@ -23,6 +23,7 @@ const assets = new Map([
   ['console-shell.js', 'application/javascript'],
   ['makotsu-portrait.webp', 'image/webp'],
   ['pixel-house.png', 'image/png'],
+  ['scene-idle.webp', 'image/webp'],
 ])
 const policy = "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
 const sceneFrame = /<iframe\b[^>]*><\/iframe>/g
@@ -59,8 +60,7 @@ export async function bootstrapResponse(directory, request) {
     panel = await readFile(join(directory, 'console-' + pane + '.html'), 'utf8')
   }
   if (pane === 'overview') {
-    panel = panel.replace(sceneFrame,
-      '<div class="boot-scene"><p class="subtle" id="boot-scene-status">正在准备场景素材</p></div>')
+    panel = panel.replace(sceneFrame, '')
       .replace('aria-labelledby="life-diary-title" hidden', 'aria-labelledby="life-diary-title"')
       .replace('正在获取天气', '等待本机服务')
   } else {

@@ -179,10 +179,11 @@ body.console {
 .scene-location { display: flex; align-items: center; gap: 5px; margin: 2px 0 0; overflow-wrap: anywhere; }
 .scene-location .overview-icon { color: var(--accent); }
 .overview-stage { display: grid; grid-template-columns: minmax(0,1fr) 68px; gap: 9px; }
-.overview-scene .scene-frame { position: relative; overflow: hidden; border-radius: 9px; background: #413240; }
-.overview-scene :is(#scene, .boot-scene) { width: 100%; height: auto; aspect-ratio: 1672 / 941; border: 0; }
-.overview-scene #scene { display: block; }
-.boot-scene { display: grid; place-items: center; padding: 12px; background: var(--overview-soft); text-align: center; }
+.overview-scene .scene-frame { position: relative; overflow: hidden; border-radius: 9px; aspect-ratio: 1672 / 941; background: #413240; }
+.overview-scene #scene { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; opacity: 0; pointer-events: none; }
+.overview-scene #scene[data-live] { opacity: 1; pointer-events: auto; }
+.scene-preview { position: absolute; inset: 0; background: radial-gradient(ellipse at 64% 22%, #f2cced 0%, transparent 56%), radial-gradient(ellipse at 8% 70%, #9aaeee 0%, transparent 63%), linear-gradient(140deg, #4f568b, #9e81ba 67%, #f0afd1); }
+.scene-preview img { position: absolute; right: 21%; bottom: 16%; width: clamp(116px, 35%, 245px); height: auto; }
 #scene-period { position: absolute; top: 10px; left: 10px; display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 999px; background: #fffaf2f2; color: var(--accent); font-size: 12px; pointer-events: none; }
 .overview-rail { position: relative; z-index: 2; display: grid; align-content: start; gap: 4px; padding: 6px; border-radius: 9px; border: 1px solid var(--line); background: var(--overview-cream); }
 .overview-avatar { display: grid; place-items: center; padding: 2px 0 6px; border-bottom: 1px solid var(--line); }

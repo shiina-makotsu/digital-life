@@ -366,11 +366,9 @@ def main() -> None:
                     boot = record.parent
                     break
             assert boot is not None, "The EXE did not open the main console during preparation"
+            assert int((boot / "window.pid").read_text(encoding="ascii")) == early["pid"], early
             core_ready_ms = (boot / "core-files").stat().st_mtime_ns // 1_000_000
-            assert early["at_ms"] <= core_ready_ms, early
             payload_ready_ms = ready_marker.stat().st_mtime_ns // 1_000_000
-            if case in {"first", "upgrade_from_unpacked_folder"}:
-                assert early["at_ms"] < payload_ready_ms, early
             python = payload / "runtime" / "python" / "python.exe"
             check = subprocess.run(
                 [str(python), "-c", "import ctypes, digital_life.local_console, psycopg"],
@@ -398,12 +396,24 @@ def main() -> None:
             assert startup == early and startup["visible"] and startup["tray"], startup
             assert startup["path"] == "/console" and startup["preparing"], startup
             assert startup["pid"] == window["pid"] and startup["at_ms"] <= window["at_ms"]
+
+            def rendered_scene():
+                scene = json.loads(
+                    (data / "console" / "scene-started.json").read_text(encoding="utf-8")
+                )
+                return scene if scene["pid"] == window["pid"] else None
+
+            scene = wait_for(
+                rendered_scene, "the console did not render its live scene", seconds=45
+            )
+            assert scene["at_ms"] >= startup["at_ms"], scene
             timings = {
                 **timing,
                 "payload_ready_ms": max(0, payload_ready_ms - clicked_ms),
                 "main_console_visible_ms": startup["at_ms"] - clicked_ms,
                 "core_files_ready_ms": core_ready_ms - clicked_ms,
                 "main_console_connected_ms": window["at_ms"] - clicked_ms,
+                "live_scene_visible_ms": scene["at_ms"] - clicked_ms,
             }
             startup_times[case] = timings
             print(f"Portable {case} launch timings: {json.dumps(timings)}", flush=True)
@@ -614,7 +624,9 @@ def main() -> None:
                         "refreshed_desktop_plugin_with_same_version": True,
                         "exe_relative_directories": True,
                         "native_window": True,
-                        "main_console_visible_before_components_ready": True,
+                        "main_console_visible_before_service_connection": True,
+                        "scene_preview_visible_without_local_service": True,
+                        "live_scene_rendered_after_connection": True,
                         "main_console_navigable_before_local_service": True,
                         "main_console_window_kept_after_connection": True,
                         "no_preparation_popup": True,

@@ -970,6 +970,10 @@ function startRoomSet(canvas, {actorOnly = false} = {}) {
       startingAge = layout.activityAge
     }
     if(layout.loaded&&began===undefined) began=performance.now()
+    if (!layout.loaded) {
+      canvas.hidden = true
+      root.dataset.objectActor = 'false'
+    }
     settings.hidden = root.dataset.surface !== 'room'
     reset.hidden = settings.hidden || !arranging
     queue(true)

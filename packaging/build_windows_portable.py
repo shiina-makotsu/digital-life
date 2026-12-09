@@ -286,6 +286,7 @@ def stage_console(stage: Path) -> None:
         "console-shell.js",
         "makotsu-portrait.webp",
         "pixel-house.png",
+        "scene-idle.webp",
         "console-overview.html",
         "console-persona.html",
         "console-scenes.html",

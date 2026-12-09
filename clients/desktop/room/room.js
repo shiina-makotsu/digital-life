@@ -211,12 +211,27 @@ if (staticFrame) window.drawWallpaperFrame = async (value) => {
   return !element('pet-avatar').hidden
 }
 
-if (consoleFrame) window.addEventListener('message', (event) => {
-  // 网页与原生壁纸走同一个绘制入口。网页只接受同源父页面送出的展示投影。
-  if (event.origin !== location.origin || event.source !== window.parent || event.data?.type !== 'life-projection') return
-  root.dataset.surface = event.data.display === 'desktop' ? 'desktop-preview' : 'wallpaper'
-  show(event.data.projection)
-})
+if (consoleFrame) {
+  const avatar = element('pet-avatar')
+  let reported = false
+  function reportFirstFrame() {
+    if (reported || !projection?.snapshot || avatar.hidden || root.dataset.sceneLoading === 'true') return
+    reported = true
+    firstFrame.disconnect()
+    requestAnimationFrame(() => window.parent.postMessage({type: 'life-scene-first-frame'}, location.origin))
+  }
+  const firstFrame = new MutationObserver(reportFirstFrame)
+  firstFrame.observe(avatar, {attributes: true, attributeFilter: ['hidden']})
+  firstFrame.observe(root, {attributes: true, attributeFilter: ['data-scene-loading']})
+  window.addEventListener('message', (event) => {
+    // 网页与原生壁纸走同一个绘制入口。网页只接受同源父页面送出的展示投影。
+    if (event.origin !== location.origin || event.source !== window.parent || event.data?.type !== 'life-projection') return
+    root.dataset.surface = event.data.display === 'desktop' ? 'desktop-preview' : 'wallpaper'
+    void show(event.data.projection)
+    reportFirstFrame()
+  })
+  window.parent.postMessage({type: 'life-scene-listening'}, location.origin)
+}
 
 if (root.dataset.surface === 'room') {
   for (const [key, label] of everydayMotions) preview.add(new Option(label, key))

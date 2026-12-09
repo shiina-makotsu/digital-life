@@ -416,6 +416,14 @@ function loadOverview(session) {
   const publish = () => {
     if (packet) frame.contentWindow?.postMessage(packet, location.origin);
   };
+  window.addEventListener('message', event => {
+    if (event.origin !== location.origin || event.source !== frame.contentWindow) return;
+    if (event.data?.type === 'life-scene-listening') publish();
+    if (event.data?.type === 'life-scene-first-frame') {
+      frame.setAttribute('data-live', '');
+      el('scene-preview').hidden = true;
+    }
+  });
   frame.addEventListener('load', publish);
   // 快照失败时保留同一版本的指标和画面，只标记连接状态。
   async function readOverview() {
