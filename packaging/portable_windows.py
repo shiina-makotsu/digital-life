@@ -11,7 +11,7 @@ import tempfile
 import time
 import traceback
 import webbrowser
-from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdout
+from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdout, suppress
 from ctypes import wintypes
 from pathlib import Path
 from string import ascii_uppercase
@@ -371,6 +371,7 @@ def start_application(directory: Path, storage, *, storage_page: bool) -> list[s
             DL_DESKTOP_SUPERVISOR_PID=str(os.getpid()),
             DL_LOCAL_CONSOLE_DIR=str(console),
             DL_PORTABLE_ENTRY_EXE=os.environ.get("DL_PORTABLE_ENTRY_EXE", ""),
+            DL_PORTABLE_WINDOW_HANDOFF=os.environ.get("DL_PORTABLE_WINDOW_HANDOFF", ""),
         )
         host = spawn([str(ROOT / info["desktop"]["executable"])], environment)
 
@@ -451,9 +452,16 @@ def acquire_lock(path: Path, stack: ExitStack) -> bool:
     return True
 
 
+def release_startup_window() -> None:
+    if handoff := os.environ.get("DL_PORTABLE_WINDOW_HANDOFF"):
+        with suppress(OSError):
+            Path(handoff).touch(exist_ok=False)
+
+
 def reveal_console(directory: Path) -> None:
     if (directory / "console").is_dir():
         (directory / "console" / "open").touch()
+    release_startup_window()
 
 
 def main() -> None:
@@ -508,6 +516,7 @@ def main() -> None:
                 raise
         if command is not None:
             subprocess.Popen(command, cwd=ROOT)
+            release_startup_window()
     except (Exception, SystemExit) as error:
         unavailable = (
             isinstance(error, StorageError) and str(error) == "storage_current_unavailable"
@@ -521,6 +530,7 @@ def main() -> None:
         if unavailable:
             message = "找不到当前角色资料。请接回保存资料的磁盘，然后重新打开数字生命。"
         message += f"\n\n启动记录保存在\n{log_path}"
+        release_startup_window()
         if os.environ.get("DIGITAL_LIFE_PORTABLE_NO_BROWSER") != "1":
             ctypes.windll.user32.MessageBoxW(None, message, "数字生命", 0x10)
         raise SystemExit(1) from None

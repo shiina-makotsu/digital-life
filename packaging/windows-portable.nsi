@@ -1,5 +1,6 @@
 Unicode true
 !include FileFunc.nsh
+!include WinMessages.nsh
 ; Decode files independently so upgrades can skip the bytes already on disk.
 SetCompressor zlib
 RequestExecutionLevel user
@@ -29,6 +30,8 @@ Var PreviousPayload
 Var FileInfo
 Var HashProvider
 Var HashBuffer
+Var StartupWindow
+Var StartupHandoff
 
 !macro PayloadFile index name directory length digest
   StrCmp $ExistingPayload 0 payload_needed_${index}
@@ -75,6 +78,7 @@ Function .onInit
 resolved:
   StrCpy $INSTDIR "$AppHome\app\${DL_VERSION}"
   System::Call 'kernel32::SetEnvironmentVariableW(w "DL_PORTABLE_HOME", w "$AppHome") i'
+  System::Call 'kernel32::SetEnvironmentVariableW(w "DL_PORTABLE_WINDOW_HANDOFF", p 0) i'
   ClearErrors
   CreateDirectory "$INSTDIR"
   IfErrors failed
@@ -180,6 +184,7 @@ done:
 FunctionEnd
 
 Function BeginPreparation
+  Call ShowStartupWindow
   Delete "$INSTDIR\payload.ready"
   IfFileExists "$INSTDIR\payload.ready" failed
   StrCpy $Preparing 1
@@ -187,6 +192,46 @@ Function BeginPreparation
   Return
 failed:
   Call PrepareFailed
+FunctionEnd
+
+Function ShowStartupWindow
+  StrCmp $StartupWindow "" 0 done
+  InitPluginsDir
+  Banner::show /NOUNLOAD /set 1030 "正在准备运行文件…" "数字生命"
+  Banner::getWindow
+  Pop $StartupWindow
+  StrCmp $StartupWindow 0 done
+  ; 每次启动使用不同的交接文件。应用显示窗口后，关闭临时提示。
+  StrCpy $StartupHandoff "$PLUGINSDIR\window-handoff"
+  System::Call 'kernel32::SetEnvironmentVariableW(w "DL_PORTABLE_WINDOW_HANDOFF", w "$StartupHandoff") i.r0'
+  StrCmp $0 1 done
+  StrCpy $StartupHandoff ""
+done:
+FunctionEnd
+
+Function WaitForApplicationWindow
+  StrCmp $StartupWindow "" done
+  Banner::getWindow
+  Pop $StartupWindow
+  StrCmp $StartupWindow 0 done
+  GetDlgItem $0 $StartupWindow 1030
+  SendMessage $0 ${WM_SETTEXT} 0 "STR:正在打开主窗口…"
+  StrCmp $StartupHandoff "" close
+  StrCpy $0 0
+wait:
+  IfFileExists "$StartupHandoff" close
+  IntCmp $0 600 timeout 0 timeout
+  Sleep 100
+  IntOp $0 $0 + 1
+  Goto wait
+timeout:
+  Banner::destroy
+  MessageBox MB_OK|MB_ICONSTOP "运行文件已准备好，但数字生命窗口启动超时。请重新打开应用，或检查资料目录中的 startup.log。"
+  SetErrorLevel 1
+  Quit
+close:
+  Banner::destroy
+done:
 FunctionEnd
 
 ; $0 absolute path, $1 expected length, $2 base64 SHA-256, $3 fast path for a marked payload.
@@ -244,6 +289,8 @@ done:
 FunctionEnd
 
 Function PrepareFailed
+  StrCmp $StartupWindow "" +2
+  Banner::destroy
   MessageBox MB_OK|MB_ICONSTOP "无法在 EXE 所在目录准备运行文件。请确认该文件夹可写且有足够空间。$\r$\n$AppHome"
   SetErrorLevel 1
   Quit
@@ -254,8 +301,11 @@ Section
   System::Alloc 36
   Pop $FileInfo
   StrCmp $FileInfo 0 extractFailed
-  Call DetectExistingPayload
   Call ReadMarker
+  StrCmp $Marked 1 checkExisting
+  Call ShowStartupWindow
+checkExisting:
+  Call DetectExistingPayload
   !verbose push
   !verbose 2
   !include "${DL_FILE_PREPARE}"
@@ -279,6 +329,7 @@ launch:
   Exec '"$INSTDIR\runtime\python\pythonw.exe" "$INSTDIR\portable_windows.py"'
   IfErrors extractFailed
   System::Call 'kernel32::CloseHandle(p $UnpackLock) i'
+  Call WaitForApplicationWindow
   Goto complete
 
 extractFailed:

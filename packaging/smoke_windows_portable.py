@@ -18,6 +18,7 @@ from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_ope
 from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
+FIRST_WINDOW_LIMIT_MS = 4_000
 
 
 def verify_exe_resources(path: Path) -> None:
@@ -145,6 +146,7 @@ def visible_window_reader(process_id: int):
     user.EnumWindows.argtypes = (enum_callback, wintypes.LPARAM)
     user.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
     user.IsWindowVisible.argtypes = (wintypes.HWND,)
+    user.GetWindowTextW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
 
     def read():
         visible = False
@@ -154,7 +156,10 @@ def visible_window_reader(process_id: int):
             nonlocal visible
             owner = wintypes.DWORD()
             user.GetWindowThreadProcessId(window, ctypes.byref(owner))
-            visible = owner.value == process_id and user.IsWindowVisible(window)
+            if owner.value == process_id and user.IsWindowVisible(window):
+                title = ctypes.create_unicode_buffer(64)
+                user.GetWindowTextW(window, title, len(title))
+                visible = title.value == "数字生命"
             return not visible
 
         user.EnumWindows(inspect_window, 0)
@@ -249,6 +254,11 @@ def main() -> None:
         existing_drives = {drive.upper() for drive in os.listdrives()}
         startup_times = {}
         app_pages = {"/console", "/console/overview"}
+        version = artifact.name.removeprefix("digital-life-").removesuffix(
+            "-windows-x86_64-portable.exe"
+        )
+        payload = home / "app" / version
+        ready_marker = payload / "payload.ready"
 
         def ready_or_failed():
             if (data / "startup.failed").exists():
@@ -273,17 +283,24 @@ def main() -> None:
         def double_click_entry(*, entry=program):
             # 不给启动参数，工作目录故意与 EXE 所在目录不同。
             started = time.monotonic()
+            initial_window = None
+            window_before_payload = False
             with subprocess.Popen([str(entry)], cwd=profile, env=environment) as process:
                 visible = visible_window_reader(process.pid)
                 try:
                     while process.poll() is None:
                         if time.monotonic() >= started + 180:
                             raise AssertionError("Portable preparation did not finish in time")
-                        if visible():
-                            raise AssertionError("Portable preparation displayed a window")
+                        if initial_window is None and visible():
+                            initial_window = round((time.monotonic() - started) * 1000)
+                            window_before_payload = not ready_marker.is_file()
                         time.sleep(0.05)
                     assert process.returncode == 0, process.returncode
-                    return round((time.monotonic() - started) * 1000)
+                    return {
+                        "launcher_ms": round((time.monotonic() - started) * 1000),
+                        "preparation_window_ms": initial_window,
+                        "window_before_payload": window_before_payload,
+                    }
                 finally:
                     if process.poll() is None:
                         process.kill()
@@ -301,13 +318,21 @@ def main() -> None:
 
         def start(case, *, entry=program):
             clicked_ms = time.time_ns() // 1_000_000
-            preparation_ms = double_click_entry(entry=entry)
-
-            version = artifact.name.removeprefix("digital-life-").removesuffix(
-                "-windows-x86_64-portable.exe"
-            )
-            payload = home / "app" / version
-            assert (payload / "payload.ready").is_file(), payload
+            timing = double_click_entry(entry=entry)
+            prep_window = timing["preparation_window_ms"]
+            if case == "warm":
+                assert prep_window is None, timing
+            else:
+                assert prep_window is not None, f"Missing startup feedback: {timing}"
+                if case in {"first", "upgrade_from_unpacked_folder"}:
+                    assert timing["window_before_payload"], timing
+                    assert prep_window <= FIRST_WINDOW_LIMIT_MS, timing
+                # 冷启动提示要等主窗口已经显示才退出，避免两段之间出现空白。
+                started_window = data / "console" / "window-started.json"
+                assert started_window.is_file(), "Preparation window closed before the console"
+                handoff = json.loads(started_window.read_text(encoding="utf-8"))
+                assert handoff["visible"] and handoff["at_ms"] >= clicked_ms, handoff
+            assert ready_marker.is_file(), payload
             python = payload / "runtime" / "python" / "python.exe"
             check = subprocess.run(
                 [str(python), "-c", "import ctypes, digital_life.local_console, psycopg"],
@@ -335,7 +360,10 @@ def main() -> None:
             assert startup["visible"] and startup["tray"] and startup["path"] == "/starting"
             assert startup["pid"] == window["pid"] and startup["at_ms"] <= window["at_ms"]
             timings = {
-                "preparation_ms": preparation_ms,
+                **timing,
+                "payload_ready_ms": max(
+                    0, ready_marker.stat().st_mtime_ns // 1_000_000 - clicked_ms
+                ),
                 "window_and_tray_ms": startup["at_ms"] - clicked_ms,
                 "console_ms": window["at_ms"] - clicked_ms,
             }
@@ -372,7 +400,7 @@ def main() -> None:
             window = native_window(app_pages)
             assert (data / ".env").is_file()
             assert not (local_app_data / "DigitalLife").exists()
-            double_click_entry()
+            assert double_click_entry()["preparation_window_ms"] is None
             assert ready_or_failed() == live
             assert native_window(app_pages)["pid"] == window["pid"]
             assert marker.stat().st_mtime_ns == extraction_time
@@ -547,7 +575,8 @@ def main() -> None:
                         "refreshed_desktop_plugin_with_same_version": True,
                         "exe_relative_directories": True,
                         "native_window": True,
-                        "silent_preparation": True,
+                        "startup_feedback_before_extraction_finished": True,
+                        "startup_window_handed_off_to_console": True,
                         "startup_times_ms": startup_times,
                         "single_instance": True,
                         "persisted_data": True,
