@@ -1,23 +1,24 @@
 function condition(code, day = true) {
-  if (code === 0) return ['晴朗', day ? '☀' : '☾'];
-  if (code === 1 || code === 2) return ['多云', '⛅'];
-  if (code === 3) return ['阴', '☁'];
-  if (code === 45 || code === 48) return ['有雾', '≋'];
-  if ([51,53,55,56,57].includes(code)) return ['毛毛雨', '☂'];
-  if ([61,63,65,66,67].includes(code)) return ['有雨', '☂'];
-  if ([71,73,75,77,85,86].includes(code)) return ['有雪', '❄'];
-  if ([80,81,82].includes(code)) return ['阵雨', '☂'];
-  if ([95,96,99].includes(code)) return ['雷雨', '☈'];
-  return ['暂无天气状况', '—'];
+  if (code === 0) return ['晴朗', day ? 'sun' : 'moon'];
+  if (code === 1 || code === 2) return ['多云', 'cloud'];
+  if (code === 3) return ['阴', 'cloud'];
+  if (code === 45 || code === 48) return ['有雾', 'fog'];
+  if ([51,53,55,56,57].includes(code)) return ['毛毛雨', 'rain'];
+  if ([61,63,65,66,67].includes(code)) return ['有雨', 'rain'];
+  if ([71,73,75,77,85,86].includes(code)) return ['有雪', 'snow'];
+  if ([80,81,82].includes(code)) return ['阵雨', 'rain'];
+  if ([95,96,99].includes(code)) return ['雷雨', 'thunder'];
+  return ['暂无天气状况', 'cloud'];
 }
 
 const number = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 1});
 const value = (reading, unit) => Number.isFinite(reading) ? number.format(reading) + unit : '—';
 
-export function mountWeather({request, node, act, formatTime}) {
+export function mountWeather({request, node, act, formatTime, overviewIcon}) {
   const get = id => document.getElementById('weather-' + id);
   const status = get('status'), place = get('place'), report = get('report');
   const device = get('device'), addresses = get('addresses');
+  const shortcutIcon = document.querySelector('#weather-shortcut use');
   let pending, locationAttempted = false, locating = false, locationUnavailable = false;
 
   function draw(data) {
@@ -25,6 +26,8 @@ export function mountWeather({request, node, act, formatTime}) {
     place.textContent = data.location?.label || '设备定位';
     device.textContent = data.mode === 'device' ? '更新设备定位' : '使用设备定位';
     if (!data.forecast) {
+      get('brief').textContent = data.location ? '天气暂不可用' : '天气未设置';
+      shortcutIcon.setAttribute('href', '#ov-cloud');
       status.textContent = data.location ? '暂时无法取得这个地点的天气。'
         : locating ? '正在获取设备定位…'
           : locationUnavailable ? '未能取得设备定位，可在下方手动设置地址。' : '等待设备定位，可在下方手动设置地址。';
@@ -32,10 +35,13 @@ export function mountWeather({request, node, act, formatTime}) {
     }
     const {current, days, timezone} = data.forecast;
     const [label, icon] = condition(current.weather_code, current.is_day !== 0);
-    const emblem = node('span', icon, 'weather-icon');
-    emblem.setAttribute('aria-hidden', 'true');
+    const emblem = node('span', '', 'weather-icon');
+    emblem.append(overviewIcon(icon));
+    const temperature = value(current.temperature_2m, ' °C');
+    get('brief').textContent = `${label} · ${temperature}`;
+    shortcutIcon.setAttribute('href', '#ov-' + icon);
     const text = node('div');
-    text.append(node('span', label), node('strong', value(current.temperature_2m, ' °C')));
+    text.append(node('strong', temperature), node('span', label));
     const metrics = node('dl', '', 'weather-metrics');
     for (const [name, reading] of [['体感', value(current.apparent_temperature, ' °C')],
       ['湿度', value(current.relative_humidity_2m, '%')], ['风速', value(current.wind_speed_10m, ' km/h')]]) {
@@ -49,7 +55,7 @@ export function mountWeather({request, node, act, formatTime}) {
       const row = node('li');
       const day = node('time', i === 0 ? '今天' : i === 1 ? '明天' : formatTime(date + 'T12:00:00Z', 'UTC', {weekday: 'short'}));
       day.dateTime = date;
-      row.append(day, node('span', symbol + ' ' + description),
+      row.append(day, overviewIcon(symbol), node('span', description),
         node('strong', `${value(temperature_2m_min, '°')} / ${value(temperature_2m_max, '°')}`),
         node('small', '降水 ' + value(precipitation_probability_max, '%')));
       return row;

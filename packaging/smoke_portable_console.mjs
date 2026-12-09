@@ -35,11 +35,15 @@ async function evaluate(page, expression) {
 
 const overview = await target('/console')
 assert.equal(await evaluate(overview, 'document.querySelector("h1").textContent'), '生活总览')
-assert.equal(await evaluate(overview, `(() => {
-  document.querySelector('.console-drawer-toggle').click()
-  return document.querySelector('#console-sidebar').open
-})()`), true)
+assert.equal(await evaluate(overview, `
+  document.querySelector('#console-sidebar nav').checkVisibility()
+  && document.querySelector('#console-sidebar img').naturalWidth > 0
+  && document.querySelector('.boot-scene').getBoundingClientRect().height > 0
+  && !window.consoleSession
+  && document.querySelector('#overview-refresh').disabled
+`), true)
 await evaluate(overview, `document.querySelector('#console-sidebar a[href="/console/persona"]').click()`)
 const persona = await target('/console/persona')
 assert.equal(persona.id, overview.id)
 assert.equal(await evaluate(persona, 'document.querySelector("h1").textContent'), '人设管理')
+assert.equal(await evaluate(persona, 'document.querySelector("#console-sidebar [aria-current=page]").pathname'), '/console/persona')

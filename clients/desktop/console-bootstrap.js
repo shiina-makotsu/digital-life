@@ -22,6 +22,7 @@ const assets = new Map([
   ['console.css', 'text/css'],
   ['console-shell.js', 'application/javascript'],
   ['makotsu-portrait.webp', 'image/webp'],
+  ['pixel-house.png', 'image/png'],
 ])
 const policy = "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
 const sceneFrame = /<iframe\b[^>]*><\/iframe>/g
