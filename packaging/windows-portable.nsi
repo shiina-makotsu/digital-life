@@ -1,6 +1,5 @@
 Unicode true
 !include FileFunc.nsh
-!include WinMessages.nsh
 ; Decode files independently so upgrades can skip the bytes already on disk.
 SetCompressor zlib
 RequestExecutionLevel user
@@ -30,8 +29,7 @@ Var PreviousPayload
 Var FileInfo
 Var HashProvider
 Var HashBuffer
-Var StartupWindow
-Var StartupHandoff
+Var BootstrapDir
 
 !macro PayloadFile index name directory length digest
   StrCmp $ExistingPayload 0 payload_needed_${index}
@@ -78,7 +76,8 @@ Function .onInit
 resolved:
   StrCpy $INSTDIR "$AppHome\app\${DL_VERSION}"
   System::Call 'kernel32::SetEnvironmentVariableW(w "DL_PORTABLE_HOME", w "$AppHome") i'
-  System::Call 'kernel32::SetEnvironmentVariableW(w "DL_PORTABLE_WINDOW_HANDOFF", p 0) i'
+  System::Call 'kernel32::SetEnvironmentVariableW(w "DL_PORTABLE_APP_DIR", w "$INSTDIR") i'
+  System::Call 'kernel32::SetEnvironmentVariableW(w "DL_PORTABLE_BOOTSTRAP_DIR", p 0) i'
   ClearErrors
   CreateDirectory "$INSTDIR"
   IfErrors failed
@@ -184,7 +183,6 @@ done:
 FunctionEnd
 
 Function BeginPreparation
-  Call ShowStartupWindow
   Delete "$INSTDIR\payload.ready"
   IfFileExists "$INSTDIR\payload.ready" failed
   StrCpy $Preparing 1
@@ -194,44 +192,90 @@ failed:
   Call PrepareFailed
 FunctionEnd
 
-Function ShowStartupWindow
-  StrCmp $StartupWindow "" 0 done
-  InitPluginsDir
-  Banner::show /NOUNLOAD /set 1030 "正在准备运行文件…" "数字生命"
-  Banner::getWindow
-  Pop $StartupWindow
-  StrCmp $StartupWindow 0 done
-  ; 每次启动使用不同的交接文件。应用显示窗口后，关闭临时提示。
-  StrCpy $StartupHandoff "$PLUGINSDIR\window-handoff"
-  System::Call 'kernel32::SetEnvironmentVariableW(w "DL_PORTABLE_WINDOW_HANDOFF", w "$StartupHandoff") i.r0'
-  StrCmp $0 1 done
-  StrCpy $StartupHandoff ""
-done:
-FunctionEnd
-
-Function WaitForApplicationWindow
-  StrCmp $StartupWindow "" done
-  Banner::getWindow
-  Pop $StartupWindow
-  StrCmp $StartupWindow 0 done
-  GetDlgItem $0 $StartupWindow 1030
-  SendMessage $0 ${WM_SETTEXT} 0 "STR:正在打开主窗口…"
-  StrCmp $StartupHandoff "" close
+Function LaunchConsole
+  ; 重复打开时交给已经运行的实例，避免出现另一个主窗口。
+  IfFileExists "$AppHome\application.lock" probe open
+probe:
+  System::Call 'kernel32::CreateFileW(w "$AppHome\application.lock", i 0xc0000000, i 7, p 0, i 3, i 0x80, p 0) p.r0'
+  StrCmp $0 -1 done
+  System::Call 'kernel32::LockFile(p r0, i 0, i 0, i 1, i 0) i.r1'
+  StrCmp $1 0 busy
+  System::Call 'kernel32::UnlockFile(p r0, i 0, i 0, i 1, i 0) i'
+  System::Call 'kernel32::CloseHandle(p r0) i'
+open:
+  System::Call 'kernel32::GetCurrentProcessId() i.r0'
+  System::Call 'kernel32::GetTickCount64() l.r1'
+  StrCpy $BootstrapDir "$INSTDIR\console-$0-$1"
+  ClearErrors
+  CreateDirectory "$BootstrapDir"
+  IfErrors fallback
+  System::Call 'kernel32::SetEnvironmentVariableW(w "DL_PORTABLE_BOOTSTRAP_DIR", w "$BootstrapDir") i.r0'
+  StrCmp $0 0 fallback
+  System::Call 'kernel32::SetEnvironmentVariableW(w "DL_DESKTOP_SURFACE", w "console") i'
+  SetOutPath "$INSTDIR\desktop"
+  StrCpy $OutputDirectory ""
+  ClearErrors
+  Exec '"$INSTDIR\desktop\Makotsu.exe"'
+  IfErrors fallback
+  System::Call 'kernel32::SetEnvironmentVariableW(w "DL_DESKTOP_SURFACE", p 0) i'
+  ; 先绘制真实控制台，再写入其余组件文件。
   StrCpy $0 0
 wait:
-  IfFileExists "$StartupHandoff" close
-  IntCmp $0 600 timeout 0 timeout
+  IfFileExists "$BootstrapDir\window-started.json" done
+  IfFileExists "$BootstrapDir\cancel" fallback
+  IntCmp $0 150 fallback 0 fallback
   Sleep 100
   IntOp $0 $0 + 1
   Goto wait
-timeout:
-  Banner::destroy
-  MessageBox MB_OK|MB_ICONSTOP "运行文件已准备好，但数字生命窗口启动超时。请重新打开应用，或检查资料目录中的 startup.log。"
-  SetErrorLevel 1
-  Quit
-close:
-  Banner::destroy
+fallback:
+  ClearErrors
+  FileOpen $0 "$BootstrapDir\stop" w
+  IfErrors clear
+  FileClose $0
+clear:
+  System::Call 'kernel32::SetEnvironmentVariableW(w "DL_PORTABLE_BOOTSTRAP_DIR", p 0) i'
+  System::Call 'kernel32::SetEnvironmentVariableW(w "DL_DESKTOP_SURFACE", p 0) i'
+  StrCpy $BootstrapDir ""
+  Goto done
+busy:
+  System::Call 'kernel32::CloseHandle(p r0) i'
 done:
+  ClearErrors
+FunctionEnd
+
+Function OpenDatabaseStage
+  StrCmp $BootstrapDir "" done
+  ClearErrors
+  FileOpen $0 "$BootstrapDir\database-files" w
+  IfErrors done
+  FileClose $0
+done:
+  ClearErrors
+FunctionEnd
+
+Function StartCore
+  StrCmp $BootstrapDir "" done
+  IfFileExists "$BootstrapDir\cancel" done
+  ClearErrors
+  FileOpen $0 "$BootstrapDir\core-files" w
+  IfErrors failed
+  FileClose $0
+  Call LaunchBackend
+done:
+  Return
+failed:
+  Call PrepareFailed
+FunctionEnd
+
+Function LaunchBackend
+  SetOutPath "$INSTDIR"
+  StrCpy $OutputDirectory ""
+  ClearErrors
+  Exec '"$INSTDIR\runtime\python\pythonw.exe" "$INSTDIR\portable_windows.py"'
+  IfErrors failed
+  Return
+failed:
+  Call PrepareFailed
 FunctionEnd
 
 ; $0 absolute path, $1 expected length, $2 base64 SHA-256, $3 fast path for a marked payload.
@@ -289,9 +333,17 @@ done:
 FunctionEnd
 
 Function PrepareFailed
-  StrCmp $StartupWindow "" +2
-  Banner::destroy
+  StrCmp $UnpackLock "" +2
+  System::Call 'kernel32::CloseHandle(p $UnpackLock) i'
+  StrCmp $BootstrapDir "" errorDialog
+  ClearErrors
+  FileOpen $0 "$BootstrapDir\unpack.failed" w
+  IfErrors errorDialog
+  FileClose $0
+  Goto failed
+errorDialog:
   MessageBox MB_OK|MB_ICONSTOP "无法在 EXE 所在目录准备运行文件。请确认该文件夹可写且有足够空间。$\r$\n$AppHome"
+failed:
   SetErrorLevel 1
   Quit
 FunctionEnd
@@ -302,9 +354,6 @@ Section
   Pop $FileInfo
   StrCmp $FileInfo 0 extractFailed
   Call ReadMarker
-  StrCmp $Marked 1 checkExisting
-  Call ShowStartupWindow
-checkExisting:
   Call DetectExistingPayload
   !verbose push
   !verbose 2
@@ -324,17 +373,20 @@ launch:
   StrCmp $HashProvider "" +3
   System::Call 'advapi32::CryptReleaseContext(p $HashProvider, i 0) i'
   System::Free $HashBuffer
-  SetOutPath "$INSTDIR"
+  StrCmp $BootstrapDir "" direct
   ClearErrors
-  Exec '"$INSTDIR\runtime\python\pythonw.exe" "$INSTDIR\portable_windows.py"'
+  FileOpen $0 "$BootstrapDir\presentation.ready" w
   IfErrors extractFailed
-  System::Call 'kernel32::CloseHandle(p $UnpackLock) i'
-  Call WaitForApplicationWindow
+  FileClose $0
   Goto complete
+direct:
+  Call LaunchBackend
+complete:
+  System::Call 'kernel32::CloseHandle(p $UnpackLock) i'
+  Goto done
 
 extractFailed:
   Delete "$INSTDIR\payload.ready"
-  System::Call 'kernel32::CloseHandle(p $UnpackLock) i'
   Call PrepareFailed
-complete:
+done:
 SectionEnd

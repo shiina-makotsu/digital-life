@@ -405,6 +405,7 @@ def start(
     open_browser=None,
     stop_requested=None,
     startup_phase=None,
+    presentation_ready=None,
 ) -> None:
     if stop_requested and stop_requested():
         return
@@ -535,7 +536,9 @@ def start(
             for name, process in services.items():
                 if process.poll() is not None:
                     raise SystemExit(f"Service {name} exited with code {process.returncode}.")
-            if environment.get("DL_LIFE_ENABLED", "1") == "1":
+            if environment.get("DL_LIFE_ENABLED", "1") == "1" and (
+                presentation_ready is None or presentation_ready()
+            ):
                 try:
                     listing = get("/presentation-plugins")
                     sync_desktop(

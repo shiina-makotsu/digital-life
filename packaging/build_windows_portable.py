@@ -14,6 +14,14 @@ from zipfile import ZipFile, ZipInfo
 from smoke_windows_portable import clean_environment, print_startup_logs, wait_for
 
 PACKAGING = Path(__file__).resolve().parent
+CONSOLE_ASSETS = PACKAGING.parent / "src/digital_life/api/monitor_assets"
+CONSOLE_ENTRY = {
+    "entry.js",
+    "package.json",
+    "console-window.js",
+    "console-bootstrap.js",
+    "digital-life.ico",
+}
 
 
 def write_runtime_zip(
@@ -269,12 +277,52 @@ def verify_staged_startup(stage: Path, python: Path, postgres: Path) -> None:
                 raise
 
 
+def stage_console(stage: Path) -> None:
+    target = stage / "desktop/resources/app/console-ui"
+    target.mkdir()
+    for name in (
+        "console.html",
+        "console.css",
+        "console-shell.js",
+        "makotsu-portrait.webp",
+        "console-overview.html",
+        "console-persona.html",
+        "console-scenes.html",
+        "console-projects.html",
+        "console-plugins.html",
+        "console-skills.html",
+        "console-server.html",
+    ):
+        shutil.copyfile(CONSOLE_ASSETS / name, target / name)
+
+
+def payload_component(path: Path) -> int:
+    parts = path.parts
+    if parts[:2] == ("runtime", "postgresql"):
+        return 2
+    if parts[0] != "desktop":
+        return 1
+    if parts[:2] == ("desktop", "bundled"):
+        return 3
+    if parts[:3] == ("desktop", "resources", "app"):
+        return 0 if parts[3] == "console-ui" or parts[3] in CONSOLE_ENTRY else 3
+    return 0
+
+
 def write_payload_script(stage: Path, extracts: Path) -> str:
-    files = sorted(path.relative_to(stage) for path in stage.rglob("*") if path.is_file())
+    files = sorted(
+        (path.relative_to(stage) for path in stage.rglob("*") if path.is_file()),
+        key=lambda path: (payload_component(path), path),
+    )
     print(f"The portable payload contains {len(files)} files.", flush=True)
     payload_id = hashlib.sha256()
     with extracts.open("w", encoding="utf-8-sig") as prepare:
+        component = 0
+        on_complete = ("LaunchConsole", "OpenDatabaseStage", "StartCore")
         for index, path in enumerate(files):
+            while payload_component(path) > component:
+                prepare.write(f"  Call {on_complete[component]}\n")
+                component += 1
             with (stage / path).open("rb") as stream:
                 size = os.fstat(stream.fileno()).st_size
                 digest = b64encode(hashlib.file_digest(stream, "sha256").digest()).decode("ascii")
@@ -285,6 +333,8 @@ def write_payload_script(stage: Path, extracts: Path) -> str:
             prepare.write(
                 f'  !insertmacro PayloadFile {index} "{name}" "{parent}" "{size}" "{digest}"\n'
             )
+        for callback in on_complete[component:]:
+            prepare.write(f"  Call {callback}\n")
     return payload_id.hexdigest()
 
 
@@ -296,6 +346,7 @@ def build(stage: Path, wheel: Path, output: Path, postgres: Path, makensis: Path
     shutil.copyfile(
         PACKAGING / "digital-life.ico", stage / "desktop" / "resources" / "app" / "digital-life.ico"
     )
+    stage_console(stage)
     if not any(
         path.is_file() and path.name.lower().startswith(("copyright", "license"))
         for path in (runtime / "postgresql").iterdir()

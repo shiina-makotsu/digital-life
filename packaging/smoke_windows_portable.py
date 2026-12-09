@@ -6,6 +6,7 @@ import http.cookiejar
 import json
 import os
 import shutil
+import socket
 import struct
 import subprocess
 import tempfile
@@ -18,7 +19,6 @@ from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_ope
 from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
-FIRST_WINDOW_LIMIT_MS = 4_000
 
 
 def verify_exe_resources(path: Path) -> None:
@@ -159,13 +159,51 @@ def visible_window_reader(process_id: int):
             if owner.value == process_id and user.IsWindowVisible(window):
                 title = ctypes.create_unicode_buffer(64)
                 user.GetWindowTextW(window, title, len(title))
-                visible = title.value == "数字生命"
+                visible = title.value.startswith("数字生命")
             return not visible
 
         user.EnumWindows(inspect_window, 0)
         return visible
 
     return read
+
+
+def verify_early_navigation(payload: Path, home: Path, environment: dict[str, str]) -> None:
+    boot = home / "console-0-0"
+    boot.mkdir(parents=True)
+    executable = payload / "desktop" / "Makotsu.exe"
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    with subprocess.Popen(
+        [
+            str(executable),
+            f"--remote-debugging-port={port}",
+            "--remote-debugging-address=127.0.0.1",
+        ],
+        cwd=executable.parent,
+        env={
+            **environment,
+            "DL_DESKTOP_SURFACE": "console",
+            "DL_PORTABLE_HOME": str(home),
+            "DL_PORTABLE_BOOTSTRAP_DIR": str(boot),
+        },
+    ) as process:
+        try:
+            wait_for(lambda: (boot / "window-started.json").is_file(), "UI-only launch failed", 25)
+            subprocess.run(
+                ["node", str(ROOT / "packaging" / "smoke_portable_console.mjs"), str(port)],
+                check=True,
+                timeout=22,
+            )
+            assert not (boot / "core-files").exists()
+        finally:
+            (boot / "stop").touch()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                raise
 
 
 def print_startup_logs(data: Path) -> None:
@@ -283,23 +321,19 @@ def main() -> None:
         def double_click_entry(*, entry=program):
             # 不给启动参数，工作目录故意与 EXE 所在目录不同。
             started = time.monotonic()
-            initial_window = None
-            window_before_payload = False
+            launcher_window = False
             with subprocess.Popen([str(entry)], cwd=profile, env=environment) as process:
                 visible = visible_window_reader(process.pid)
                 try:
                     while process.poll() is None:
                         if time.monotonic() >= started + 180:
                             raise AssertionError("Portable preparation did not finish in time")
-                        if initial_window is None and visible():
-                            initial_window = round((time.monotonic() - started) * 1000)
-                            window_before_payload = not ready_marker.is_file()
+                        launcher_window = launcher_window or visible()
                         time.sleep(0.05)
                     assert process.returncode == 0, process.returncode
                     return {
                         "launcher_ms": round((time.monotonic() - started) * 1000),
-                        "preparation_window_ms": initial_window,
-                        "window_before_payload": window_before_payload,
+                        "launcher_window_visible": launcher_window,
                     }
                 finally:
                     if process.poll() is None:
@@ -310,7 +344,11 @@ def main() -> None:
                 window = json.loads(
                     (data / "console" / "window-state.json").read_text(encoding="utf-8")
                 )
-                if window["visible"] and window["path"].rstrip("/") in expected_page:
+                if (
+                    window["visible"]
+                    and not window["preparing"]
+                    and window["path"].rstrip("/") in expected_page
+                ):
                     return window
                 return None
 
@@ -319,20 +357,20 @@ def main() -> None:
         def start(case, *, entry=program):
             clicked_ms = time.time_ns() // 1_000_000
             timing = double_click_entry(entry=entry)
-            prep_window = timing["preparation_window_ms"]
-            if case == "warm":
-                assert prep_window is None, timing
-            else:
-                assert prep_window is not None, f"Missing startup feedback: {timing}"
-                if case in {"first", "upgrade_from_unpacked_folder"}:
-                    assert timing["window_before_payload"], timing
-                    assert prep_window <= FIRST_WINDOW_LIMIT_MS, timing
-                # 冷启动提示要等主窗口已经显示才退出，避免两段之间出现空白。
-                started_window = data / "console" / "window-started.json"
-                assert started_window.is_file(), "Preparation window closed before the console"
-                handoff = json.loads(started_window.read_text(encoding="utf-8"))
-                assert handoff["visible"] and handoff["at_ms"] >= clicked_ms, handoff
+            assert not timing["launcher_window_visible"], timing
             assert ready_marker.is_file(), payload
+            boot = None
+            for record in payload.glob("console-*/window-started.json"):
+                early = json.loads(record.read_text(encoding="utf-8"))
+                if early["at_ms"] >= clicked_ms:
+                    boot = record.parent
+                    break
+            assert boot is not None, "The EXE did not open the main console during preparation"
+            core_ready_ms = (boot / "core-files").stat().st_mtime_ns // 1_000_000
+            assert early["at_ms"] <= core_ready_ms, early
+            payload_ready_ms = ready_marker.stat().st_mtime_ns // 1_000_000
+            if case in {"first", "upgrade_from_unpacked_folder"}:
+                assert early["at_ms"] < payload_ready_ms, early
             python = payload / "runtime" / "python" / "python.exe"
             check = subprocess.run(
                 [str(python), "-c", "import ctypes, digital_life.local_console, psycopg"],
@@ -355,17 +393,17 @@ def main() -> None:
                 )
                 return opened if opened["at_ms"] >= clicked_ms else None
 
-            startup = wait_for(startup_window, "portable window did not show its startup page")
+            startup = wait_for(startup_window, "portable window did not show its overview")
             window = native_window(app_pages)
-            assert startup["visible"] and startup["tray"] and startup["path"] == "/starting"
+            assert startup == early and startup["visible"] and startup["tray"], startup
+            assert startup["path"] == "/console" and startup["preparing"], startup
             assert startup["pid"] == window["pid"] and startup["at_ms"] <= window["at_ms"]
             timings = {
                 **timing,
-                "payload_ready_ms": max(
-                    0, ready_marker.stat().st_mtime_ns // 1_000_000 - clicked_ms
-                ),
-                "window_and_tray_ms": startup["at_ms"] - clicked_ms,
-                "console_ms": window["at_ms"] - clicked_ms,
+                "payload_ready_ms": max(0, payload_ready_ms - clicked_ms),
+                "main_console_visible_ms": startup["at_ms"] - clicked_ms,
+                "core_files_ready_ms": core_ready_ms - clicked_ms,
+                "main_console_connected_ms": window["at_ms"] - clicked_ms,
             }
             startup_times[case] = timings
             print(f"Portable {case} launch timings: {json.dumps(timings)}", flush=True)
@@ -394,13 +432,14 @@ def main() -> None:
 
         try:
             live = start("first")
+            verify_early_navigation(payload, profile / "ui-only", environment)
             first_drive = postgres_drive()
             marker = next(home.glob("app/*/payload.ready"))
             extraction_time = marker.stat().st_mtime_ns
             window = native_window(app_pages)
             assert (data / ".env").is_file()
             assert not (local_app_data / "DigitalLife").exists()
-            assert double_click_entry()["preparation_window_ms"] is None
+            assert not double_click_entry()["launcher_window_visible"]
             assert ready_or_failed() == live
             assert native_window(app_pages)["pid"] == window["pid"]
             assert marker.stat().st_mtime_ns == extraction_time
@@ -575,8 +614,10 @@ def main() -> None:
                         "refreshed_desktop_plugin_with_same_version": True,
                         "exe_relative_directories": True,
                         "native_window": True,
-                        "startup_feedback_before_extraction_finished": True,
-                        "startup_window_handed_off_to_console": True,
+                        "main_console_visible_before_components_ready": True,
+                        "main_console_navigable_before_local_service": True,
+                        "main_console_window_kept_after_connection": True,
+                        "no_preparation_popup": True,
                         "startup_times_ms": startup_times,
                         "single_instance": True,
                         "persisted_data": True,

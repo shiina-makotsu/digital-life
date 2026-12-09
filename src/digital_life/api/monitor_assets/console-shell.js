@@ -53,7 +53,7 @@
   const release = node('small', '', 'console-release');
   const logout = node('button', '退出账号', 'nav-logout');
   logout.type = 'button';
-  bottom.append(release, logout);
+  if (flags.booting !== '1') bottom.append(release, logout);
   if (flags.localLauncher === '1') {
     const exit = node('button', '退出数字生命');
     exit.type = 'button';
@@ -87,6 +87,12 @@
     if (pressedOutside && outside(event)) shell.close();
     pressedOutside = false;
   });
+  if (flags.booting === '1') {
+    for (const control of document.querySelectorAll('main button, main input, main select, main textarea')) {
+      control.disabled = true;
+    }
+    return;
+  }
   window.consoleSession = fetch('/console/api/session', {mode: 'same-origin', cache: 'no-store'})
     .then(async response => {
       if (response.status === 401) {
