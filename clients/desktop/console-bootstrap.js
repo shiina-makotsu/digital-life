@@ -24,6 +24,7 @@ const assets = new Map([
   ['makotsu-portrait.webp', 'image/webp'],
 ])
 const policy = "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+const sceneFrame = /<iframe\b[^>]*><\/iframe>/g
 
 function localURL(value) {
   if (!URL.canParse(value)) return null
@@ -57,12 +58,12 @@ export async function bootstrapResponse(directory, request) {
     panel = await readFile(join(directory, 'console-' + pane + '.html'), 'utf8')
   }
   if (pane === 'overview') {
-    panel = panel.replace(/<iframe id="scene"[^>]*><\/iframe>/,
+    panel = panel.replace(sceneFrame,
       '<div class="boot-scene"><p class="subtle" id="boot-scene-status">正在准备场景素材</p></div>')
       .replace('aria-labelledby="life-diary-title" hidden', 'aria-labelledby="life-diary-title"')
       .replace('正在获取天气', '等待本机服务')
   } else {
-    panel += '<section class="section-card" aria-busy="true"><p class="subtle" id="boot-panel-status" role="status">正在准备本机数据</p></section>'
+    panel = panel.replace(sceneFrame, '') + '<section class="section-card" aria-busy="true"><p class="subtle" id="boot-panel-status" role="status">正在准备本机数据</p></section>'
   }
   const html = outer.replace('{{PAGE}}', pane).replace('{{TITLE}}', title)
     .replace('{{FLAGS}}', 'data-booting="1" data-integrations="1" data-presentation="1" data-portable-storage="1" data-updates="1"')

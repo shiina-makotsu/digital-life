@@ -193,9 +193,10 @@ body.console {
 #today-track li:not(.subtle) { background: #fff; border: 1px solid #e9e1f0; border-radius: 6px; padding: 4px 7px; font-size: 12px; }
 #today-track time { color: var(--muted); font-variant-numeric: tabular-nums; }
 .life-scene { display: flex; flex-direction: column; }
-.boot-scene { width: 100%; height: 100%; display: grid; place-items: center; background: #f2eefb; }
+.boot-scene { display: grid; place-items: center; background: #f2eefb; }
 .scene-frame { overflow: hidden; background: #e9e1f3; }
-.scene-frame iframe { display: block; width: 100%; height: clamp(286px, 26vw, 389px); border: 0; }
+.scene-frame iframe { display: block; }
+.scene-frame :is(iframe, .boot-scene) { width: 100%; height: clamp(286px, 26vw, 389px); border: 0; }
 .life-summary {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px;
   margin: 17px 0; overflow: hidden; background: var(--line); border: 1px solid var(--line); border-radius: 15px;
@@ -308,7 +309,7 @@ progress[data-meter="hunger"]::-webkit-progress-value { background: #d091a1; }
   .console-nav a { min-height: 36px; padding: 6px 9px; }
   .console-main, .settings-shell .console-main { padding: 64px 17px 34px; }
   .console-main .page-heading { min-height: 0; margin-bottom: 16px; }
-  .scene-frame iframe { height: clamp(285px, 58vw, 420px); }
+  .scene-frame :is(iframe, .boot-scene) { height: clamp(285px, 58vw, 420px); }
   .overview-grid, .life-details-grid, .workspace-grid, .server-grid { grid-template-columns: minmax(0, 1fr); }
   .status-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
