@@ -186,7 +186,6 @@ function todayActivities(life) {
       used.add(data.activity_id);
       rows.push({at, kind: data.kind, label: activityName(data.kind), id: data.activity_id, status: states.get(data.activity_id)});
     }
-    if (rows.length === 6) break;
   }
   return rows;
 }
@@ -195,7 +194,7 @@ function mountTodayTrack(browser) {
   const filters = el('activity-filters'), timeline = el('today-track');
   let filter = 'list', rows = [], zone, previous;
   function draw() {
-    const visible = rows.filter(row => filter === 'list' || iconsByActivity.get(row.kind) === filter);
+    const visible = rows.filter(row => filter === 'list' || iconsByActivity.get(row.kind) === filter).slice(0, 6);
     const entries = visible.map(({at, kind, label, id, status}) => {
       const row = node('li');
       const openable = browser && id;
@@ -212,7 +211,7 @@ function mountTodayTrack(browser) {
       row.append(content);
       return row;
     });
-    const empty = filter === 'list' ? '今天还没有活动记录。' : '今天没有这类活动记录。';
+    const empty = filter === 'list' ? '今天还没有活动记录。' : '暂无此类活动记录。';
     timeline.replaceChildren(...(entries.length ? entries : [node('li', empty, 'subtle')]));
   }
   for (const [icon, label] of [['list', '全部'], ...activityCategories]) {

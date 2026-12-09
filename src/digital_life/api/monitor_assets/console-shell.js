@@ -3,6 +3,7 @@
   const shell = document.querySelector('#console-sidebar');
   if (!shell) return;
   const flags = document.body.dataset;
+  const booting = flags.booting === '1';
   const entries = [
     [
       ['overview', '/console', 'grid', '生活总览'],
@@ -95,8 +96,8 @@
   logout.type = 'button';
   logout.title = '退出账号';
   logout.append(icon('logout'), node('span', '退出账号', 'console-nav-label'));
-  bottom.append(release, logout);
-  if (flags.localLauncher === '1') {
+  if (!booting) bottom.append(release, logout);
+  if (!booting && flags.localLauncher === '1') {
     const exit = node('button', '', 'console-sidebar-action');
     const exitLabel = node('span', '退出数字生命', 'console-nav-label');
     exit.type = 'button';
@@ -115,9 +116,16 @@
     bottom.append(exit);
   }
   const sidebar = node('div', '', 'console-sidebar-inner');
-  sidebar.append(brand, nav, bottom);
+  sidebar.append(brand, nav);
+  if (!booting) sidebar.append(bottom);
   shell.append(sidebar);
 
+  if (booting) {
+    for (const control of document.querySelectorAll('main button, main input, main select, main textarea')) {
+      control.disabled = true;
+    }
+    return;
+  }
   window.consoleSession = fetch('/console/api/session', {mode: 'same-origin', cache: 'no-store'})
     .then(async response => {
       if (response.status === 401) {
