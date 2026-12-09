@@ -19,7 +19,7 @@ export function mountActivityBrowser({request, node, activityName, activityStatu
   const select = document.getElementById('activity-selection');
   const article = document.getElementById('activity-content');
   const more = document.getElementById('activity-more');
-  let latest = [], older = [], selected = '', zone = 'UTC', revision, rendered, page, detail;
+  let latest = [], older = [], selected = '', focused, zone = 'UTC', revision, rendered, page, detail;
 
   function draw(data) {
     const content = data.content;
@@ -51,8 +51,11 @@ export function mountActivityBrowser({request, node, activityName, activityStatu
 
   async function refreshDetail() {
     const id = select.value;
-    if (!id) return;
-    const item = [...latest, ...older].find(item => item.activity_id === id);
+    if (!id) {
+      detail = undefined;
+      return;
+    }
+    const item = [...latest, ...older].find(item => item.activity_id === id) ?? focused;
     const key = `${id}:${item?.status}:${revision}`;
     if (detail === key) return;
     detail = key;
@@ -68,14 +71,14 @@ export function mountActivityBrowser({request, node, activityName, activityStatu
   }
 
   function drawOptions() {
-    const entries = [...new Map([...older, ...latest].map(row => [row.activity_id, row])).values()]
+    const entries = [...new Map([...(focused ? [focused] : []), ...older, ...latest].map(row => [row.activity_id, row])).values()]
       .sort((a,b) => b.started_at.localeCompare(a.started_at) || b.activity_id.localeCompare(a.activity_id));
     const display = JSON.stringify(entries);
     if (display !== rendered) {
       rendered = display;
       select.replaceChildren(node('option', '当前或最近的活动'), ...entries.map(row => {
-        const label = formatTime(row.started_at, zone, {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'});
-        const option = node('option', `${label} · ${activityName(row.kind)} · ${activityStatuses[row.status]}`);
+        const time = formatTime(row.started_at, zone, {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+        const option = node('option', [time, activityName(row.kind), activityStatuses[row.status]].filter(Boolean).join(' · '));
         option.value = row.activity_id;
         return option;
       }));
@@ -108,7 +111,7 @@ export function mountActivityBrowser({request, node, activityName, activityStatu
     }
   });
   let pending, seen;
-  return life => {
+  function refresh(life) {
     zone = life.world_timezone;
     const newest = life.events.at(-1)?.event_id;
     if ((seen !== undefined && seen === newest) || pending) return;
@@ -119,7 +122,17 @@ export function mountActivityBrowser({request, node, activityName, activityStatu
       revision = newest;
       drawOptions();
     }).catch(error => {
-      if (!latest.length) article.replaceChildren(node('p', error.message, 'subtle'));
+      if (!latest.length && !focused) article.replaceChildren(node('p', error.message, 'subtle'));
     }).finally(() => { pending = undefined; });
-  };
+  }
+
+  function show(activity) {
+    focused = activity;
+    selected = activity.activity_id;
+    document.getElementById('activity-details').open = true;
+    drawOptions();
+    select.focus();
+  }
+
+  return {refresh, show};
 }

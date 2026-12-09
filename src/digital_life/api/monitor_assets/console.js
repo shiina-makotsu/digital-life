@@ -104,6 +104,26 @@ function activityName(kind) {
   return window.lifeActivities.get(kind) || (kind ? '其他活动' : '暂时空闲');
 }
 
+const activityCategories = [
+  ['moon', '作息与身体', ['sleep', 'bathroom', 'wash_up', 'shower', 'stretch', 'short_rest', 'care_rest', 'take_remedy', 'consult_clinic']],
+  ['food', '吃饭与饮水', ['boil_water', 'prepare_noodles', 'eat_noodles', 'cook', 'order_food', 'eat_meal', 'drink_water', 'brew_tea', 'drink_tea', 'grind_coffee', 'brew_coffee', 'drink_coffee', 'drink_milk']],
+  ['book', '阅读与创作', ['read', 'draft', 'craft', 'assemble_model']],
+  ['phone', '电子设备', ['use_phone', 'use_computer']],
+  ['game', '休闲与宠物', ['walk', 'game', 'feed_cat', 'play_with_cat']],
+  ['spark', '房间与维护', ['clean', 'wipe_down', 'clean_litter', 'maintain_server']],
+];
+const iconsByActivity = new Map(activityCategories.flatMap(([icon, , kinds]) => kinds.map(kind => [kind, icon])));
+
+function overviewIcon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const use = document.createElementNS(svg.namespaceURI, 'use');
+  svg.setAttribute('class', 'overview-icon');
+  svg.setAttribute('aria-hidden', 'true');
+  use.setAttribute('href', '#ov-' + name);
+  svg.append(use);
+  return svg;
+}
+
 function formatTime(time, timezone, options) {
   return new Intl.DateTimeFormat('zh-CN', {hourCycle: 'h23', timeZone: timezone, ...options})
     .format(new Date(time));
@@ -150,31 +170,76 @@ function drawTimeline(life) {
   timeline.replaceChildren(...(rows.length ? rows : [node('li', '暂无活动记录。', 'subtle')]));
 }
 
-function drawTodayTrack(life) {
+function todayActivities(life) {
   const zone = life.world_timezone;
   const dayStyle = {dateStyle: 'short'};
   const today = formatTime(life.world_time, zone, dayStyle);
-  const rows = [];
-  const used = new Set();
+  const rows = [], used = new Set(), states = new Map();
   for (const event of [...life.events].reverse()) {
     const {type, data, occurred_at: at} = event;
     if (formatTime(at, zone, dayStyle) !== today) continue;
-    let label;
     if (type === 'sleep.changed') {
-      label = sleepLabels[data.phase];
-    } else if (type === 'activity.changed' && data.status === 'running' && !used.has(data.activity_id)) {
+      if (sleepLabels[data.phase]) rows.push({at, kind: 'sleep', label: sleepLabels[data.phase]});
+    } else if (type === 'activity.changed') {
+      if (!states.has(data.activity_id)) states.set(data.activity_id, data.status);
+      if (data.status !== 'running' || used.has(data.activity_id)) continue;
       used.add(data.activity_id);
-      label = activityName(data.kind);
+      rows.push({at, kind: data.kind, label: activityName(data.kind), id: data.activity_id, status: states.get(data.activity_id)});
     }
-    if (!label) continue;
-    const row = node('li');
-    const time = node('time', formatTime(at, zone, {hour: '2-digit', minute: '2-digit'}));
-    time.dateTime = at;
-    row.append(time, node('span', label));
-    rows.push(row);
     if (rows.length === 6) break;
   }
-  el('today-track').replaceChildren(...(rows.length ? rows : [node('li', '今天还没有活动记录。', 'subtle')]));
+  return rows;
+}
+
+function mountTodayTrack(browser) {
+  const filters = el('activity-filters'), timeline = el('today-track');
+  let filter = 'list', rows = [], zone, previous;
+  function draw() {
+    const visible = rows.filter(row => filter === 'list' || iconsByActivity.get(row.kind) === filter);
+    const entries = visible.map(({at, kind, label, id, status}) => {
+      const row = node('li');
+      const openable = browser && id;
+      const content = node(openable ? 'button' : 'div', '', 'overview-event');
+      if (openable) {
+        content.type = 'button';
+        content.addEventListener('click', () => browser.show({activity_id: id, kind, started_at: at, status}));
+      }
+      const time = node('time', formatTime(at, zone, {hour: '2-digit', minute: '2-digit'}));
+      time.dateTime = at;
+      const mark = node('span', '', 'overview-event-icon');
+      mark.append(overviewIcon(iconsByActivity.get(kind) || 'list'));
+      content.append(time, mark, node('span', label), node('span', activityStatuses[status], 'subtle'));
+      row.append(content);
+      return row;
+    });
+    const empty = filter === 'list' ? '今天还没有活动记录。' : '今天没有这类活动记录。';
+    timeline.replaceChildren(...(entries.length ? entries : [node('li', empty, 'subtle')]));
+  }
+  for (const [icon, label] of [['list', '全部'], ...activityCategories]) {
+    const button = node('button');
+    button.type = 'button';
+    button.setAttribute('aria-pressed', String(icon === filter));
+    button.append(overviewIcon(icon), document.createTextNode(label));
+    button.addEventListener('click', () => {
+      filter = icon;
+      for (const control of filters.children) control.setAttribute('aria-pressed', String(control === button));
+      draw();
+    });
+    filters.append(button);
+  }
+  return life => {
+    zone = life.world_timezone;
+    rows = todayActivities(life);
+    const key = JSON.stringify([zone, rows]);
+    if (key === previous) return;
+    previous = key;
+    filters.hidden = !rows.length;
+    if (filters.hidden) {
+      filter = 'list';
+      for (const control of filters.children) control.setAttribute('aria-pressed', String(control === filters.firstElementChild));
+    }
+    draw();
+  };
 }
 
 function drawOverview(data) {
@@ -200,10 +265,21 @@ function drawOverview(data) {
   });
   el('overview-wake').hidden = !wake.available || (!sleeping && life.runtime_status !== 'offline');
   const scene = life.scene;
-  const sceneName = scene?.bedroom?.camera === 'washroom' ? 'Makotsu 的盥洗间' : scene?.name;
+  const washroom = scene?.bedroom?.camera === 'washroom';
+  const sceneName = washroom ? 'Makotsu 的盥洗间' : scene?.name;
+  const sceneContext = el('scene-context');
+  el('scene-context-icon').setAttribute('href', !desktop && scene?.bedroom && !washroom ? '#ov-bed' : '#ov-pin');
   el('scene-heading').textContent = desktop ? '桌面画面' : '生活画面';
-  el('scene-context').textContent = desktop ? '电脑' : scene ? sceneName
+  sceneContext.textContent = desktop ? '电脑' : scene ? sceneName
     : life.environment === 'scenes' ? '等待可用地点' : '基础角色画面';
+  const period = scene?.bedroom?.period;
+  const periodTag = el('scene-period');
+  const periodLabels = {dawn: '清晨', day: '日间', dusk: '黄昏', night: '夜间'};
+  periodTag.hidden = desktop || !periodLabels[period];
+  if (!periodTag.hidden) {
+    periodTag.querySelector('use').setAttribute('href', period === 'night' ? '#ov-moon' : '#ov-sun');
+    periodTag.querySelector('span').textContent = periodLabels[period];
+  }
   el('scene-settings-link').hidden = document.body.dataset.presentation !== '1';
   const startedAt = sleeping ? life.sleep_since : active ? activity.started_at : null;
   const elapsed = Math.max(0, Math.floor((Date.parse(life.world_time) - Date.parse(startedAt)) / 1000));
@@ -245,18 +321,97 @@ function drawOverview(data) {
     ['cleanliness', '清洁度'], ['hygiene_discomfort', '卫生不适'], ['pain', '疼痛度'],
     ['bathroom_need', '如厕需求']], wellbeing.body, 1);
   el('observed-at').textContent = formatTime(life.observed_at, life.world_timezone, {hour: '2-digit', minute: '2-digit', second: '2-digit'});
-  drawTodayTrack(life);
   drawTimeline(life);
+}
+
+const activityObjects = new Map([
+  ['use_phone', ['phone', '虚拟手机']],
+  ['prepare_noodles', ['packet', '泡面包装']], ['eat_noodles', ['bowl', '面碗']],
+  ['boil_water', ['kettle', '水壶']], ['drink_water', ['desk-glass', '水杯']],
+  ['brew_tea', ['tea', '茶具']], ['drink_tea', ['tea', '茶具']], ['drink_milk', ['desk-mug', '杯子']],
+  ['grind_coffee', ['desk-mug', '咖啡道具']], ['brew_coffee', ['desk-mug', '咖啡杯']], ['drink_coffee', ['desk-mug', '咖啡杯']],
+  ['read', ['desk-book', '书本']], ['draft', ['notepad', '草稿本']], ['wash_up', ['toothbrush', '牙刷']],
+  ['shower', ['face-towel', '毛巾']], ['cook', ['full-plate', '餐盘']], ['eat_meal', ['full-plate', '餐盘']],
+]);
+
+function mountActivityImage() {
+  const label = el('activity-image-label'), image = el('activity-image');
+  const board = el('activity-game'), lanes = [...board.children], empty = el('activity-image-empty');
+  let previous;
+  image.addEventListener('error', () => {
+    image.hidden = true;
+    empty.textContent = '暂时无法加载画面。';
+    empty.hidden = false;
+  });
+  return snapshot => {
+    const scene = snapshot.scene;
+    const activity = snapshot.sleep_phase === 'awake' && snapshot.activity?.status === 'running' ? snapshot.activity : null;
+    const game = activity?.game;
+    const object = activityObjects.get(activity?.kind);
+    let source = '', caption = '';
+    if (game) {
+      caption = '内置游戏';
+    } else if (object) {
+      const [asset, description] = object;
+      source = '/console/scene/assets/objects/' + asset + '.webp';
+      caption = activity.noodle_timeline?.product?.name || description;
+    } else if (scene?.bedroom) {
+      const bedroom = scene.bedroom;
+      const lighting = bedroom.period === 'night' && bedroom.lamp_on ? 'night-lamp' : bedroom.period;
+      source = '/console/scene/assets/bedroom/' + (bedroom.camera === 'washroom' ? 'washroom' : lighting) + '.webp';
+      caption = bedroom.camera === 'washroom' ? '盥洗间' : scene.name;
+    } else if (scene?.asset) {
+      source = '/v1/characters/' + encodeURIComponent(snapshot.character_id) + '/life/scene-assets/' + scene.asset.digest;
+      caption = scene.name;
+    }
+    const key = JSON.stringify([source, caption, game]);
+    if (key === previous) return;
+    previous = key;
+    label.textContent = caption;
+    board.hidden = !game;
+    image.hidden = !source;
+    empty.hidden = Boolean(source || game);
+    empty.textContent = '暂无可显示的活动画面。';
+    if (game) {
+      board.setAttribute('aria-label', `内置游戏，第 ${game.frame} 帧，角色在第 ${game.lane + 1} 道，障碍在第 ${game.blocked_lane + 1} 道`);
+      lanes.forEach((lane, index) => {
+        lane.toggleAttribute('data-player', index === game.lane);
+        lane.toggleAttribute('data-obstacle', index === game.blocked_lane);
+      });
+    } else if (source) {
+      image.alt = caption;
+      image.dataset.fit = object ? 'contain' : 'cover';
+      if (image.getAttribute('src') !== source) image.src = source;
+    } else {
+      image.removeAttribute('src');
+    }
+  };
 }
 
 function loadOverview(session) {
   const frame = el('scene');
-  const refreshActivities = document.body.dataset.presentation === '1'
+  const activities = document.body.dataset.presentation === '1'
     ? mountActivityBrowser({request, node, activityName, activityStatuses, formatTime}) : null;
-  el('activity-details').hidden = !refreshActivities;
-  const refreshDiary = refreshActivities ? mountDiary({request, node, formatTime}) : null;
-  const refreshWeather = refreshActivities ? mountWeather({request, node, act, formatTime}) : null;
+  el('activity-details').hidden = !activities;
+  const refreshDiary = activities ? mountDiary({request, node, formatTime}) : null;
+  const refreshWeather = activities ? mountWeather({request, node, act, formatTime, overviewIcon}) : null;
   el('weather').hidden = !refreshWeather;
+  el('weather-shortcut').hidden = !refreshWeather;
+  el('weather-location-link').addEventListener('click', () => { el('weather-location').open = true; });
+  const drawTodayTrack = mountTodayTrack(activities);
+  const drawActivityImage = mountActivityImage();
+  const rail = document.querySelector('.overview-rail');
+  document.addEventListener('click', event => {
+    if (rail.contains(event.target)) return;
+    const active = rail.querySelector('details[open]');
+    if (active) active.open = false;
+  });
+  rail.addEventListener('keydown', event => {
+    const active = rail.querySelector('details[open]');
+    if (event.key !== 'Escape' || !active) return;
+    active.open = false;
+    active.querySelector('summary').focus();
+  });
   let packet;
   let pending;
   const publish = () => {
@@ -271,7 +426,9 @@ function loadOverview(session) {
       packet = {type: 'life-projection', display: data.display,
         projection: {protocol_version: projectionVersion, connection: 'connected', snapshot}};
       drawOverview(data);
-      refreshActivities?.(data.life);
+      drawTodayTrack(data.life);
+      drawActivityImage(snapshot);
+      activities?.refresh(data.life);
       refreshDiary?.(data.life);
       publish();
     } catch {

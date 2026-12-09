@@ -259,17 +259,18 @@ def mount_console(
             selected = ' data-settings-tab="storage"' if storage_active else ""
             legacy = ASSETS.joinpath("settings.html").read_text(encoding="utf-8")
             title = {"settings": "设置", "accounts": "账号与会话", "updates": "应用更新"}[page]
+            icon = '<link rel="icon" type="image/png" href="/console/assets/pixel-house.png">'
             styles = '<link rel="stylesheet" href="/console/assets/console.css">'
             scripts = '<script defer src="/console/assets/console-shell.js"></script>'
             markup = (
-                legacy.replace("</head>", styles + scripts + "</head>")
+                legacy.replace("</head>", icon + styles + scripts + "</head>")
                 .replace(
                     "<body>",
                     f'<body class="console settings-shell" data-page="{page}" {flags_text}>',
                 )
                 .replace(
                     "<main>",
-                    '<dialog id="console-sidebar" aria-label="控制台侧栏"></dialog>'
+                    '<aside id="console-sidebar" aria-label="控制台侧栏"></aside>'
                     f'<main class="console-main" data-console-page="{page}" {flags_text}{selected}>',
                 )
                 .replace("<h1>接入与存档</h1>", f"<h1>{title}</h1>")
@@ -312,6 +313,7 @@ def mount_console(
             "console-weather.js": "application/javascript",
             "console-portrait-actions.js": "application/javascript",
             "makotsu-portrait.webp": "image/webp",
+            "pixel-house.png": "image/png",
             "console-login.js": "application/javascript",
         }
         if filename not in files:

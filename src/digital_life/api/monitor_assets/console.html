@@ -4,12 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{TITLE}} · 数字生命</title>
+  <link rel="icon" type="image/png" href="/console/assets/pixel-house.png">
   <link rel="stylesheet" href="/console/assets/console.css">
   <script defer src="/console/assets/console-shell.js"></script>
   <script type="module" src="/console/assets/console.js"></script>
 </head>
 <body class="console" data-page="{{PAGE}}" {{FLAGS}}>
-  <dialog id="console-sidebar" aria-label="控制台侧栏"></dialog>
+  <aside id="console-sidebar" aria-label="控制台侧栏"></aside>
   <main class="console-main">
     <div id="page-notice" class="notice" role="status" hidden></div>
     {{CONTENT}}
