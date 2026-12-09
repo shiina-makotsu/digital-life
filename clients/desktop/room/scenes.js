@@ -35,12 +35,10 @@ let quiltOpen = 0
 let layeredClock = 0
 let seatRequested = false
 let sceneLayout = null
-let sceneImageReady
-let requestedImage
+let sceneRequest
 let sceneMovement
 let preferOverview = false
 let quiltMotion = null
-const bedroomImages = new Map()
 
 function activeCamera() {
   if (!sceneLayout?.bedroom) return 'full'
@@ -113,7 +111,7 @@ function publishRoomSet({ restart = false } = {}) {
     motion: sceneMovement, bedPose: currentBedPose(camera), quilt: quiltMotion, quiltOpen,
     sleepOutfit: sceneLayout.sleepOutfit,
     anchor: roomSceneAnchor(camera),
-    paused: !sceneLayout.animate, loaded: sceneRoot.dataset.sceneLoading !== 'true' && !sceneImage.hidden,
+    paused: !sceneLayout.animate, loaded: Boolean(sceneRequest?.layersReady),
     sampledAt: layeredClock || now, restart, previewSeat: seatRequested,
   })
 }
@@ -198,18 +196,6 @@ function placeSceneAvatar() {
   overviewMarker.style.top = marker.y + '%'
 }
 
-function preloadImage(url, builtin) {
-  if (builtin && bedroomImages.has(url)) return bedroomImages.get(url)
-  const image = new Image()
-  image.src = url
-  const loaded = image.decode().catch(error => {
-    if (builtin) bedroomImages.delete(url)
-    throw error
-  })
-  if (builtin) bedroomImages.set(url, loaded)
-  return loaded
-}
-
 function updateSceneCamera() {
   if (!sceneLayout) return Promise.resolve(false)
   const camera = activeCamera()
@@ -219,33 +205,32 @@ function updateSceneCamera() {
   document.getElementById('room-title').textContent = camera === 'washroom' ? 'Makotsu 的盥洗间' : name
   sceneView.style.setProperty('--scene-brightness', String(bedroom ? bedroom.brightness / 100 : 1))
   sceneRoot.dataset.bedroomLight = lighting
-  if (bedroom) {
-    if (overviewImage.getAttribute('src') !== full) overviewImage.src = full
-    void preloadImage(full, true).catch(() => {})
-  }
   placeSceneAvatar()
   if (!url) return Promise.resolve(false)
-  if (requestedImage !== url || !sceneImageReady) {
-    requestedImage = url
+  if (sceneRequest?.url !== url) {
+    const request = { url, layersReady: false }
+    sceneRequest = request
     sceneRoot.dataset.sceneLoading = 'true'
     publishRoomSet()
-    const layers = bedroom ? roomSet.ready(camera) : Promise.resolve()
-    sceneImageReady = Promise.all([preloadImage(url, Boolean(bedroom)), layers]).then(async () => {
-      if (requestedImage !== url) return false
-      sceneImage.src = url
-      await sceneImage.decode()
-      if (requestedImage !== url) return false
+    sceneImage.src = url
+    request.ready = sceneImage.decode().then(async () => {
+      if (sceneRequest !== request) return false
       sceneImage.hidden = false
       sceneRoot.dataset.sceneLoading = 'false'
+      // The background and sprite can paint while this camera's furniture and rig load.
+      if (bedroom) await roomSet.ready(camera)
+      if (sceneRequest !== request) return false
+      request.layersReady = true
       drawBedCover()
       return true
     }).catch(() => {
-      if (requestedImage === url) sceneImageReady = undefined
+      if (sceneRequest === request) sceneRequest = undefined
       return false
     })
   }
+  if (!overview.hidden && overviewImage.getAttribute('src') !== full) overviewImage.src = full
   drawBedCover()
-  return sceneImageReady
+  return sceneRequest.ready
 }
 
 new ResizeObserver(placeSceneAvatar).observe(sceneView)
@@ -506,7 +491,7 @@ function drawScene(value, { animate = false, onMotion = () => {}, onActorFrame =
     sceneImage.hidden = true
     sceneImage.removeAttribute('src')
     overviewImage.removeAttribute('src')
-    requestedImage = sceneImageReady = undefined
+    sceneRequest = undefined
     for (const property of ['left', 'top', 'width']) sceneAvatar.style.removeProperty(property)
     if (visible) document.getElementById('room-title').textContent = scene?.name || '角色活动'
     return Promise.resolve(true)

@@ -314,6 +314,7 @@ def mount_console(
             "console-portrait-actions.js": "application/javascript",
             "makotsu-portrait.webp": "image/webp",
             "pixel-house.png": "image/png",
+            "scene-idle.webp": "image/webp",
             "console-login.js": "application/javascript",
         }
         if filename not in files:

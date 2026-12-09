@@ -52,6 +52,7 @@ let shownPhase
 let connecting = false
 let connectionFailed = false
 let quitting = false
+let sceneReported = false
 
 function signalFile(name) {
   if (directory) writeFileSync(join(directory, name), '')
@@ -76,6 +77,25 @@ function state() {
     tray: Boolean(tray), at_ms: Date.now()}
   if (directory) writeState(join(directory, 'window-state.json'), record)
   return record
+}
+
+function recordSceneFrame(contents) {
+  const url = contents.getURL()
+  if (sceneReported || !directory || !allowed(url) || !['/console', '/console/'].includes(new URL(url).pathname)) return
+  void contents.executeJavaScript(`new Promise(resolve => {
+    const scene = document.getElementById('scene')
+    if (!scene || scene.hasAttribute('data-live')) return resolve(Boolean(scene))
+    const observer = new MutationObserver(() => {
+      if (!scene.hasAttribute('data-live')) return
+      observer.disconnect()
+      resolve(true)
+    })
+    observer.observe(scene, {attributes: true, attributeFilter: ['data-live']})
+  })`).then(visible => {
+    if (!visible || quitting || contents.isDestroyed() || contents.getURL() !== url || sceneReported) return
+    sceneReported = true
+    writeState(join(directory, 'scene-started.json'), {pid: process.pid, at_ms: Date.now()})
+  }).catch(() => {})
 }
 
 function createWindow() {
@@ -141,6 +161,7 @@ function createWindow() {
     shownPhase = undefined
     state()
     updateComponentStatus()
+    recordSceneFrame(contents)
     loaded = true
     showFirstPage()
   })
@@ -155,7 +176,10 @@ function createWindow() {
     painted = true
     showFirstPage()
   })
-  void window.loadURL(initialConsole).catch(error => console.error('Could not show the console:', error.code))
+  void window.loadURL(initialConsole).catch(error => {
+    console.error('Could not show the console:', error.code)
+    app.exit(1)
+  })
 }
 
 function activate() {
@@ -214,7 +238,6 @@ function bootstrapFailure() {
 function updateComponentStatus() {
   if (!bootstrapPage(window.webContents.getURL())) return
   const failed = bootstrapFailure()
-  const sceneReady = !bootstrap || existsSync(join(bootstrap, 'presentation.ready'))
   const preparing = bootstrap && !existsSync(join(bootstrap, 'core-files'))
     ? existsSync(join(bootstrap, 'database-files')) ? '正在准备数据库组件' : '正在准备本机运行组件'
     : '正在准备本机数据'
@@ -222,11 +245,9 @@ function updateComponentStatus() {
     : failed ? '本机服务启动失败，可查看启动记录'
     : connectionFailed ? '连接本机服务失败，重新打开控制台可重试'
     : startupSteps.get(readSupervisorRecord('startup.json')?.phase) || preparing
-  const scene = sceneReady ? '等待角色状态' : '正在准备场景素材'
-  const signature = status + scene
-  if (shownPhase === signature) return
-  shownPhase = signature
-  const text = JSON.stringify({'snapshot-status': status, 'boot-panel-status': status, 'boot-scene-status': scene})
+  if (shownPhase === status) return
+  shownPhase = status
+  const text = JSON.stringify({'snapshot-status': status, 'boot-panel-status': status})
   void window.webContents.executeJavaScript(
     `for (const [id, text] of Object.entries(${text})) { const item = document.getElementById(id); if (item) item.textContent = text; }`,
   ).catch(() => {})
@@ -312,7 +333,7 @@ app.on('before-quit', () => {
     rmSync(join(directory, 'window-state.json'), {force: true})
   }
   if (bootstrap && existsSync(join(bootstrap, 'presentation.ready')) && existsSync(join(bootstrap, 'stop'))) {
-    for (const file of ['window-started.json', 'supervisor.json', 'database-files', 'core-files',
+    for (const file of ['window.pid', 'window-started.json', 'supervisor.json', 'database-files', 'core-files',
       'presentation.ready', 'stop', 'cancel', 'unpack.failed', 'backend.failed']) {
       rmSync(join(bootstrap, file), {force: true})
     }

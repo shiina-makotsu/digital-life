@@ -342,11 +342,9 @@ def bootstrap_directory() -> Path | None:
 
 
 def early_window_alive(bootstrap: Path) -> bool:
-    from update_records import read_record
-
     with suppress(OSError, ValueError):
-        pid = read_record(bootstrap / "window-started.json").get("pid")
-        if not isinstance(pid, int) or not 0 < pid < 2**32:
+        pid = int((bootstrap / "window.pid").read_text(encoding="ascii"))
+        if not 0 < pid < 2**32:
             return False
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
@@ -443,6 +441,7 @@ def start_application(
             "open-window.json",
             "window-state.json",
             "window-started.json",
+            "scene-started.json",
             "window.stop",
         ):
             (console / name).unlink(missing_ok=True)

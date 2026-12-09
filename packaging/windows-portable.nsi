@@ -2,6 +2,8 @@ Unicode true
 !include FileFunc.nsh
 ; Decode files independently so upgrades can skip the bytes already on disk.
 SetCompressor zlib
+; Verify newly written files before use. Reopening an intact bundle does not read the whole EXE.
+CRCCheck off
 RequestExecutionLevel user
 Name "数字生命"
 Caption "数字生命"
@@ -64,6 +66,15 @@ payload_extract_${index}:
   ClearErrors
   File "${DL_STAGE}\${name}"
   IfErrors extractFailed
+  StrCpy $0 "$INSTDIR\${name}"
+  StrCpy $1 "${length}"
+  StrCpy $2 "${digest}"
+  StrCpy $3 0
+  Call PayloadMatches
+  Pop $0
+  StrCmp $0 1 payload_done_${index}
+  Delete "$INSTDIR\${name}"
+  Goto extractFailed
 payload_done_${index}:
 !macroend
 
@@ -214,16 +225,22 @@ open:
   System::Call 'kernel32::SetEnvironmentVariableW(w "DL_DESKTOP_SURFACE", w "console") i'
   SetOutPath "$INSTDIR\desktop"
   StrCpy $OutputDirectory ""
-  ClearErrors
-  Exec '"$INSTDIR\desktop\Makotsu.exe"'
-  IfErrors fallback
+  Call StartConsoleProcess
+  Pop $6
   System::Call 'kernel32::SetEnvironmentVariableW(w "DL_DESKTOP_SURFACE", p 0) i'
-  ; 先绘制真实控制台，再写入其余组件文件。
+  StrCmp $6 0 fallback
+  ClearErrors
+  FileOpen $0 "$BootstrapDir\window.pid" w
+  IfErrors fallback
+  FileWrite $0 "$6"
+  FileClose $0
+  IfErrors fallback
+  ; Give the renderer a head start. A slow first paint keeps the same running process.
   StrCpy $0 0
 wait:
   IfFileExists "$BootstrapDir\window-started.json" done
   IfFileExists "$BootstrapDir\cancel" fallback
-  IntCmp $0 150 fallback 0 fallback
+  IntCmp $0 30 done 0 done
   Sleep 100
   IntOp $0 $0 + 1
   Goto wait
@@ -241,6 +258,28 @@ busy:
   System::Call 'kernel32::CloseHandle(p r0) i'
 done:
   ClearErrors
+FunctionEnd
+
+Function StartConsoleProcess
+  ; The Unicode NSIS stub is x86: STARTUPINFOW is 68 bytes and PROCESS_INFORMATION is 16 bytes.
+  StrCpy $6 0
+  System::Call 'kernel32::GlobalAlloc(i 0x40, p 68) p.r1'
+  StrCmp $1 0 done
+  System::Call 'kernel32::GlobalAlloc(i 0x40, p 16) p.r2'
+  StrCmp $2 0 freeStartup
+  System::Call '*$1(i 68)'
+  StrCpy $0 '"$INSTDIR\desktop\Makotsu.exe"'
+  System::Call 'kernel32::CreateProcessW(w "$INSTDIR\desktop\Makotsu.exe", w r0, p 0, p 0, i 0, i 0, p 0, w "$INSTDIR\desktop", p r1, p r2) i.r3'
+  StrCmp $3 0 freeProcess
+  System::Call '*$2(p .r4, p .r5, i .r6, i)'
+  System::Call 'kernel32::CloseHandle(p r4) i'
+  System::Call 'kernel32::CloseHandle(p r5) i'
+freeProcess:
+  System::Call 'kernel32::GlobalFree(p r2) p'
+freeStartup:
+  System::Call 'kernel32::GlobalFree(p r1) p'
+done:
+  Push $6
 FunctionEnd
 
 Function OpenDatabaseStage

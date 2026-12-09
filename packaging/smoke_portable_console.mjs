@@ -38,7 +38,8 @@ assert.equal(await evaluate(overview, 'document.querySelector("h1").textContent'
 assert.equal(await evaluate(overview, `
   document.querySelector('#console-sidebar nav').checkVisibility()
   && document.querySelector('#console-sidebar img').naturalWidth > 0
-  && document.querySelector('.boot-scene').getBoundingClientRect().height > 0
+  && document.querySelector('#scene-preview img').naturalWidth === 256
+  && document.querySelector('#scene-preview img').checkVisibility()
   && !window.consoleSession
   && document.querySelector('#overview-refresh').disabled
 `), true)
