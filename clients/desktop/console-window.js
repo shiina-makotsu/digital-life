@@ -4,6 +4,7 @@ import { dirname, isAbsolute, join } from 'node:path'
 
 const directory = process.env.DL_LOCAL_CONSOLE_DIR
 const launcher = process.env.DL_PORTABLE_ENTRY_EXE
+const handoff = process.env.DL_PORTABLE_WINDOW_HANDOFF
 const supervisor = Number(process.env.DL_DESKTOP_SUPERVISOR_PID)
 if (!directory || !isAbsolute(directory) || !Number.isSafeInteger(supervisor) || supervisor < 1) {
   throw Error('invalid_console_configuration')
@@ -113,6 +114,11 @@ function createWindow() {
   window.once('ready-to-show', () => {
     window.show()
     writeState(join(directory, 'window-started.json'), state())
+    if (handoff && isAbsolute(handoff)) {
+      try { writeFileSync(handoff, '', { flag: 'wx' }) } catch (error) {
+        if (!['ENOENT', 'EEXIST'].includes(error.code)) console.error('Startup window handoff:', error.code)
+      }
+    }
     startupShown = true
     check()
   })
