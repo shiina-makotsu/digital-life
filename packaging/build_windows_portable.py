@@ -332,8 +332,11 @@ def write_payload_script(stage: Path, extracts: Path) -> str:
             windows_path = PureWindowsPath(path)
             name = str(windows_path).replace("$", "$$")
             parent = str(windows_path.parent).replace("$", "$$")
+            # The first window must not wait for hashing or copying another version's files.
+            reuse_previous = int(component > 0)
             prepare.write(
-                f'  !insertmacro PayloadFile {index} "{name}" "{parent}" "{size}" "{digest}"\n'
+                f'  !insertmacro PayloadFile {index} "{name}" "{parent}" '
+                f'"{size}" "{digest}" {reuse_previous}\n'
             )
         for callback in on_complete[component:]:
             prepare.write(f"  Call {callback}\n")

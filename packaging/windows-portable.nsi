@@ -28,12 +28,13 @@ Var OutputDirectory
 Var Marked
 Var MarkerTime
 Var PreviousPayload
+Var CheckedPreviousPayload
 Var FileInfo
 Var HashProvider
 Var HashBuffer
 Var BootstrapDir
 
-!macro PayloadFile index name directory length digest
+!macro PayloadFile index name directory length digest reusePrevious
   StrCmp $ExistingPayload 0 payload_needed_${index}
   StrCpy $0 "$INSTDIR\${name}"
   StrCpy $1 "${length}"
@@ -46,23 +47,20 @@ payload_needed_${index}:
   StrCmp $Preparing 1 payload_directory_${index}
   Call BeginPreparation
 payload_directory_${index}:
-  StrCmp $OutputDirectory "${directory}" payload_previous_${index}
+  StrCmp $OutputDirectory "${directory}" payload_write_${index}
   ClearErrors
   SetOutPath "$INSTDIR\${directory}"
   IfErrors extractFailed
   StrCpy $OutputDirectory "${directory}"
-payload_previous_${index}:
-  StrCmp $PreviousPayload "" payload_extract_${index}
-  StrCpy $0 "$PreviousPayload\${name}"
-  StrCpy $1 "${length}"
-  StrCpy $2 "${digest}"
-  StrCpy $3 0
-  Call PayloadMatches
-  Pop $0
-  StrCmp $0 1 0 payload_extract_${index}
-  System::Call 'kernel32::CopyFileW(w "$PreviousPayload\${name}", w "$INSTDIR\${name}", i 0) i.r0'
-  StrCmp $0 0 0 payload_done_${index}
-payload_extract_${index}:
+payload_write_${index}:
+  !if ${reusePrevious} = 1
+    StrCpy $0 "${name}"
+    StrCpy $1 "${length}"
+    StrCpy $2 "${digest}"
+    Call CopyPreviousFile
+    Pop $0
+    StrCmp $0 0 0 payload_done_${index}
+  !endif
   ClearErrors
   File "${DL_STAGE}\${name}"
   IfErrors extractFailed
@@ -155,6 +153,27 @@ done:
   ClearErrors
 FunctionEnd
 
+; Called only for background components. $0 is the relative name, $1 the length, $2 its SHA-256.
+Function CopyPreviousFile
+  StrCmp $CheckedPreviousPayload 1 checked
+  Call FindPreviousPayload
+  StrCpy $CheckedPreviousPayload 1
+checked:
+  StrCmp $PreviousPayload "" skip
+  Push $0
+  StrCpy $0 "$PreviousPayload\$0"
+  StrCpy $3 0
+  Call PayloadMatches
+  Pop $9
+  Pop $0
+  StrCmp $9 1 0 skip
+  System::Call 'kernel32::CopyFileW(w "$PreviousPayload\$0", w "$INSTDIR\$0", i 0) i.r9'
+  Push $9
+  Return
+skip:
+  Push 0
+FunctionEnd
+
 Function DetectExistingPayload
   ; Discover leftover files only after taking the lock. A clean directory needs no per-file probes.
   StrCpy $ExistingPayload 0
@@ -197,7 +216,6 @@ Function BeginPreparation
   Delete "$INSTDIR\payload.ready"
   IfFileExists "$INSTDIR\payload.ready" failed
   StrCpy $Preparing 1
-  Call FindPreviousPayload
   Return
 failed:
   Call PrepareFailed
