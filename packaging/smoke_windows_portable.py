@@ -590,6 +590,8 @@ def main() -> None:
             previous_icon = previous / repair_file.relative_to(marker.parent)
             old_time = previous_icon.stat().st_mtime_ns - 3600 * 1_000_000_000
             os.utime(previous_icon, ns=(old_time, old_time))
+            previous_core = previous / "portable_windows.py"
+            os.utime(previous_core, ns=(old_time, old_time))
             # A same-length old file still needs to match the new payload's digest.
             previous_release = previous / retained.name
             changed_release = b"#" + saved_release[1:]
@@ -599,7 +601,9 @@ def main() -> None:
             request = unlock(start("upgrade_from_unpacked_folder", entry=entry)["origin"])
             assert not (previous / "app").exists()
             assert repair_file.read_bytes() == expected_icon
-            assert repair_file.stat().st_mtime_ns == previous_icon.stat().st_mtime_ns
+            assert repair_file.stat().st_mtime_ns != previous_icon.stat().st_mtime_ns
+            current_core = payload / previous_core.name
+            assert current_core.stat().st_mtime_ns == previous_core.stat().st_mtime_ns
             assert retained.read_bytes() == saved_release
             assert previous_release.read_bytes() == changed_release
             wait_for(
@@ -621,6 +625,7 @@ def main() -> None:
                         "preserved_matching_payload_files": True,
                         "skipped_extraction_when_complete": True,
                         "reused_payload_and_data_from_unpacked_folder": True,
+                        "upgrade_console_skips_previous_payload": True,
                         "refreshed_desktop_plugin_with_same_version": True,
                         "exe_relative_directories": True,
                         "native_window": True,
